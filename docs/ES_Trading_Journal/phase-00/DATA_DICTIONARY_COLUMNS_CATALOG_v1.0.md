@@ -24,7 +24,7 @@ nullability, defaults, and foreign keys are generated from the proposed DDL.
 | `value` | TEXT | NO |  |  |
 | `updated_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 
-**Constraints.** Key/value metadata; versions are stored separately; app-managed.
+**Constraints.** Key/value metadata; app, DB schema, export, EA adapter, and metric definition versions are stored separately; app-managed.
 
 ### `app_settings`
 
@@ -54,7 +54,7 @@ nullability, defaults, and foreign keys are generated from the proposed DDL.
 | `updated_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 | `deleted_at_utc` | TEXT | YES |  |  |
 
-**Constraints.** Alias is required; base currency is 3 characters; starting balance is non-negative; environment is constrained; deactivate instead of deleting referenced rows.
+**Constraints.** Alias is required and unique among active rows; base currency is 3 characters; starting balance is non-negative; environment is constrained; deactivate instead of deleting referenced rows.
 
 ### `instruments`
 

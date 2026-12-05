@@ -54,6 +54,7 @@ not-recorded state; it is never silently stored as false, zero, or "No".
 | Field | Type | Req | Valid range / default | Unknown | Persistence | Loc |
 |-------|------|-----|-----------------------|---------|-------------|-----|
 | Date | Date | Y | Today | N | `trading_days.trading_date` | Locale date |
+| Date change | Interaction | - | Loads an existing plan for the selected date/session/instrument/account, or offers a blank form | Missing plan is not an error | - | Bilingual |
 | Session | Select + free text | Y | New York Open | N | `trading_days.session_name`, `session_definition_id` | Bilingual |
 | Instrument | Select | Y | Default instrument | N | `trading_days.instrument_id` | LTR symbol |
 | Account | Select | N | Default account | Y | `trading_days.account_id` | Bilingual alias |
@@ -130,7 +131,7 @@ not-recorded state; it is never silently stored as false, zero, or "No".
 | Big trades | Tri-state | N | Unknown | Y | `trade_contexts.big_trades` | Bilingual |
 | DOM confirmation | Tri-state | N | Unknown | Y | `trade_contexts.dom_confirmation` | Bilingual |
 | Footprint confirmation | Tri-state | N | Unknown | Y | `trade_contexts.footprint_confirmation` | Bilingual |
-| Price reaction | Tri-state / text | N | Unknown | Y | `trade_contexts.price_reaction` | Bilingual |
+| Price reaction | Tri-state | N | Unknown | Y | `trade_contexts.price_reaction` | Bilingual |
 | Volume profile context | Text | N | Empty | Y | `trade_contexts.volume_profile_context` | Bilingual |
 | VWAP / auction context | Text | N | Empty | Y | `trade_contexts.vwap_context`, `auction_context` | Bilingual |
 | Other evidence | JSON/text | N | Empty | Y | `trade_contexts.other_evidence_json` | Mixed |
@@ -154,7 +155,7 @@ not-recorded state; it is never silently stored as false, zero, or "No".
 | Context accuracy | Score 1-10 | N | 1-10 | Y | `trade_reviews.context_accuracy_score` | LTR |
 | Exit reason | Select | N | Not recorded | Y | `trade_reviews.exit_reason` | Bilingual |
 | Review notes | Textarea | N | Empty | Y | `trade_reviews.review_notes` | Bilingual |
-| Quality class | Select | N | Unclassified | Y | `trade_reviews.quality_class` | Bilingual |
+| Quality class | Select | N | unclassified/good/bad; default unclassified | Y | `trade_reviews.quality_class` | Bilingual |
 
 ### 5.4 Entry and exit legs
 
@@ -169,29 +170,43 @@ not-recorded state; it is never silently stored as false, zero, or "No".
 
 ## 6. Chart Evidence
 
-| Element | Type | Req | Behaviour | Persistence | Loc |
-|---------|------|-----|-----------|-------------|-----|
-| Trade/setup selector | Search select | Y | Limits evidence to one setup or position | - | Bilingual |
-| Evidence checklist | Toggles | N | Chart context, footprint, DOM/MBO, tape, management, post-trade; missing state derived from attached files | Derived from `evidence_files` by type | Bilingual |
-| Evidence type | Select | Y | chart_context, footprint_before, footprint_entry, dom_snapshot, mbo_snapshot, smart_tape, big_trades, trade_management, post_trade_chart, other | `evidence_files.evidence_type` | Bilingual |
-| File picker | File | Y | PNG/JPEG/WebP; max size configured; magic-byte validation | `evidence_files` | Bilingual |
-| Captured at | Datetime | N | Defaults to now; stored UTC | `captured_at_utc` | LTR |
-| Notes | Text | N | Empty | `notes` | Bilingual |
-| Thumbnail | Image | - | Loaded from managed relative path; broken file shows warning | Derived | - |
-| Delete | Button | - | Soft delete metadata; file purge is a separate confirmed action | `deleted_at_utc` | Bilingual |
-| Missing evidence | Badge | C | Shows which checklist items lack files | Derived | Bilingual |
+| Field | Type | Req | Valid range / default | Unknown | Persistence | Loc |
+|-------|------|-----|-----------------------|---------|-------------|-----|
+| Trade/setup selector | Search select | Y | One existing setup or position | No selection blocks save | - | Bilingual |
+| Evidence checklist | Toggles | N | Chart context, footprint, DOM/MBO, tape, management, post-trade; missing state derived from attached files | Unchecked is not "no evidence" | Derived from `evidence_files` by type | Bilingual |
+| Evidence type | Select | Y | chart_context, footprint_before, footprint_entry, dom_snapshot, mbo_snapshot, smart_tape, big_trades, trade_management, post_trade_chart, other | Not recorded not allowed on attach | `evidence_files.evidence_type` | Bilingual |
+| File picker | File | Y | PNG/JPEG/WebP; max size per OD-11; magic-byte validation; no symlinks | Attach fails with reason | `evidence_files` | Bilingual |
+| Captured at | Datetime | N | Defaults to now; stored UTC | Blank means unknown, not upload time | `captured_at_utc` | LTR |
+| Notes | Text | N | Max 4,000 characters; default empty | Empty is valid | `notes` | Bilingual |
+| Thumbnail | Image | - | Loaded from managed relative path; broken file shows warning | Missing file shows badge | Derived | - |
+| Delete | Button | - | Soft delete metadata; file purge is a separate confirmed action | - | `deleted_at_utc` | Bilingual |
+| Missing evidence | Badge | C | Shows which checklist items lack files | Missing is not "no" | Derived | Bilingual |
 
 ## 7. Psychology
 
-| Element | Type | Req | Behaviour | Persistence | Loc |
-|---------|------|-----|-----------|-------------|-----|
-| Trade selector | Search select | Y | Opens psychology review for a position | - | Bilingual |
-| Pre-trade state | Select + scores | N | Mental state, confidence, patience, pressure, focus | `psychology_reviews` | Bilingual |
-| During-trade flags | Tri-state | N | Hesitation, early exit, late entry, rule violation, size increase | `psychology_reviews` | Bilingual |
-| Post-trade state | Select + notes | N | Emotion, thought notes, non-judgemental review | `psychology_reviews` | Bilingual |
-| Behaviour monitor | Chart | N | Frequency of observed flags with N; not inferred | Derived | Bilingual |
-| Quality/outcome matrix | 2x2 | N | Good/bad process crossed with positive/negative result | Derived | Bilingual |
-| Self-review prompt | Static | - | Non-judgemental prompt; no score or diagnosis | - | Bilingual |
+| Field | Type | Req | Valid range / default | Unknown | Persistence | Loc |
+|-------|------|-----|-----------------------|---------|-------------|-----|
+| Trade selector | Search select | Y | One existing position | No selection blocks review | - | Bilingual |
+| Review phase | Select | Y | pre_trade, during_trade, post_trade | Not recorded not allowed on save | `psychology_reviews.phase` | Bilingual |
+| Mental state | Select | N | calm_focused, hesitant, anxious, rushed, frustrated, fatigued, other | `not_recorded` / NULL | `psychology_reviews.mental_state` | Bilingual |
+| Post-trade emotion | Select | N | neutral, relief, frustration, regret, overconfidence, calm_acceptance, other | `not_recorded` / NULL | `psychology_reviews.post_trade_emotion` | Bilingual |
+| Confidence | Score 1-10 | N | 1-10; blank | NULL | `confidence_score` | LTR |
+| Patience | Score 1-10 | N | 1-10; blank | NULL | `patience_score` | LTR |
+| Emotional pressure | Score 1-10 | N | 1-10; blank | NULL | `pressure_score` | LTR |
+| Focus | Score 1-10 | N | 1-10; blank | NULL | `focus_score` | LTR |
+| Behaviour flags | Tri-state chips | N | FOMO, revenge, hesitation, early exit, late entry, overtrading, rule violation, size increase | NULL per flag | `psychology_reviews.*` | Bilingual |
+| Thought notes | Textarea | N | Max 4,000 characters; empty | Empty is valid | `thought_notes` | Bilingual |
+| Post-trade review | Textarea | N | Max 4,000 characters; empty | Empty is valid | `review_notes` | Bilingual |
+| Execution score | Score 1-10 | N | 1-10; blank | NULL | `trade_reviews.execution_score` | LTR |
+| Rule adherence | Select | N | unknown, followed, partial, violated | unknown | `trade_reviews.rule_adherence` | Bilingual |
+| Setup quality | Score 1-10 | N | 1-10; blank | NULL | `trade_reviews.setup_quality_score` | LTR |
+| Context accuracy | Score 1-10 | N | 1-10; blank | NULL | `trade_reviews.context_accuracy_score` | LTR |
+| Exit reason | Select | N | planned_target, structure_changed, order_flow_reversal, stop_loss, manual_early, time_based, other | `not_recorded` / NULL | `trade_reviews.exit_reason` | Bilingual |
+| Review notes | Textarea | N | Max 4,000 characters; empty | Empty is valid | `trade_reviews.review_notes` | Bilingual |
+| Quality class | Select | N | unclassified, good, bad | unclassified | `trade_reviews.quality_class` | Bilingual |
+| Behaviour monitor | Chart | N | Frequency of observed flags with N and coverage; not inferred from P/L | Missing reviews reduce coverage | Derived | Bilingual |
+| Quality/outcome matrix | 2x2 | N | Good/bad process crossed with positive/negative result | Unclassified excluded | Derived | Bilingual |
+| Self-review prompt | Static | - | Non-judgemental prompt; no score or diagnosis | - | - | Bilingual |
 
 ## 8. Performance Analytics
 
@@ -201,10 +216,12 @@ not-recorded state; it is never silently stored as false, zero, or "No".
 | Instrument filter | Select | N | All or one; ES/CFD separated | Session state | Bilingual |
 | Account/source/date filters | Controls | N | Same semantics as journal | Session state | Bilingual |
 | Metric cards | Metrics | - | Profit Factor, Avg Win/Loss, Max Drawdown, Expectancy; N and coverage | Derived | LTR |
+| Mistake frequency | Table | N | Flag frequency over reviewed denominator; N and coverage | Derived | Bilingual |
+| Psychology overlap | Matrix | N | Flag overlap with reviewed denominator; no causal claim | Derived | Bilingual |
 | Breakdown list | Chart/list | - | By condition, location, setup, session, evidence, execution, psychology | Derived | Bilingual |
 | N and warning | Badge | Y | Every breakdown shows N and small-sample warning | Derived | Bilingual |
 | Definition link | Link | Y | Opens the metric definition and required fields | - | Bilingual |
-| Export report | Button | N | CSV/JSON with filter and schema version | - | Bilingual |
+| Export report | Button | N | CSV/JSON with filter, schema, and metric-definition version | - | Bilingual |
 
 ## 9. Architecture / EA Integration
 
@@ -212,33 +229,35 @@ not-recorded state; it is never silently stored as false, zero, or "No".
 |---------|------|-----|-----------|-------------|-----|
 | Status summary | Status | N | Integration disabled/offline/healthy; never blocks journal | `integration_sources` | Bilingual |
 | Component diagram | Static | - | Documents local-first layers; not a live topology | - | Bilingual |
-| Event contract | Code block | - | Illustrative; marked as unverified until Phase 4 | - | LTR code |
+| Event contract | Code block | - | Illustrative; marked as unverified until Phase 4 (owner Phase 7) | - | LTR code |
 | Source separation notice | Callout | Y | ES Futures evidence and MT5 CFD events are distinct | - | Bilingual |
 | Raw event log | Table | N | Read-only event ID, type, time, status, error | `ea_events`, `ea_event_processing` | LTR IDs |
 | Security checklist | Static | - | Loopback, token, validation, replay, no credentials | - | Bilingual |
 
 ## 10. Settings / Data Management
 
-| Element | Type | Req | Behaviour | Persistence | Loc |
-|---------|------|-----|-----------|-------------|-----|
-| Base currency | Select | Y | Account-level; no implicit conversion | `trading_accounts.base_currency` | LTR code |
-| Timezone display | Select | Y | System local, UTC, or IANA zone | `app_settings.timezone` | Bilingual |
-| Calendar display | Select | N | Gregorian or Jalali; stored dates stay Gregorian UTC | `app_settings.calendar` | Bilingual |
-| Default instrument | Select | N | Used by new forms | `app_settings.default_instrument_id` | LTR symbol |
-| Default session | Select | N | Used by new forms | `app_settings.default_session` | Bilingual |
-| Accounts | CRUD | Y | Display name, broker, server, platform, environment, alias, currency; no passwords | `trading_accounts` | Bilingual |
-| Instruments | CRUD | Y | Symbol, asset class, venue, currency, specs; versioned | `instruments`, `instrument_specs` | LTR symbol |
-| Sessions | CRUD | N | Name, timezone, optional local start/end | `session_definitions` | Bilingual |
-| Setup types | CRUD | N | Bilingual labels, active flag | `setup_types` | Bilingual |
-| Custom fields | CRUD | N | Entity, key, labels, type, options, required, order | `custom_field_definitions` | Bilingual |
-| Export JSON | Button | Y | Full structured export with schema/export version | - | Bilingual |
-| Export CSV | Button | Y | Flat position/trade table; UTF-8 BOM for spreadsheet use | - | Bilingual |
-| Import JSON | File | N | Validate fully; never overwrite on invalid input | `import_batches` | Bilingual |
-| Backup | Button | Y | DB + evidence manifest + files; validate and report path | - | Bilingual |
-| Restore | File | Y | Validate manifest/schema/hash; pre-restore backup | - | Bilingual |
-| Remove demo data | Button | Y | Deletes only `is_demo = 1` records | - | Bilingual |
-| Delete all data | Button | N | Separate destructive flow; export and confirmation required | - | Bilingual |
-| Versions | Display | Y | App, DB schema, export, EA adapter versions separately | `app_meta` | LTR |
+| Field | Type | Req | Valid range / default | Unknown | Persistence | Loc |
+|-------|------|-----|-----------------------|---------|-------------|-----|
+| Base currency | Select | Y | ISO-4217; default account currency | Not allowed blank for active account | `trading_accounts.base_currency` | LTR code |
+| Language | Select | Y | English or Persian; default OS language, fallback English | Not allowed blank | `app_settings.language` | Bilingual |
+| Theme | Select | Y | System, Light, or Dark; default System; System follows OS changes | Not allowed blank | `app_settings.theme` | Bilingual |
+| Timezone display | Select | Y | System local, UTC, or IANA zone; default system | Not allowed blank | `app_settings.timezone` | Bilingual |
+| Calendar display | Select | N | Gregorian or Jalali; default Gregorian | Not recorded means Gregorian | `app_settings.calendar` | Bilingual |
+| Default instrument | Select | N | One active instrument; blank | Blank | `app_settings.default_instrument_id` | LTR symbol |
+| Default session | Select | N | One active session; blank | Blank | `app_settings.default_session` | Bilingual |
+| Accounts | CRUD | Y | Display name, broker, server, platform, environment, alias, currency; alias unique among active; no passwords | Optional fields blank | `trading_accounts` | Bilingual |
+| Instruments | CRUD | Y | Symbol, asset class, venue, currency, specs; versioned; identity unique among active | Optional fields blank | `instruments`, `instrument_specs` | LTR symbol |
+| Sessions | CRUD | N | Name, timezone, optional local start/end `HH:MM`; name unique among active | Blank times | `session_definitions` | Bilingual |
+| Setup types | CRUD | N | Bilingual labels, active flag; name unique among active | Blank label rejected | `setup_types` | Bilingual |
+| Custom fields | CRUD | N | Entity, key, labels, type, options, required, order; key unique per entity among active | Optional fields blank | `custom_field_definitions` | Bilingual |
+| Export JSON | Button | Y | Full structured export with schema, metric, and export versions | - | - | Bilingual |
+| Export CSV | Button | Y | Flat position/trade table; UTF-8 BOM; decimal strings | - | - | Bilingual |
+| Import JSON | File | N | Validate fully; never overwrite on invalid input; transactional | Invalid file leaves data unchanged | `import_batches` | Bilingual |
+| Backup | Button | Y | DB + evidence manifest + files; validate and report path | Missing file blocks backup | - | Bilingual |
+| Restore | File | Y | Validate manifest/schema/hash; pre-restore backup | Mismatch blocks restore | - | Bilingual |
+| Remove demo data | Button | Y | Deletes only `is_demo = 1` records and their children | No demo rows is a no-op | - | Bilingual |
+| Delete all data | Button | N | Separate destructive flow; export and typed confirmation required | - | - | Bilingual |
+| Versions | Display | Y | App, DB schema, export, EA adapter, metric definition versions separately | - | `app_meta` | LTR |
 
 ## 11. Validation and state coverage
 
@@ -265,3 +284,28 @@ not-recorded state; it is never silently stored as false, zero, or "No".
 - Charts keep a left-to-right time axis; axis labels and tooltips are localized.
 - Icons with directional meaning (back, next, sidebar) mirror; media and chart content do
   not.
+
+## 13. Controlled vocabularies
+
+Canonical codes are stored; localized labels are rendered in the UI. A code not listed
+here requires an owner-approved catalogue change, not a silent free-text value.
+
+| Field | Canonical codes | Notes |
+|-------|-----------------|-------|
+| Instrument defaults | `ES`, `MES`, `SP500_CFD` | Separate records; CFD is `index_cfd`, not `futures` |
+| Session defaults | `new_york_open`, `london`, `early_new_york`, `other` | Editable catalogue; NY Open is only a default |
+| Setup types | Owner-defined catalogue; no mandatory default. Illustrative labels only, not criteria: `absorption_reversal`, `initiative_breakout`, `failed_auction`, `responsive_rejection`, `continuation`, `other`, `unclassified` | Editable catalogue with bilingual labels; owner confirms the real list |
+| Market bias | `bullish`, `bearish`, `neutral`, `two_sided`, `not_recorded` | Pre-session view, not a trade rule |
+| Market condition | `trend`, `range`, `transition`, `unclear`, `not_recorded` | Trade-time condition |
+| Daily structure | `developing`, `balanced`, `directional`, `opening_drive`, `not_classified` | Pre-session structure |
+| VWAP context | `above`, `below`, `testing`, `chopping_around`, `not_recorded` | Applies to Daily VWAP and Previous Week VWAP separately |
+| News risk | `none_noted`, `high_impact`, `fed_macro`, `uncertain_reduce_activity`, `not_recorded` | Record only; no automatic trading halt |
+| Context quality | `high`, `medium`, `low`, `not_recorded` | Subjective owner rating |
+| Entry location | `p2`, `p3`, `daily_vwap`, `previous_week_vwap`, `auction_level`, `high_low`, `mid_range`, `other`, `not_recorded` | Free text goes in notes |
+| Mental state | `calm_focused`, `hesitant`, `anxious`, `rushed`, `frustrated`, `fatigued`, `other`, `not_recorded` | Pre-entry |
+| Post-trade emotion | `neutral`, `relief`, `frustration`, `regret`, `overconfidence`, `calm_acceptance`, `other`, `not_recorded` | After exit |
+| Behaviour flags | `fomo`, `revenge`, `hesitation`, `early_exit`, `late_entry`, `overtrading`, `rule_violation`, `size_increase` | Tri-state; `NULL` is unknown, not `0` |
+| Exit reason | `planned_target`, `structure_changed`, `order_flow_reversal`, `stop_loss`, `manual_early`, `time_based`, `other`, `not_recorded` | Owner-defined plan is not enforced |
+| Rule adherence | `followed`, `partial`, `violated`, `unknown` | `unknown` is not a violation |
+| Quality class | `good`, `bad`, `unclassified` | Derived from adherence by default (OD-24) |
+| Evidence types | `chart_context`, `footprint_before`, `footprint_entry`, `dom_snapshot`, `mbo_snapshot`, `smart_tape`, `big_trades`, `trade_management`, `post_trade_chart`, `other` | Binary files live outside SQLite |

@@ -9,7 +9,7 @@ CREATE TABLE trading_days (
   account_id TEXT REFERENCES trading_accounts(id) ON DELETE RESTRICT,
   instrument_id TEXT NOT NULL REFERENCES instruments(id) ON DELETE RESTRICT,
   market_bias TEXT NOT NULL DEFAULT 'not_recorded'
-    CHECK (market_bias IN ('bullish','bearish','neutral','unclear','not_recorded')),
+    CHECK (market_bias IN ('bullish','bearish','neutral','two_sided','not_recorded')),
   daily_structure TEXT,
   market_condition TEXT,
   p2_p3_context TEXT,
@@ -57,6 +57,7 @@ CREATE TABLE setups (
   source TEXT NOT NULL DEFAULT 'manual'
     CHECK (source IN ('manual','csv_import','mt5_riskpilot','system','demo')),
   source_event_id TEXT REFERENCES ea_events(id) ON DELETE SET NULL,
+  import_batch_id TEXT REFERENCES import_batches(id) ON DELETE SET NULL,
   is_demo INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0,1)),
   created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -99,6 +100,8 @@ CREATE TABLE positions (
   CHECK (quantity_closed_micros <= quantity_opened_micros),
   CHECK (opened_at_utc IS NULL OR closed_at_utc IS NULL OR closed_at_utc >= opened_at_utc),
   CHECK (status NOT IN ('open','partially_closed','closed') OR (quantity_opened_micros > 0 AND opened_at_utc IS NOT NULL)),
+  CHECK (status <> 'draft' OR quantity_opened_micros = 0),
+  CHECK (status <> 'cancelled' OR quantity_opened_micros = 0),
   CHECK (status <> 'open' OR quantity_closed_micros = 0),
   CHECK (status <> 'partially_closed' OR (quantity_closed_micros > 0 AND quantity_closed_micros < quantity_opened_micros)),
   CHECK (status <> 'closed' OR (quantity_closed_micros = quantity_opened_micros AND closed_at_utc IS NOT NULL))
@@ -116,11 +119,13 @@ CREATE TABLE orders (
   status TEXT NOT NULL DEFAULT 'unknown'
     CHECK (status IN ('pending','submitted','partially_filled','filled','cancelled','rejected','unknown')),
   submitted_at_utc TEXT,
-  updated_at_utc TEXT,
+  updated_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   source TEXT NOT NULL DEFAULT 'manual'
     CHECK (source IN ('manual','csv_import','mt5_riskpilot','system','demo')),
   source_event_id TEXT REFERENCES ea_events(id) ON DELETE SET NULL,
-  created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  import_batch_id TEXT REFERENCES import_batches(id) ON DELETE SET NULL,
+  created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  deleted_at_utc TEXT
 ) STRICT;
 
 CREATE TABLE executions (
@@ -130,7 +135,7 @@ CREATE TABLE executions (
   external_order_id TEXT,
   external_deal_id TEXT,
   execution_type TEXT NOT NULL
-    CHECK (execution_type IN ('entry','exit','partial_exit','modify','cancel','correction')),
+    CHECK (execution_type IN ('entry','exit','partial_exit','correction')),
   side TEXT NOT NULL CHECK (side IN ('buy','sell')),
   quantity_micros INTEGER NOT NULL CHECK (quantity_micros > 0),
   price_micros INTEGER NOT NULL CHECK (price_micros > 0),
@@ -151,7 +156,7 @@ CREATE TABLE executions (
 CREATE TABLE deals (
   id TEXT PRIMARY KEY NOT NULL,
   position_id TEXT REFERENCES positions(id) ON DELETE RESTRICT,
-  execution_id TEXT UNIQUE REFERENCES executions(id) ON DELETE SET NULL,
+  execution_id TEXT REFERENCES executions(id) ON DELETE SET NULL,
   external_deal_id TEXT NOT NULL,
   external_order_id TEXT,
   side TEXT NOT NULL CHECK (side IN ('buy','sell')),
@@ -205,7 +210,7 @@ CREATE TABLE trade_reviews (
   context_accuracy_score INTEGER CHECK (context_accuracy_score IS NULL OR context_accuracy_score BETWEEN 1 AND 10),
   exit_reason TEXT,
   quality_class TEXT NOT NULL DEFAULT 'unclassified'
-    CHECK (quality_class IN ('unclassified','good','partial','bad')),
+    CHECK (quality_class IN ('unclassified','good','bad')),
   review_notes TEXT,
   what_went_well TEXT,
   what_to_improve TEXT,
@@ -304,17 +309,19 @@ CREATE TABLE custom_field_values (
   updated_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
--- Uniqueness that must ignore soft-deleted rows and nullable dimensions.
+-- Uniqueness and lookup indexes. External IDs stay unique across soft deletes.
+CREATE UNIQUE INDEX ux_accounts_alias ON trading_accounts(account_alias) WHERE deleted_at_utc IS NULL;
 CREATE UNIQUE INDEX ux_instruments_identity ON instruments(symbol, market_venue, asset_class) WHERE deleted_at_utc IS NULL;
 CREATE UNIQUE INDEX ux_instrument_specs_window ON instrument_specs(instrument_id, valid_from_utc);
 CREATE UNIQUE INDEX ux_session_definitions_name ON session_definitions(name) WHERE deleted_at_utc IS NULL;
 CREATE UNIQUE INDEX ux_setup_types_name ON setup_types(name_en) WHERE deleted_at_utc IS NULL;
 CREATE UNIQUE INDEX ux_trading_days_no_account ON trading_days(trading_date, session_name, instrument_id) WHERE account_id IS NULL AND deleted_at_utc IS NULL;
 CREATE UNIQUE INDEX ux_trading_days_account ON trading_days(trading_date, session_name, instrument_id, account_id) WHERE account_id IS NOT NULL AND deleted_at_utc IS NULL;
-CREATE UNIQUE INDEX ux_positions_external ON positions(source, external_position_id) WHERE external_position_id IS NOT NULL AND deleted_at_utc IS NULL;
+CREATE UNIQUE INDEX ux_positions_external ON positions(source, external_position_id) WHERE external_position_id IS NOT NULL;
 CREATE UNIQUE INDEX ux_orders_external ON orders(source, external_order_id) WHERE external_order_id IS NOT NULL;
-CREATE UNIQUE INDEX ux_executions_external_deal ON executions(source, external_deal_id) WHERE external_deal_id IS NOT NULL AND deleted_at_utc IS NULL;
+CREATE UNIQUE INDEX ux_executions_external_deal ON executions(source, external_deal_id) WHERE external_deal_id IS NOT NULL;
 CREATE UNIQUE INDEX ux_deals_external ON deals(source, external_deal_id);
+CREATE INDEX ix_deals_execution ON deals(execution_id);
 CREATE UNIQUE INDEX ux_trade_contexts_position ON trade_contexts(position_id) WHERE position_id IS NOT NULL AND deleted_at_utc IS NULL;
 CREATE UNIQUE INDEX ux_trade_contexts_setup ON trade_contexts(setup_id) WHERE position_id IS NULL AND deleted_at_utc IS NULL;
 CREATE UNIQUE INDEX ux_trade_reviews_position ON trade_reviews(position_id) WHERE position_id IS NOT NULL AND deleted_at_utc IS NULL;

@@ -32,6 +32,7 @@ starts. No item in this register authorizes inventing a trading rule.
 | OD-22 | Deletion and retention | Soft delete; explicit purge | No | 1 |
 | OD-23 | Win/loss and Profit Factor basis | Net of costs | No | 1 |
 | OD-24 | Quality classification basis | Recorded rule adherence | No | 1 |
+| OD-25 | Initial SQLite schema approval | Approve proposed DDL or record changes | Yes | 1 |
 
 ## 2. Blocking decisions
 
@@ -57,6 +58,19 @@ Chromium rendering. Tauri remains the fallback if installer size becomes a hard 
 
 **Why this is blocking.** The Phase 1 repository layout, build pipeline, and test harness
 depend on it. Owner approval or a different choice is required before scaffolding.
+
+### OD-25 — Initial SQLite schema approval
+
+**Context.** The proposed DDL in `schema/0001_initial_part1.proposed.sql` and
+`schema/0001_initial_part2.proposed.sql` is validated but not applied. Phase 1 turns it
+into `data/migrations/0001_initial.up.sql` and builds repositories against it.
+
+**Proposed default.** Approve the schema as the initial contract, with changes recorded
+here and in the data dictionary before implementation. No destructive migration is
+planned for Phase 1.
+
+**Why this is blocking.** Repository code, migration tests, and export/import contracts
+depend on the table and column names. A late rename would create avoidable migration debt.
 
 ## 3. Analytical decisions
 
@@ -167,8 +181,9 @@ P/L and R.
 
 The handoff recommends evaluating a file outbox first and a loopback HTTP endpoint second.
 No transport is implemented in Phase 00. The event contract and exact field semantics must
-be verified against the then-current MQL5 source in Phase 4. Examples in the handoff and
-this package are illustrative only.
+be verified against the then-current MQL5 source at the integration gate. The owner phase
+prompt calls this "Phase 7"; in this package's condensed map it is Phase 4 (MVP-3).
+Examples in the handoff and this package are illustrative only.
 
 ### OD-20 — Account identifiers
 

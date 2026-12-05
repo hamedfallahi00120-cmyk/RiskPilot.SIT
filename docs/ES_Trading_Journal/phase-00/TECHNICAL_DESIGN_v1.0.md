@@ -71,16 +71,16 @@ flowchart LR
 ```
 
 Dependency rule: `renderer -> preload -> main/application -> domain` and
-`main/data -> domain`; domain imports only standard TypeScript utilities. No renderer
-module imports `better-sqlite3`, Node `fs`, or Electron main modules.
+`main/data -> domain`; domain imports only standard TypeScript utilities and the approved
+`decimal.js` primitive. No renderer module imports `better-sqlite3`, Node `fs`, or Electron
+main modules.
 
 ## 3. Technology decision record (ADR-001)
 
-**Decision.** Electron 33+ with React 18+, TypeScript, Vite, `better-sqlite3`, Kysely as a
-typed SQL query builder, Zod for boundary validation, `decimal.js` for exact decimal
-operations, Vitest for unit/integration tests, Playwright for Electron E2E, and
-`electron-builder` for a Windows NSIS installer. The owner must approve OD-01 before
-scaffolding.
+**Decision.** Electron 33+ with React 18+, TypeScript, Vite, `better-sqlite3`, Kysely as a typed SQL query
+builder, a small checksummed SQL migration runner over `better-sqlite3` (not ORM-generated migrations), Zod
+for boundary validation, `decimal.js` for exact decimal operations, Vitest for unit/integration tests,
+Playwright for Electron E2E, and `electron-builder` for a Windows NSIS installer. Owner approval: OD-01.
 
 **Context.** The prototype is a dark, bilingual, information-dense web UI. The app needs
 local SQLite, managed image files, fast offline startup, reliable RTL rendering, and a
@@ -154,7 +154,7 @@ apps/es-trading-journal/
       connection.ts
       transaction.ts
     migrations/
-      0001_initial.sql
+      0001_initial.up.sql
     repositories/
     files/
       evidence-store.ts
@@ -211,8 +211,8 @@ aggregation is blocked; CFD records cannot carry CME order-flow evidence.
 - SQLite in WAL mode with `PRAGMA foreign_keys = ON`, `synchronous = FULL`, and a busy
   timeout. One writer process; the Electron main process owns the connection.
 - The proposed schema is `schema/0001_initial_part1.proposed.sql` and `schema/0001_initial_part2.proposed.sql`. It becomes
-  `data/migrations/0001_initial.sql` in Phase 1 after owner approval.
-- `schema_migrations(version, name, checksum, applied_at_utc)` records applied files;
+  `data/migrations/0001_initial.up.sql` in Phase 1 after owner approval.
+- `schema_migrations(version, name, checksum, applied_at_utc, app_version)` records applied files;
   `PRAGMA user_version` mirrors the latest version for diagnostics.
 - Each migration runs in a transaction. The runner refuses a checksum mismatch, a missing
   migration, or a downgrade. Production is forward-only; development may use a down script.
@@ -243,7 +243,7 @@ aggregation is blocked; CFD records cannot carry CME order-flow evidence.
 |---------|--------|-------|------------------|
 | Manual | MVP-1 | User forms | Setup, position, executions, reviews, context |
 | CSV import | MVP-2 | Versioned CSV with header mapping | Positions/executions with `source = csv_import` |
-| MT5 / RiskPilot | Future Phase 4 | Read-only events, verified in Phase 4 | Positions/executions/deals with external IDs and raw event links |
+| MT5 / RiskPilot | Future Phase 4 (owner Phase 7) | Read-only events, verified at that gate | Positions/executions/deals with external IDs and raw event links |
 | NinjaTrader / Rithmic | Not authorized | None | None |
 
 Every adapter implements the same narrow interface: validate input, resolve account and
@@ -252,10 +252,13 @@ duplicate/unmapped/error outcomes. Adapters never call trading APIs and never mu
 state. The future MT5 adapter is read-only and independently disableable. No NinjaTrader
 adapter, dependency, research, or placeholder class is created in current phases.
 
+Import event lifecycle is specified in `PRD_v1.0.md` §9.3 and mirrors
+`ea_event_processing.status`.
+
 ## 10. Future read-only RiskPilot/MT5 contract
 
 The envelope below is illustrative. It must be verified against the then-current MQL5 source
-and MT5 history model in Phase 4. Field names and semantics in the handoff are not a claim
+and MT5 history model at that gate (Phase 4 here; owner Phase 7). Field names and semantics in the handoff are not a claim
 that the current EA emits them.
 
 ```json
@@ -376,7 +379,7 @@ a Windows runner; the existing Python `riskpilot-core` tests remain independent.
 | 1 | Electron shell, SQLite, migrations, manual journal, dashboard, export, backup | OD-01 and schema approval |
 | 2 | Evidence store, full analytics, filters, catalogues, custom fields | Phase 1 accepted |
 | 3 | MAE/MFE only with verified price path | OD-14 resolved |
-| 4 | Read-only MT5/RiskPilot ingestion and reconciliation | Phase 4 contract verified against MQL5 source |
+| 4 | Read-only MT5/RiskPilot ingestion and reconciliation | Contract verified against MQL5 source (owner Phase 7) |
 | 5 | Installer, upgrade/uninstall, release validation | Phase 4 or deferred integration |
 | Future | NinjaTrader/Rithmic adapter | Separate owner authorization |
 
@@ -389,12 +392,9 @@ a Windows runner; the existing Python `riskpilot-core` tests remain independent.
 | Migration data loss | Backup, transaction, fixture tests, restore drill |
 | RTL layout regressions | Logical CSS, pseudo-localization, RTL visual tests |
 | Chart direction confusion in RTL | Keep time axis LTR; localize labels and tooltips |
-| Future contract drift | Verify against MQL5 source in Phase 4; keep raw events and versioned adapters |
+| Future contract drift | Verify against MQL5 source at the integration gate (owner Phase 7); keep raw events and versioned adapters |
 | Scope creep toward trading control | Read-only boundary, explicit exclusions, review checklist |
 | Owner rules incomplete | Store plans without enforcement; open decision register |
 
-## 18. Traceability
-
-The requirement-to-screen/entity/phase/test mapping is in `TRACEABILITY_MATRIX_v1.0.md`.
-The data contract is in `DATA_DICTIONARY_v1.0.md` and `schema/0001_initial_part1.proposed.sql` and `schema/0001_initial_part2.proposed.sql`.
-The metric contract is in `ANALYTICS_SPEC_v1.0.md`.
+Traceability is in `TRACEABILITY_MATRIX_v1.0.md`; the data contract is in
+`DATA_DICTIONARY_v1.0.md` and `schema/`; the metric contract is in `ANALYTICS_SPEC_v1.0.md`.

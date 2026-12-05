@@ -45,7 +45,8 @@ erDiagram
   SETUPS ||--o{ POSITIONS : produces
   POSITIONS ||--o{ ORDERS : has
   POSITIONS ||--o{ EXECUTIONS : has
-  EXECUTIONS ||--o| DEALS : reconciles
+  POSITIONS ||--o{ DEALS : contains
+  EXECUTIONS ||--o{ DEALS : aggregates
   SETUPS ||--o{ TRADE_CONTEXTS : describes
   POSITIONS ||--o{ TRADE_CONTEXTS : describes
   SETUPS ||--o{ TRADE_REVIEWS : reviewed_by
@@ -57,7 +58,11 @@ erDiagram
   TRADE_REVIEWS ||--o{ EVIDENCE_FILES : supports
   INTEGRATION_SOURCES ||--o{ EA_EVENTS : emits
   EA_EVENTS ||--o| EA_EVENT_PROCESSING : processes
+  IMPORT_BATCHES ||--o{ SETUPS : imports
   IMPORT_BATCHES ||--o{ POSITIONS : imports
+  IMPORT_BATCHES ||--o{ ORDERS : imports
+  IMPORT_BATCHES ||--o{ EXECUTIONS : imports
+  IMPORT_BATCHES ||--o{ DEALS : imports
   CUSTOM_FIELD_DEFINITIONS ||--o{ CUSTOM_FIELD_VALUES : defines
 ```
 
@@ -75,7 +80,7 @@ erDiagram
 | `positions` | Logical exposure for a setup | Belongs to one setup; contains many orders/executions/deals; one position is one trade |
 | `orders` | Order lifecycle record | Optional; belongs to one position; external order ID preserved |
 | `executions` | Canonical entry/exit/correction leg | Belongs to one position; many per position; drives quantity and P/L |
-| `deals` | Broker/platform fill record | Optional; links to at most one canonical execution; raw provenance preserved |
+| `deals` | Broker/platform fill record | Optional; each deal links to at most one canonical execution; one execution may aggregate several deals; raw provenance preserved |
 | `trade_contexts` | Market context and order-flow observations | One per position or one per setup; tri-state evidence fields |
 | `trade_reviews` | Execution and quality review | One per position or one setup-level review; quality independent of outcome |
 | `psychology_reviews` | Pre/during/post state and behaviour flags | Many phases per position or setup; unique by phase |
@@ -83,10 +88,14 @@ erDiagram
 | `integration_sources` | Future external source configuration | One source has many raw events; no credentials stored |
 | `ea_events` | Immutable raw external event | Unique event ID and idempotency key; never updated or deleted |
 | `ea_event_processing` | Processing status for a raw event | One-to-one with `ea_events`; status may change |
-| `import_batches` | CSV/JSON import provenance | One batch links to many positions/executions/deals |
+| `import_batches` | CSV/JSON import provenance | One batch links to many setups/positions/orders/executions/deals |
 | `audit_log` | Append-only change history | No foreign keys; entity type and ID recorded as text |
 | `custom_field_definitions` | Owner-defined fields | Typed, bilingual, per entity; never override core financial fields |
 | `custom_field_values` | Values for custom fields | Unique per definition and entity |
+
+`trading_days` is the daily session instance; `session_definitions` is the reusable label
+and timezone catalogue. The trading day stores `session_name` as a snapshot so renaming a
+session definition does not rewrite historical records.
 
 ## 4. Multiple entries, partial exits, and no double counting
 
@@ -99,20 +108,24 @@ domain and checked by tests:
 2. `quantity_closed_micros` never exceeds `quantity_opened_micros`.
 3. `status = closed` requires `quantity_opened > 0`, `quantity_closed = quantity_opened`,
    and a non-null `closed_at_utc`.
-4. Weighted average entry and exit prices are derived from canonical legs. Stored averages
+4. `draft` and `cancelled` require zero opened quantity. `cancelled` is only for a plan
+   abandoned before execution; an open position is closed, not cancelled.
+5. Weighted average entry and exit prices are derived from canonical legs. Stored averages
    are convenience snapshots and are recalculated transactionally.
-5. Gross P/L is the sum of exit-leg contributions against the weighted entry. Commission,
+6. Gross P/L is the sum of exit-leg contributions against the weighted entry. Commission,
    fees, and swap are subtracted once per canonical source.
-6. If deals are imported, the adapter creates canonical executions from deals and links
-   each deal to one execution. Costs are taken from deals, not also from executions. If the
-   journal is manual, executions carry the costs.
-7. A fill never becomes a standalone trade. A setup with two positions produces two trade
+7. If deals are imported, the adapter creates canonical executions from deals and links
+   each deal to one execution; several deals may aggregate into one execution when the
+   platform reports partial fills. The execution quantity must equal the sum of its deal
+   quantities. Costs are taken from deals, not also from executions. If the journal is
+   manual, executions carry the costs.
+8. A fill never becomes a standalone trade. A setup with two positions produces two trade
    rows and one setup aggregate; a position with five fills produces one trade row.
-8. Corrections edit the canonical leg with an audit entry; they do not create a second
+9. Corrections edit the canonical leg with an audit entry; they do not create a second
    trade. A correction that changes a closed position must recalculate aggregates.
-9. Partial exits leave the position in `partially_closed`; realized P/L is recognized on
-   the closed quantity while remaining quantity stays open.
-10. `deals.reconciliation_status` records unmatched, matched, ignored, or error. An
+10. Partial exits leave the position in `partially_closed`; realized P/L is recognized on
+    the closed quantity while remaining quantity stays open.
+11. `deals.reconciliation_status` records unmatched, matched, ignored, or error. An
     unmatched deal does not create P/L until reconciled.
 
 ## 5. Market, instrument, and source separation
@@ -125,9 +138,14 @@ domain and checked by tests:
 - CME order-flow evidence belongs to the futures record. A CFD record cannot be used to
   infer Footprint, DOM, MBO, Smart Tape, or exchange-level order flow.
 - `source` distinguishes manual, CSV, MT5/RiskPilot, system, and demo. External identifiers
-  are namespaced by source and unique per source.
+  are namespaced by source and, where the platform reuses tickets across accounts, by
+  account. The canonical `external_*` column stores the namespaced value; the raw value is
+  retained in the event payload. External IDs remain unique across soft deletes so a
+  re-import cannot create a duplicate trade.
 - `ea_events.raw_payload_json` is immutable. Normalized records reference the raw event and
-  the import batch. Demo records are labelled and excluded from real statistics.
+  the import batch. Demo records are labelled and excluded from real statistics. Child
+  records inherit demo state from their root record; only root records carry `is_demo`, and
+  analytics joins to the root before filtering.
 
 ## 6. Deletion and retention policy
 
@@ -157,7 +175,8 @@ orphan status, records an audit entry, and requires confirmation.
 | Migration files | `NNNN_short_name.up.sql`; optional `.down.sql` for development only |
 | State table | `schema_migrations(version, name, checksum, applied_at_utc, app_version)` |
 | Diagnostics | `PRAGMA user_version` mirrors the latest version |
-| Version fields | `app_meta` stores app, DB schema, export, and EA adapter versions separately |
+| Version fields | `app_meta` stores app, DB schema, export, EA adapter, and metric-definition versions separately |
+| Metric version | `metric_definition_version = 1.0`; changing a formula requires a new version and a documented recalculation |
 | Transaction | Each migration runs in a transaction; failure leaves the prior state |
 | Checksum | Runner refuses a changed or missing applied migration |
 | Direction | Forward-only in production; no silent downgrade |
@@ -206,18 +225,14 @@ Position A from the analytics example, stored with micros. UUIDs are illustrativ
      "price_micros": 6004000000, "occurred_at_utc": "2026-12-05T15:10:00.000Z"}
   ],
   "context": {"absorption": 1, "dam_pressure": 1, "big_trades": null,
-              "dom_confirmation": 1, "footprint_confirmation": 1,
-              "price_reaction": 1},
-  "review": {"execution_score": 8, "rule_adherence": "followed",
-             "setup_quality_score": 8, "context_accuracy_score": 8,
-             "exit_reason": "target", "quality_class": "good"},
-  "psychology": {"phase": "post_trade", "mental_state": "calm_focused",
-                 "confidence_score": 8, "patience_score": 8, "pressure_score": 3,
-                 "focus_score": 8, "fomo": 0, "revenge_trading": 0,
-                 "early_exit": 0, "rule_violation": 0}
+              "dom_confirmation": 1, "footprint_confirmation": 1, "price_reaction": 1},
+  "review": {"execution_score": 8, "rule_adherence": "followed", "setup_quality_score": 8,
+             "context_accuracy_score": 8, "exit_reason": "planned_target", "quality_class": "good"},
+  "psychology": {"phase": "post_trade", "mental_state": "calm_focused", "confidence_score": 8,
+                 "patience_score": 8, "pressure_score": 3, "focus_score": 8, "fomo": 0,
+                 "revenge_trading": 0, "early_exit": 0, "rule_violation": 0}
 }
 ```
-
 ## 9. Data quality checks
 
 | Check | Expected result |
@@ -226,19 +241,160 @@ Position A from the analytics example, stored with micros. UUIDs are illustrativ
 | Remaining quantity | Never negative |
 | Position currency | Equals account base currency before aggregation, or the metric is blocked |
 | Instrument spec | A spec is effective at the position open time |
-| External IDs | Unique per source; missing IDs remain null, not empty strings |
+| External IDs | Unique per source across soft deletes; missing IDs remain null, not empty strings; account-scoped namespacing documented |
+| Account alias | Unique among active accounts |
 | Tri-state | `NULL` preserved through save, export, import, and analytics |
 | Evidence path | Relative, contained under the evidence root, and hash-verified when present |
 | Costs | Unknown is null; explicit zero is zero; deals and executions are not both counted |
-| Demo isolation | Demo records excluded from real statistics and removable as a set |
-| Source provenance | Every imported record references a batch or event; raw payload retained |
+| Deal aggregation | Execution quantity equals the sum of linked deal quantities when deals are present |
+| Demo isolation | Demo records excluded from real statistics; child demo state inherited from root; removable as a set |
+| Source provenance | Manual records default `source = manual`; every imported record references a batch or event; raw payload retained; child rows inherit root provenance |
+## 10. Export and import contract
 
-## 10. Open decisions affecting the schema
+The portable export is a versioned JSON envelope. It is not a raw database dump and never
+contains passwords, tokens, account numbers, or broker credentials.
 
-- `positions.account_id` nullable or mandatory (OD-02 and OD-20).
+```json
+{
+  "export_version": "1.0",
+  "metric_definition_version": "1.0",
+  "schema_version": 1,
+  "app_version": "1.0.0",
+  "exported_at_utc": "2026-12-05T16:00:00.000Z",
+  "timezone": "Asia/Tehran",
+  "records": {
+    "trading_accounts": [], "instruments": [], "instrument_specs": [],
+    "session_definitions": [], "setup_types": [], "trading_days": [],
+    "setups": [], "positions": [], "orders": [], "executions": [],
+    "deals": [], "trade_contexts": [], "trade_reviews": [],
+    "psychology_reviews": [], "evidence_files": [], "custom_field_definitions": [],
+    "custom_field_values": [], "import_batches": [], "app_settings": [], "app_meta": []
+  },
+  "evidence_manifest": [
+    {"evidence_id": "018f4c2a-7b31-7c9e-9f10-2a6b8c4d5e10", "relative_path": "evidence/2026/12/018f4c2a/chart.png",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "file_size_bytes": 1234}
+  ]
+}
+```
+CSV export is a flat `trades.csv`, one row per position, with decimal strings rather than
+micros: `position_id, trading_date, session, instrument_symbol, asset_class, account_alias,
+side, status, opened_at_utc, closed_at_utc, quantity_opened, quantity_closed,
+average_entry_price, average_exit_price, gross_pnl, commission, fees, swap, net_pnl,
+initial_risk, realized_r, currency, is_demo, source`. Units and metric version are written
+to a sidecar `trades.meta.json`.
+
+Import rules:
+
+1. Validate `export_version`, `schema_version`, required keys, UUIDs, foreign keys, enums,
+   tri-state values, and duplicate external IDs before writing.
+2. Run the whole import in one transaction; any error rolls back and leaves existing data
+   unchanged.
+3. Never overwrite an existing record silently. Merge by internal UUID or external ID and
+   require explicit confirmation for conflicts.
+4. Record one `import_batches` row with source, file hash, row count, and status.
+5. Preserve unknown source fields in `raw_payload_json` for imported records; do not drop
+   them silently. Unknown fields in a manual JSON import are rejected with a clear error.
+6. Refuse an export whose major `export_version` is newer than the application supports.
+7. Keep `is_demo` records labelled and excluded from real statistics after import.
+8. Evidence binaries are copied only by a full backup or an explicit evidence export; the
+   JSON manifest alone does not copy files.
+
+Raw `ea_events` payloads are intentionally excluded from the portable journal export; a
+full backup preserves them. Exported `source_event_id` values are provenance labels and are
+not foreign-key-validated against a missing raw-event table on import. This keeps exports
+free of broker payloads that may contain sensitive fields.
+
+## 11. Additional sample: multiple deals per execution
+
+Illustrative only; complements section 8. These are not seed rows and the migration inserts
+no demo data. Money, price, and quantity values are micros. The position has two entries,
+one partial exit, two deals aggregated into the first entry execution, and one deal for each
+remaining leg.
+
+```json
+{
+  "trading_day": {
+    "id": "0193a1b2-7c4d-7e8f-9a01-234567890abc",
+    "trading_date": "2026-12-05",
+    "session_name": "New York Open",
+    "instrument_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab1",
+    "account_id": "018f4c2a-7b31-7c9e-9f10-2a6b8c4d5e03",
+    "market_bias": "two_sided",
+    "status": "active"
+  },
+  "setup": {
+    "id": "0193a1b2-7c4d-7e8f-9a01-234567890ab2",
+    "trading_day_id": "0193a1b2-7c4d-7e8f-9a01-234567890abc",
+    "instrument_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab1",
+    "account_id": "018f4c2a-7b31-7c9e-9f10-2a6b8c4d5e03",
+    "direction_thesis": "long",
+    "context_quality": "high",
+    "status": "active"
+  },
+  "position": {
+    "id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3",
+    "setup_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab2",
+    "instrument_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab1",
+    "account_id": "018f4c2a-7b31-7c9e-9f10-2a6b8c4d5e03",
+    "side": "long",
+    "trading_date": "2026-12-05",
+    "opened_at_utc": "2026-12-05T14:30:00.000Z",
+    "quantity_opened_micros": 3000000,
+    "quantity_closed_micros": 1000000,
+    "average_entry_price_micros": 6000666667,
+    "average_exit_price_micros": 6006000000,
+    "initial_stop_price_micros": 5998000000,
+    "initial_risk_micros": 400000000,
+    "gross_pnl_micros": 266666667,
+    "currency": "USD",
+    "status": "partially_closed",
+    "source": "manual"
+  },
+  "executions": [
+    {"id": "0193a1b2-7c4d-7e8f-9a01-234567890ab6", "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3", "execution_type": "entry", "side": "buy", "quantity_micros": 2000000, "price_micros": 6000000000, "occurred_at_utc": "2026-12-05T14:30:00.000Z"},
+    {"id": "0193a1b2-7c4d-7e8f-9a01-234567890ab7", "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3", "execution_type": "entry", "side": "buy", "quantity_micros": 1000000, "price_micros": 6002000000, "occurred_at_utc": "2026-12-05T14:31:00.000Z"},
+    {"id": "0193a1b2-7c4d-7e8f-9a01-234567890ab8", "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3", "execution_type": "partial_exit", "side": "sell", "quantity_micros": 1000000, "price_micros": 6006000000, "occurred_at_utc": "2026-12-05T14:45:00.000Z"}
+  ],
+  "deals": [
+    {"id": "0193a1b2-7c4d-7e8f-9a01-234567890ab9", "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3", "execution_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab6", "external_deal_id": "BROKER-1001", "side": "buy", "quantity_micros": 1000000, "price_micros": 6000000000, "commission_micros": 2000000, "reconciliation_status": "matched", "occurred_at_utc": "2026-12-05T14:30:00.000Z"},
+    {"id": "0193a1b2-7c4d-7e8f-9a01-234567890aba", "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3", "execution_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab6", "external_deal_id": "BROKER-1002", "side": "buy", "quantity_micros": 1000000, "price_micros": 6000000000, "commission_micros": 2000000, "reconciliation_status": "matched", "occurred_at_utc": "2026-12-05T14:30:01.000Z"},
+    {"id": "0193a1b2-7c4d-7e8f-9a01-234567890abb", "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3", "execution_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab7", "external_deal_id": "BROKER-1003", "side": "buy", "quantity_micros": 1000000, "price_micros": 6002000000, "commission_micros": 2000000, "reconciliation_status": "matched", "occurred_at_utc": "2026-12-05T14:31:00.000Z"},
+    {"id": "0193a1b2-7c4d-7e8f-9a01-234567890abd", "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3", "execution_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab8", "external_deal_id": "BROKER-1004", "side": "sell", "quantity_micros": 1000000, "price_micros": 6006000000, "commission_micros": 2000000, "reconciliation_status": "matched", "occurred_at_utc": "2026-12-05T14:45:00.000Z"}
+  ],
+  "trade_review": {
+    "id": "0193a1b2-7c4d-7e8f-9a01-234567890ab4",
+    "setup_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab2",
+    "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3",
+    "execution_score": 8,
+    "rule_adherence": "followed",
+    "quality_class": "good"
+  },
+  "psychology_review": {
+    "id": "0193a1b2-7c4d-7e8f-9a01-234567890ab5",
+    "setup_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab2",
+    "position_id": "0193a1b2-7c4d-7e8f-9a01-234567890ab3",
+    "phase": "post_trade",
+    "mental_state": "calm_focused",
+    "fomo": 0,
+    "revenge_trading": 0
+  }
+}
+```
+
+The entry execution `0193a1b2-7c4d-7e8f-9a01-234567890ab6` has two deals, so its quantity equals the sum of the
+linked deal quantities. Costs live on the deals in this example; the canonical executions
+leave commission null to avoid double counting.
+
+## 12. Open decisions affecting the schema
+
+- `positions.account_id` is nullable in the proposal; making it mandatory is a technical
+  choice, with account exposure covered by OD-20.
 - `initial_risk_micros` price-only or cost-inclusive (OD-04).
 - Drawdown starting balance source (OD-06).
 - Multi-currency conversion (OD-10).
 - Evidence file types and size limit (OD-11).
 - Scale-in risk adjustment representation (OD-12).
 - Custom field scope and typing (OD-21).
+- Deletion and retention policy (OD-22).
+- Quality classification basis (OD-24).
+- Initial schema approval (OD-25).

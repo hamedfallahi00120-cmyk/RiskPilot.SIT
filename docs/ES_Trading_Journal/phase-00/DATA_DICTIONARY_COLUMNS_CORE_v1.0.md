@@ -61,6 +61,7 @@ columns are integer micros; timestamps are ISO-8601 UTC text; IDs are UUIDv7 tex
 | `status` | TEXT | NO | `'planned'` |  |
 | `source` | TEXT | NO | `'manual'` |  |
 | `source_event_id` | TEXT | YES |  | FK -> `ea_events.id` |
+| `import_batch_id` | TEXT | YES |  | FK -> `import_batches.id` |
 | `is_demo` | INTEGER | NO | `0` |  |
 | `created_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 | `updated_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
@@ -103,7 +104,7 @@ columns are integer micros; timestamps are ISO-8601 UTC text; IDs are UUIDv7 tex
 | `updated_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 | `deleted_at_utc` | TEXT | YES |  |  |
 
-**Constraints.** Quantity closed cannot exceed opened; active statuses require an open timestamp; closed status requires full quantity and a closure timestamp; open status requires zero closed quantity; partially closed requires a positive remainder; currency is 3 characters; external position ID is unique per source.
+**Constraints.** Quantity closed cannot exceed opened; active statuses require an open timestamp; closed status requires full quantity and a closure timestamp; open status requires zero closed quantity; partially closed requires a positive remainder; draft and cancelled require zero opened quantity; currency is 3 characters; external position ID is unique per source across soft deletes.
 
 ### `orders`
 
@@ -119,12 +120,14 @@ columns are integer micros; timestamps are ISO-8601 UTC text; IDs are UUIDv7 tex
 | `stop_price_micros` | INTEGER | YES |  |  |
 | `status` | TEXT | NO | `'unknown'` |  |
 | `submitted_at_utc` | TEXT | YES |  |  |
-| `updated_at_utc` | TEXT | YES |  |  |
+| `updated_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 | `source` | TEXT | NO | `'manual'` |  |
 | `source_event_id` | TEXT | YES |  | FK -> `ea_events.id` |
+| `import_batch_id` | TEXT | YES |  | FK -> `import_batches.id` |
 | `created_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
+| `deleted_at_utc` | TEXT | YES |  |  |
 
-**Constraints.** Quantity is positive; side, type, and status are constrained; external order ID is unique per source; belongs to one position.
+**Constraints.** Quantity is positive; side, type, and status are constrained; external order ID is unique per source across soft deletes; belongs to one position; soft delete.
 
 ### `executions`
 
@@ -151,7 +154,7 @@ columns are integer micros; timestamps are ISO-8601 UTC text; IDs are UUIDv7 tex
 | `created_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 | `deleted_at_utc` | TEXT | YES |  |  |
 
-**Constraints.** Quantity and price are positive; execution type and side are constrained; costs are nullable so unknown is not zero; external deal ID is unique per source; canonical flag distinguishes normalized legs.
+**Constraints.** Quantity and price are positive; execution type and side are constrained; costs are nullable so unknown is not zero; external deal ID is unique per source across soft deletes when present; canonical flag distinguishes normalized legs; an execution may aggregate multiple deals.
 
 ### `deals`
 
@@ -178,7 +181,7 @@ columns are integer micros; timestamps are ISO-8601 UTC text; IDs are UUIDv7 tex
 | `created_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 | `deleted_at_utc` | TEXT | YES |  |  |
 
-**Constraints.** External deal ID is unique per source; at most one deal links to one execution; reconciliation status is constrained; raw payload is optional but preserved when imported.
+**Constraints.** External deal ID is unique per source across soft deletes; many deals may link to one canonical execution; position and execution are optional for unmatched deals; reconciliation status is constrained; raw payload is optional but preserved when imported.
 
 ### `trade_contexts`
 
@@ -277,5 +280,5 @@ columns are integer micros; timestamps are ISO-8601 UTC text; IDs are UUIDv7 tex
 | `updated_at_utc` | TEXT | NO | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |  |
 | `deleted_at_utc` | TEXT | YES |  |  |
 
-**Constraints.** At least one parent is required; relative path cannot be absolute, contain `..`, or contain a drive colon; hash is 64 characters when present; file size is positive; soft delete.
+**Constraints.** At least one parent is required; relative path cannot be absolute, contain `..`, or contain a drive colon; hash is 64 characters when present; file size is positive; path unique among active rows; soft delete.
 

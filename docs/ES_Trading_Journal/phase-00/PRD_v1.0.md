@@ -67,6 +67,8 @@ access boundary. A future optional application lock is recorded in `OPEN_DECISIO
 | Order Flow as evidence/confirmation | Evidence fields are tri-state observations, never inferred from CFD data |
 | Focus around New York Open | Default session suggestion; other sessions remain configurable |
 | Priority on decision, execution, and risk discipline | Quality/adherence is displayed beside, not replaced by, P/L |
+| Main execution/analysis platform: NinjaTrader 8 with Rithmic | Recorded as context only; no NinjaTrader/Rithmic connector is built in current phases |
+| Tools referenced: Footprint (Range 10), Advanced DOM, MBO DOM, Volume Profile, Smart Tape, Auction Engine / Box Chart, P2/P3, Daily VWAP, Previous Week VWAP, important highs/lows, Auction Levels | The journal stores observations and evidence; it does not reproduce these tools or infer their data |
 
 The handoff does not specify entry rules, invalidation rules, stop-placement rules, daily
 loss limits, maximum trade counts, scale-in rules, or exit-management rules. This PRD
@@ -134,7 +136,7 @@ refer to the delivery map in section 14. Requirement IDs are stable for traceabi
 | FR-TRADE-05 | Filter and search by date, instrument, account, session, setup, result, source, and text | P0 | 1 |
 | FR-TRADE-06 | Edit with an audit trail; deletion is soft and recoverable | P0 | 1 |
 | FR-TRADE-07 | Preserve external position/order/deal identifiers separately from internal UUIDs | P0 | 1 |
-| FR-TRADE-08 | Show open, partially closed, closed, and cancelled positions distinctly | P0 | 1 |
+| FR-TRADE-08 | Show draft, open, partially closed, closed, and cancelled positions distinctly | P0 | 1 |
 
 ### 7.5 Chart evidence
 
@@ -169,6 +171,8 @@ refer to the delivery map in section 14. Requirement IDs are stable for traceabi
 | FR-AN-05 | Always show N and missing-data coverage; warn on small samples | P0 | 1 |
 | FR-AN-06 | Group by instrument, account, session, setup, condition, location, evidence, adherence, psychology | P1 | 2 |
 | FR-AN-07 | Never merge ES Futures and CFD datasets in one statistical series by default | P0 | 1 |
+| FR-AN-08 | Show mistake frequency and psychology-flag overlap with denominator, N, and coverage | P1 | 2 |
+| FR-AN-09 | Version metric definitions; store and export `metric_definition_version` | P0 | 1 |
 
 ### 7.8 Settings, data management, and future integration
 
@@ -176,7 +180,7 @@ refer to the delivery map in section 14. Requirement IDs are stable for traceabi
 |----|-------------|----------|-------|
 | FR-SET-01 | Manage accounts, instruments, instrument specifications, sessions, setup types, and custom fields | P1 | 2 |
 | FR-SET-02 | Store language, theme, timezone, base currency, default instrument, default session | P0 | 1 |
-| FR-SET-03 | Export structured JSON and flat trade CSV with schema version and provenance | P0 | 1 |
+| FR-SET-03 | Export structured JSON and flat trade CSV with schema, metric-definition version, and provenance | P0 | 1 |
 | FR-SET-04 | Create a full backup of database and evidence; validate before restore | P0 | 1 |
 | FR-SET-05 | Import a validated export without overwriting existing data on failure | P1 | 2 |
 | FR-SET-06 | Show app version, DB schema version, export version, EA adapter version separately | P0 | 1 |
@@ -215,27 +219,43 @@ stateDiagram-v2
   partially_closed --> closed: closed quantity = opened quantity
   open --> closed: full exit
   draft --> cancelled: abandoned before entry
-  open --> cancelled: invalidated with zero quantity opened
   closed --> [*]
   cancelled --> [*]
 ```
 
 Rules: `draft` has no executions. `open` has entries and zero exits. `partially_closed`
 has entries and some exits. `closed` requires `quantity_closed == quantity_opened` and a
-closure timestamp. A position is never created for each fill; fills attach to one
-position. Corrections are edits with audit history, not new trades.
+closure timestamp. `cancelled` is reachable only from `draft`, before any execution; an
+open position is closed, not cancelled. A position is never created for each fill; fills
+attach to one position. Corrections are edits with audit history, not new trades.
 
 ### 9.2 Setup lifecycle
 
-`planned -> active -> reviewed -> archived`. A setup can be archived without a position.
-A setup with multiple positions keeps one thesis; analytics count positions as trades and
-show setup-level aggregates separately.
+`planned -> active -> reviewed -> archived`; `cancelled` is available before any position.
+A setup can be archived without a position. A setup with multiple positions keeps one
+thesis; analytics count positions as trades and show setup-level aggregates separately.
 
 ### 9.3 Import event lifecycle (future read-only integration)
 
+```mermaid
+stateDiagram-v2
+  [*] --> received: raw event appended
+  received --> duplicate: idempotency key already applied
+  received --> validated: schema and mapping valid
+  received --> rejected: schema invalid or source unknown
+  validated --> applied: canonical records committed
+  validated --> failed: transaction or mapping error
+  applied --> reconciled: deals matched to positions
+  failed --> validated: bounded retry
+  duplicate --> [*]
+  rejected --> [*]
+  reconciled --> [*]
+```
+
 `received -> validated -> applied -> reconciled` with terminal `rejected`, `duplicate`,
-or `failed`. Raw events are immutable. A corrected record references the original event
-and the reconciliation outcome.
+or `failed`. Raw events are immutable. Retries never overwrite a raw payload, and a failed
+event stays visible with its error. A duplicate is recorded, not silently discarded. A
+corrected record references the original event and the reconciliation outcome.
 
 ## 10. Validation, error, empty, and loading states
 
@@ -262,7 +282,7 @@ and the reconciliation outcome.
   the selected timezone. Calendar display (Gregorian/Jalali) is an open decision.
 - Themes: System, Light, Dark. System reacts to OS changes while selected. No flash of the
   wrong theme on startup.
-- Accessibility: WCAG 2.1 AA target, keyboard operability, visible focus, labels,
+- Accessibility: WCAG 2.2 AA target, keyboard operability, visible focus, labels,
   non-colour-only status cues, reduced-motion support, and 200% scaling tolerance.
 - Responsive: desktop-first; sidebar collapses below 1100 px; single-column forms below
   720 px; minimum supported window 1024x700. Charts remain LTR time series with localized
@@ -300,10 +320,15 @@ and an explicit caution.
 | 5 | Release packaging, installer, upgrade/uninstall, backup/restore validation | Tested Windows build |
 | Future | NinjaTrader/Rithmic adapter, optional controlled interoperability | Separate owner authorization |
 
+The owner phase prompt refers to the MT5/RiskPilot event-contract verification as
+"Phase 7". In this condensed delivery map it is Phase 4 (MVP-3); the contract is not
+implemented before that gate.
+
 ## 15. Acceptance criteria
 
 1. The app launches locally without a cloud account or internet dependency for core use.
-2. A setup can contain multiple entries and partial exits without double counting.
+2. A position can contain multiple entries and partial exits without double counting;
+   a setup may contain multiple positions.
 3. ES Futures and CFD records remain separate in all analytics by default.
 4. Missing order-flow observations remain distinct from negative observations.
 5. Every screenshot is stored locally and linked to the correct setup/position.
@@ -325,7 +350,7 @@ and an explicit caution.
 | Evidence is image-first | Assumption | PNG/JPEG/WebP in MVP; other file types deferred |
 | Tick-aligned manual prices | Assumption | Non-aligned prices require an explicit override decision |
 | Owner rules are incomplete | Risk | Product stores plans but must not enforce invented rules |
-| Future MT5 contract unknown | Risk | Verify against current MQL5 source in Phase 4, not from examples |
+| Future MT5 contract unknown | Risk | Verify against current MQL5 source at the integration gate (Phase 4 here; owner Phase 7), not from examples |
 | Data loss during migration | Risk | Backup, transactional migrations, restore tests |
 | Scope creep toward trading control | Risk | Read-only boundary and explicit exclusions enforced by review |
 

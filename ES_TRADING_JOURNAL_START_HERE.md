@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Preparation guide. Do not start implementation until the owner has placed the approved phase prompt and source reference files in this repository.
+**Status:** Phase 00 specification complete and awaiting owner approval. Do not start Phase 1 until the owner approves the package in `docs/ES_Trading_Journal/phase-00/`.
 
 ## Purpose
 

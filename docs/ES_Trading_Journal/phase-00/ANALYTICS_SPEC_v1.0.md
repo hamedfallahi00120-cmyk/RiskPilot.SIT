@@ -6,6 +6,11 @@ exact decimal arithmetic. Display rounding happens only after calculation. A met
 cannot be defined from available data is shown as `n/a` with a reason; it is never
 replaced by zero, infinity, or a fabricated value.
 
+This document is metric definition version `1.0`. The version is stored in `app_meta` as
+`metric_definition_version` and included in exports. A formula change requires a new
+version, a migration note, and a documented recalculation; historical exports keep the
+version they were produced with.
+
 ## 1. Scope and counting unit
 
 | Term | Definition |
@@ -14,7 +19,7 @@ replaced by zero, infinity, or a fabricated value.
 | Closed position | `status = closed`, `quantity_closed = quantity_opened > 0`, `closed_at_utc` present |
 | Open position | Entries exist and `quantity_closed < quantity_opened` |
 | Execution leg | One entry or exit fill linked to a position; never counted as a trade |
-| Deal | A broker/platform fill record linked to at most one canonical execution leg |
+| Deal | A broker/platform fill record linked to at most one canonical execution leg; one execution may aggregate several deals |
 | Reviewed position | Has a `trade_reviews` row with at least one reviewed quality field |
 | Scored position | Has `execution_score` between 1 and 10 |
 | Sample count N | Number of closed positions included after filters, before any metric-specific exclusion |
@@ -46,12 +51,12 @@ number of positions.
 All examples use ES futures: tick size `0.25`, tick value `$12.50`, point value `$50.00`.
 Three closed positions plus one open position are used.
 
-| Position | Entry legs | Exit legs | Gross | Commission | Fees | Swap | Net | Initial risk |
-|----------|------------|-----------|-------|------------|------|------|-----|--------------|
-| A | 2 @ 6000.00; 1 @ 6002.00 | 1 @ 6006.00; 2 @ 6004.00 | $600.00 | $6.00 | $0.00 | $0.00 | $594.00 | $400.00 |
-| B | 1 @ 6010.00 | 1 @ 6006.00 | -$200.00 | $2.00 | $0.00 | $0.00 | -$202.00 | $200.00 |
-| C | 1 @ 6020.00 | 1 @ 6020.00 | $0.00 | $2.00 | $0.00 | $0.00 | -$2.00 | $200.00 |
-| D | 1 @ 6030.00 | open | - | $0.00 | $0.00 | $0.00 | - | $250.00 |
+| Position | Entry legs | Exit legs | Gross | Commission | Fees | Swap | Net | Initial risk | Rule adherence |
+|----------|------------|-----------|-------|------------|------|------|-----|--------------|----------------|
+| A | 2 @ 6000.00; 1 @ 6002.00 | 1 @ 6006.00; 2 @ 6004.00 | $600.00 | $6.00 | $0.00 | $0.00 | $594.00 | $400.00 | followed |
+| B | 1 @ 6010.00 | 1 @ 6006.00 | -$200.00 | $2.00 | $0.00 | $0.00 | -$202.00 | $200.00 | followed |
+| C | 1 @ 6020.00 | 1 @ 6020.00 | $0.00 | $2.00 | $0.00 | $0.00 | -$2.00 | $200.00 | followed |
+| D | 1 @ 6030.00 | open | - | $0.00 | $0.00 | $0.00 | - | $250.00 | unknown |
 
 Position A demonstrates multiple entries and partial exits. Weighted average entry is
 `(2 * 6000.00 + 1 * 6002.00) / 3 = 6000.666667`. Gross P/L is
@@ -111,24 +116,27 @@ trade with costs is a net loss. The gross-basis alternative is OD-23; do not sil
 
 | Item | Definition |
 |------|------------|
-| Formula | `wins / closed_positions * 100` |
+| Formula | `wins / positions_with_known_net_pnl * 100` |
 | Unit | Percent, one decimal at display |
 | Required | Closed positions with known net P/L |
 | Missing | Positions with unknown net P/L are excluded from the denominator and shown in coverage |
 | N / coverage | N = closed positions; coverage = positions with known net P/L / N |
 | Worked example | Wins = A only; `1 / 3 * 100 = 33.3%` |
-| Owner decision | Whether breakeven positions belong in the denominator. Proposed default: yes, as shown |
+| Owner decision required | Whether breakeven positions belong in the denominator. Proposed default: yes, as shown |
 
-## 6. Gross Profit, Gross Loss, and Profit Factor
+## 6. Net Profit, Net Loss, and Profit Factor
 
 | Metric | Formula | Unit | Worked example |
 |--------|---------|------|----------------|
-| Gross Profit | `sum(net_pnl for net_pnl > 0)` | Currency | `$594.00` |
-| Gross Loss | `abs(sum(net_pnl for net_pnl < 0))` | Currency | `$204.00` |
-| Profit Factor | `gross_profit / gross_loss` | Ratio | `594.00 / 204.00 = 2.9118` |
+| Net Profit | `sum(net_pnl for net_pnl > 0)` | Currency | `$594.00` |
+| Net Loss | `abs(sum(net_pnl for net_pnl < 0))` | Currency | `$204.00` |
+| Profit Factor | `net_profit / net_loss` | Ratio | `594.00 / 204.00 = 2.9118` |
 
-Profit Factor is **undefined** when gross loss is zero. Display `n/a (no losing trades)`
-or `n/a (no closed trades)`. Never display infinity. If gross profit is zero and gross loss
+The handoff calls these sums "gross profit" and "gross loss"; this spec uses net P/L
+for both per OD-23. A gross-basis variant would be a separate, versioned definition.
+
+Profit Factor is **undefined** when net loss is zero. Display `n/a (no losing trades)`
+or `n/a (no closed trades)`. Never display infinity. If net profit is zero and net loss
 is positive, the value is `0.00`. N = closed positions with known net P/L. If any closed
 position has unknown net P/L, show coverage and a warning that the ratio is incomplete.
 
@@ -136,11 +144,11 @@ position has unknown net P/L, show coverage and a warning that the ratio is inco
 
 | Metric | Formula | Worked example |
 |--------|---------|----------------|
-| Average Win | `gross_profit / win_count` | `594.00 / 1 = $594.00` |
-| Average Loss | `gross_loss / loss_count` | `204.00 / 2 = $102.00` |
+| Average Win | `net_profit / win_count` | `594.00 / 1 = $594.00` |
+| Average Loss | `net_loss / loss_count` | `204.00 / 2 = $102.00` |
 | Average Win/Loss Ratio | `average_win / average_loss` | `594.00 / 102.00 = 5.8235` |
 
-All are undefined when the relevant count is zero. Average loss is displayed as a positive
+All are undefined when the relevant count is zero; the ratio is also undefined when average loss is zero. Average loss is displayed as a positive
 magnitude and labelled "average loss"; the underlying losing values remain negative.
 N = closed positions with known net P/L; counts shown beside each average.
 
@@ -155,7 +163,8 @@ N = closed positions with known net P/L; counts shown beside each average.
 | Unit | Account base currency |
 | Required | Entry, stop, quantity, instrument spec, or explicit risk amount |
 | Missing | If stop or risk amount is absent, R is undefined; do not infer risk from the actual loss |
-| Owner decision | Whether initial risk includes planned commissions/fees; proposed default: price risk only |
+| Worked example | A: `abs(6000.666667 - 5998.00) / 0.25 * 12.50 * 3 = $400.00` |
+| Owner decision required | Whether initial risk includes planned commissions/fees; proposed default: price risk only |
 
 ### 8.2 Realized R
 
@@ -201,7 +210,7 @@ exclude and show both counts. Neither value is a prediction or a promise of futu
 | Percent drawdown | `max((peak_equity - equity_i) / peak_equity * 100)` only where `peak_equity > 0` |
 | Worked example | Starting balance `$10,000`: equity after A `$10,594`, after B `$10,392`, after C `$10,390`. Peak `$10,594`; max absolute drawdown `$204`; percent `1.93%` |
 | Missing | Percent drawdown is `n/a` when peak equity is zero or negative; absolute drawdown is still defined |
-| Owner decision | Whether drawdown uses starting balance, peak balance, or closed-trade P/L only; proposed default: starting balance plus closed net P/L |
+| Owner decision required | Whether drawdown uses starting balance, peak balance, or closed-trade P/L only; proposed default: starting balance plus closed net P/L |
 
 Open positions are excluded from realized drawdown. An intraday mark-to-market drawdown is
 a different metric and requires price-path data; it is not implemented in MVP.
@@ -217,7 +226,7 @@ a different metric and requires price-path data; it is not implemented in MVP.
 | Unit | Price ticks, and currency via tick value and quantity |
 | Required | A timestamped price path covering the position window, with provenance and granularity |
 | Missing | If no suitable price path exists, MAE/MFE are `null`; they are never estimated from entry and exit prices |
-| Owner decision | Data source, bar/tick granularity, bid/ask/mid convention, and whether to include partial-exit sub-windows |
+| Owner decision required | Data source, bar/tick granularity, bid/ask/mid convention, and whether to include partial-exit sub-windows |
 
 Example with a long position entered at `6000.00`, path high `6007.00`, path low
 `5996.00`: MFE = `7.00 / 0.25 = 28 ticks = $350.00` per contract; MAE = `4.00 / 0.25 =
@@ -249,6 +258,8 @@ Example with a long position entered at `6000.00`, path high `6007.00`, path low
 Every metric card and breakdown shows `N`, the metric-specific eligible count, and a
 coverage warning when the denominator is reduced. A configurable small-sample threshold
 (default 10) triggers a caution; the threshold is a display setting, not a trading rule.
+A ratio or average with a zero denominator is `n/a`; never show `0`, infinity, or a
+fabricated value.
 No category is described as an edge based on a handful of trades.
 
 ## 13. Quality versus outcome
@@ -278,21 +289,41 @@ small-sample warning. ES Futures and index CFDs are separate datasets. A cross-d
 comparison view may exist, but it must label each series and must not merge them into one
 statistic.
 
+### 14.1 Mistake frequency and psychology correlations
+
+Mistake frequency is the share of reviewed positions that carry a recorded behaviour flag.
+It is descriptive, not a diagnosis or a causal claim.
+
+| Item | Definition |
+|------|------------|
+| Denominator | Closed positions with at least one `psychology_reviews` row in the selected period; show this count as coverage |
+| Numerator per flag | Positions where the flag is `1` |
+| Overall mistake rate | Positions with any flag `1` divided by the denominator; a position with several flags counts once |
+| Output | Count, percentage, denominator, and coverage for each flag; flag overlap is shown separately |
+| Missing data | A flag left `NULL` is not counted as `0`; positions without a psychology review are excluded from the denominator and reduce coverage |
+
+Worked example: 20 reviewed positions; 5 have FOMO, 3 have revenge trading, 2 have early
+exit, and 4 positions carry more than one flag. FOMO = 5/20 = 25%; revenge = 3/20 = 15%;
+early exit = 2/20 = 10%; any-flag = 6/20 = 30%. The per-flag percentages can sum above
+100% because flags overlap, so the UI must not present them as exclusive categories.
+
 ## 15. Undefined or owner-dependent details
 
 | Item | Status | Proposed handling |
 |------|--------|-------------------|
-| Breakeven in win-rate denominator | Owner decision | Include by default; show breakeven count |
-| Risk includes costs | Owner decision | Price risk only by default; document if changed |
-| Partial adherence in adherence numerator | Owner decision | Exclude and show separately |
-| Drawdown starting balance | Owner decision | Account starting balance, default 0 |
+| Breakeven in win-rate denominator | Owner decision required | Include by default; show breakeven count |
+| Risk includes costs | Owner decision required | Price risk only by default; document if changed |
+| Partial adherence in adherence numerator | Owner decision required | Exclude and show separately |
+| Drawdown starting balance | Owner decision required | Account starting balance, default 0 |
 | Percent drawdown when peak <= 0 | Undefined | Show `n/a` |
-| MAE/MFE data source and granularity | Owner decision | `null` until a verified path exists |
+| MAE/MFE data source and granularity | Owner decision required | `null` until a verified path exists |
 | Minimum N threshold | Display setting | Default 10, configurable |
 | Multi-currency conversion | Not in MVP | Block aggregation; show currency separately |
 | Expectancy with missing R | Ambiguous | Exclude missing and show reduced count |
 | Quality score threshold | Not invented | Use recorded adherence, not a made-up cutoff (OD-24) |
-| Win/loss and Profit Factor basis | Owner decision | Net P/L by default (OD-23) |
+| Win/loss and Profit Factor basis | Owner decision required | Net P/L by default (OD-23) |
+| Mistake-frequency denominator | Display setting | Reviewed positions with a psychology review; show coverage |
+| Metric definition version | Fixed for this spec | `1.0`; stored in `app_meta` and exports |
 
 ## 16. Worked summary
 
@@ -303,15 +334,17 @@ statistic.
 | Net P/L | `$390.00` | 3/3 |
 | Wins / losses / breakeven | `1 / 2 / 0` | 3 |
 | Win Rate | `33.3%` | 3/3 |
-| Gross Profit / Gross Loss | `$594.00 / $204.00` | 3/3 |
+| Net Profit / Net Loss | `$594.00 / $204.00` | 3/3 |
 | Profit Factor | `2.9118` | 3/3 |
 | Average Win / Average Loss | `$594.00 / $102.00` | 1 win, 2 losses |
 | Expectancy (currency) | `$130.00` | 3/3 |
 | Expectancy (R) | `0.1550R` | 3/3 defined R |
 | Max drawdown (starting `$10,000`) | `$204.00` / `1.93%` | 3/3 |
-| Rule adherence | `100%` in the example if all three are followed | 3 reviewed |
+| Rule adherence | `100%` (3 followed) | 3 reviewed |
 | Average execution | Depends on recorded scores | Scored count shown |
 | Quality/outcome | 1 good/positive, 2 good/negative | 3 classified |
+| Mistake frequency | Not available in the reference dataset | 0/3 psychology reviewed |
 
 All values are examples, not a claim about the owner's performance. Displayed currency uses
-the account base currency; displayed R and percentages are dimensionless.
+the account base currency; displayed R and percentages are dimensionless. The worked
+summary uses metric definition version `1.0`.
