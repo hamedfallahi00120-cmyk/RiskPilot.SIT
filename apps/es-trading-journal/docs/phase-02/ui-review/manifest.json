@@ -1,0 +1,86 @@
+{
+  "generatedAtUtc": "2026-12-05T15:50:29.066Z",
+  "viewport": {
+    "width": 1480,
+    "height": 980
+  },
+  "previewUrl": "http://127.0.0.1:4173",
+  "persistence": "in-memory preview bridge (no localStorage, no SQLite writes)",
+  "demoData": "synthetic demo records seeded through the preview UI and clearly labelled",
+  "combinations": [
+    {
+      "name": "en-light",
+      "language": "en",
+      "theme": "light",
+      "colorScheme": "light"
+    },
+    {
+      "name": "en-dark",
+      "language": "en",
+      "theme": "dark",
+      "colorScheme": "dark"
+    },
+    {
+      "name": "fa-rtl-light",
+      "language": "fa",
+      "theme": "light",
+      "colorScheme": "light"
+    },
+    {
+      "name": "fa-rtl-dark",
+      "language": "fa",
+      "theme": "dark",
+      "colorScheme": "dark"
+    },
+    {
+      "name": "system-light",
+      "language": "en",
+      "theme": "system",
+      "colorScheme": "light"
+    },
+    {
+      "name": "system-dark",
+      "language": "en",
+      "theme": "system",
+      "colorScheme": "dark"
+    }
+  ],
+  "files": [
+    "dashboard-en-light.png",
+    "settings-en-light.png",
+    "journal-empty-en-light.png",
+    "journal-demo-en-light.png",
+    "trade-detail-en-light.png",
+    "trade-form-en-light.png",
+    "dashboard-en-dark.png",
+    "settings-en-dark.png",
+    "journal-empty-en-dark.png",
+    "journal-demo-en-dark.png",
+    "trade-detail-en-dark.png",
+    "trade-form-en-dark.png",
+    "dashboard-fa-rtl-light.png",
+    "settings-fa-rtl-light.png",
+    "journal-empty-fa-rtl-light.png",
+    "journal-demo-fa-rtl-light.png",
+    "trade-detail-fa-rtl-light.png",
+    "trade-form-fa-rtl-light.png",
+    "dashboard-fa-rtl-dark.png",
+    "settings-fa-rtl-dark.png",
+    "journal-empty-fa-rtl-dark.png",
+    "journal-demo-fa-rtl-dark.png",
+    "trade-detail-fa-rtl-dark.png",
+    "trade-form-fa-rtl-dark.png",
+    "dashboard-system-light.png",
+    "settings-system-light.png",
+    "journal-empty-system-light.png",
+    "journal-demo-system-light.png",
+    "trade-detail-system-light.png",
+    "trade-form-system-light.png",
+    "dashboard-system-dark.png",
+    "settings-system-dark.png",
+    "journal-empty-system-dark.png",
+    "journal-demo-system-dark.png",
+    "trade-detail-system-dark.png",
+    "trade-form-system-dark.png"
+  ]
+}

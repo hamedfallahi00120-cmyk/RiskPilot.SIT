@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Phase 00 specification complete and awaiting owner approval. Do not start Phase 1 until the owner approves the package in `docs/ES_Trading_Journal/phase-00/`.
+**Status:** Phase 1 foundation is on `main`. Phase 2 manual trade core is implemented on `feature/es-journal-phase-02-trade-core` and awaiting owner review. Do not start Phase 3 until Phase 2 is approved.
 
 ## Purpose
 
@@ -24,8 +24,8 @@ The exact application layout and technology choice are for Phase 00 to assess an
 ## Source references (owner-provided)
 
 Use these as product/design inputs when present:
-- `ES_Trading_Journal_Developer_Handoff_FA.md` — product and architecture handoff.
-- `ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html` — visual/interaction blueprint.
+- `docs/ES_Trading_Journal/ES_Trading_Journal_Developer_Handoff_FA.md` — product and architecture handoff.
+- `docs/ES_Trading_Journal/references/ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html` — visual/interaction blueprint.
 - `PHASE_00_PRODUCT_SPECIFICATION_TECHNICAL_DESIGN.md` through the approved phase prompt set — execution contracts.
 
 HTML is a prototype and UI reference only. Its LocalStorage implementation is not production persistence. Do not mistake its incomplete UI interactions for approved final behavior.

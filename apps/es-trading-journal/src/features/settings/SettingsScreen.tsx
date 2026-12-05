@@ -21,6 +21,8 @@ import { PageHeader } from '@/components/PageHeader';
 import { usePreferences } from '@/app/providers/PreferencesProvider';
 import { useToast } from '@/app/providers/ToastProvider';
 import { preferencesSchema } from '@shared/preferences-schema';
+import type { TradeOptions } from '@shared/trade-types';
+import { CatalogManager } from './CatalogManager';
 
 const TIMEZONE_LABEL_KEYS: Record<string, string> = {
   system: 'preferences.timezoneSystem',
@@ -33,11 +35,28 @@ const TIMEZONE_LABEL_KEYS: Record<string, string> = {
 
 export function SettingsScreen(_props: ScreenProps) {
   const { t } = useTranslation();
-  const { preferences, appInfo, updatePreferences, resetPreferences, saving } = usePreferences();
+  const { bridge, preferences, appInfo, updatePreferences, resetPreferences, saving } =
+    usePreferences();
   const { notify } = useToast();
   const [draft, setDraft] = useState<AppPreferences>(preferences);
   const [resetOpen, setResetOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<TradeOptions | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    bridge.trades
+      .options()
+      .then((snapshot) => {
+        if (active) setCatalog(snapshot.options);
+      })
+      .catch(() => {
+        if (active) setCatalog(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bridge]);
 
   useEffect(() => {
     setDraft(preferences);
@@ -81,7 +100,6 @@ export function SettingsScreen(_props: ScreenProps) {
     'importJson',
     'backup',
     'restore',
-    'removeDemo',
     'deleteAll',
   ] as const;
 
@@ -264,10 +282,18 @@ export function SettingsScreen(_props: ScreenProps) {
                 id="settings-default-instrument"
                 className="select"
                 value={draft.defaultInstrumentId}
-                disabled
+                onChange={(event) => patchDraft('defaultInstrumentId', event.target.value)}
               >
                 <option value="">{t('common.notSet')}</option>
-                {draft.defaultInstrumentId ? (
+                {catalog?.instruments.map((instrument) => (
+                  <option key={instrument.id} value={instrument.id}>
+                    {instrument.symbol} · {instrument.displayName}
+                  </option>
+                ))}
+                {draft.defaultInstrumentId &&
+                !catalog?.instruments.some(
+                  (instrument) => instrument.id === draft.defaultInstrumentId,
+                ) ? (
                   <option value={draft.defaultInstrumentId} dir="ltr">
                     {draft.defaultInstrumentId}
                   </option>
@@ -284,10 +310,16 @@ export function SettingsScreen(_props: ScreenProps) {
                 id="settings-default-session"
                 className="select"
                 value={draft.defaultSession}
-                disabled
+                onChange={(event) => patchDraft('defaultSession', event.target.value)}
               >
                 <option value="">{t('common.notSet')}</option>
-                {draft.defaultSession ? (
+                {catalog?.sessions.map((session) => (
+                  <option key={session.id} value={session.name}>
+                    {session.name}
+                  </option>
+                ))}
+                {draft.defaultSession &&
+                !catalog?.sessions.some((session) => session.name === draft.defaultSession) ? (
                   <option value={draft.defaultSession} dir="ltr">
                     {draft.defaultSession}
                   </option>
@@ -325,6 +357,8 @@ export function SettingsScreen(_props: ScreenProps) {
           </dl>
         </Card>
       </div>
+
+      <CatalogManager />
 
       <Card title={t('settings.dataTitle')} subtitle={t('settings.dataBody')}>
         <div className="data-actions">

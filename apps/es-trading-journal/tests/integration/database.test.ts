@@ -29,15 +29,17 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(1);
-    expect(runtime.appliedMigrations).toEqual([1]);
+    expect(runtime.schemaVersion).toBe(2);
+    expect(runtime.appliedMigrations).toEqual([1, 2]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(rows[0]?.name).toBe('initial');
+    expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(1);
+    expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(2);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -45,7 +47,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '1' },
+        { key: 'db_schema_version', value: '2' },
         { key: 'ea_adapter_version', value: 'not_installed' },
       ]),
     );
@@ -56,9 +58,47 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(1);
+    expect(second.schemaVersion).toBe(2);
     second.db.close();
     runtime.db.close();
+  });
+
+  it('upgrades a Phase 1 database to the Phase 2 schema without losing data', () => {
+    const root = tempRoot();
+    const phaseOneMigrations = join(root, 'phase-one-migrations');
+    mkdirSync(phaseOneMigrations, { recursive: true });
+    copyFileSync(
+      join(migrationsDir, '0001_initial.up.sql'),
+      join(phaseOneMigrations, '0001_initial.up.sql'),
+    );
+
+    const phaseOne = initializeDatabase({
+      dataRoot: join(root, 'data'),
+      migrationsDir: phaseOneMigrations,
+    });
+    expect(phaseOne.schemaVersion).toBe(1);
+    phaseOne.preferences.update({ language: 'fa', lastScreen: 'journal' });
+    phaseOne.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0002_manual_trade_core.up.sql'),
+      join(phaseOneMigrations, '0002_manual_trade_core.up.sql'),
+    );
+    const phaseTwo = initializeDatabase({
+      dataRoot: join(root, 'data'),
+      migrationsDir: phaseOneMigrations,
+    });
+    expect(phaseTwo.schemaVersion).toBe(2);
+    expect(phaseTwo.appliedMigrations).toEqual([2]);
+    expect(phaseTwo.preferences.get().preferences).toMatchObject({
+      language: 'fa',
+      lastScreen: 'journal',
+    });
+    const columns = phaseTwo.db.prepare('PRAGMA table_info(trading_accounts)').all() as {
+      name: string;
+    }[];
+    expect(columns.map((column) => column.name)).toContain('is_demo');
+    phaseTwo.db.close();
   });
 
   it('rejects a changed migration file after it was applied', () => {

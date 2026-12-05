@@ -7,6 +7,7 @@ import {
 } from '@domain/settings/preferences';
 import type { EsJournalBridge } from '@shared/ipc';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
+import { TradeBridgeError, type BridgeResult } from '@shared/trade-ipc';
 
 function argumentValue(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -38,6 +39,12 @@ function applyInitialAppearance(): void {
 
 applyInitialAppearance();
 
+async function invokeResult<T>(channel: string, ...args: unknown[]): Promise<T> {
+  const result = (await ipcRenderer.invoke(channel, ...args)) as BridgeResult<T>;
+  if (!result.ok) throw new TradeBridgeError(result.error);
+  return result.data;
+}
+
 const bridge: EsJournalBridge = {
   preferences: {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.preferencesGet),
@@ -45,6 +52,34 @@ const bridge: EsJournalBridge = {
   },
   app: {
     info: () => ipcRenderer.invoke(IPC_CHANNELS.appInfo),
+  },
+  trades: {
+    options: () => invokeResult(IPC_CHANNELS.tradesOptions),
+    list: (query) => invokeResult(IPC_CHANNELS.tradesList, query),
+    get: (id) => invokeResult(IPC_CHANNELS.tradesGet, id),
+    create: (input) => invokeResult(IPC_CHANNELS.tradesCreate, input),
+    update: (id, input) => invokeResult(IPC_CHANNELS.tradesUpdate, id, input),
+    archive: (id) => invokeResult(IPC_CHANNELS.tradesArchive, id),
+    restore: (id) => invokeResult(IPC_CHANNELS.tradesRestore, id),
+    seedDemo: () => invokeResult(IPC_CHANNELS.tradesSeedDemo),
+    removeDemo: () => invokeResult(IPC_CHANNELS.tradesRemoveDemo),
+  },
+  accounts: {
+    list: () => invokeResult(IPC_CHANNELS.accountsList),
+    create: (input) => invokeResult(IPC_CHANNELS.accountsCreate, input),
+    update: (id, input) => invokeResult(IPC_CHANNELS.accountsUpdate, id, input),
+    archive: (id) => invokeResult(IPC_CHANNELS.accountsArchive, id),
+  },
+  instruments: {
+    list: () => invokeResult(IPC_CHANNELS.instrumentsList),
+    create: (input) => invokeResult(IPC_CHANNELS.instrumentsCreate, input),
+    update: (id, input) => invokeResult(IPC_CHANNELS.instrumentsUpdate, id, input),
+    versionSpec: (id, input) => invokeResult(IPC_CHANNELS.instrumentsVersionSpec, id, input),
+    archive: (id) => invokeResult(IPC_CHANNELS.instrumentsArchive, id),
+  },
+  setupTypes: {
+    list: () => invokeResult(IPC_CHANNELS.setupTypesList),
+    create: (input) => invokeResult(IPC_CHANNELS.setupTypesCreate, input),
   },
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.ping),
 };

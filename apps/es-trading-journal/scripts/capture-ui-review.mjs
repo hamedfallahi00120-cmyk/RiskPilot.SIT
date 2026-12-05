@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const OUT_DIR = join(process.cwd(), 'docs', 'phase-01', 'ui-review');
+const OUT_DIR = join(process.cwd(), 'docs', 'phase-02', 'ui-review');
 const PORT = 4173;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
@@ -95,6 +95,42 @@ try {
     await page.screenshot({ path: join(OUT_DIR, settingsFile), fullPage: true });
     files.push(settingsFile);
 
+    await page.click('[data-screen="journal"]');
+    await page.waitForSelector('[data-testid="trade-table"]');
+    await page.waitForTimeout(200);
+    const journalEmptyFile = `journal-empty-${combination.name}.png`;
+    await page.screenshot({ path: join(OUT_DIR, journalEmptyFile), fullPage: true });
+    files.push(journalEmptyFile);
+
+    await page.click('[data-screen="settings"]');
+    await page.waitForSelector('[data-testid="seed-demo"]:not([disabled])');
+    await page.click('[data-testid="seed-demo"]');
+    await page.waitForTimeout(250);
+
+    await page.click('[data-screen="journal"]');
+    await page.waitForSelector('[data-testid="show-demo"]');
+    await page.click('[data-testid="show-demo"]');
+    await page.waitForSelector('[data-testid="view-trade"]');
+    await page.waitForTimeout(200);
+    const journalDemoFile = `journal-demo-${combination.name}.png`;
+    await page.screenshot({ path: join(OUT_DIR, journalDemoFile), fullPage: true });
+    files.push(journalDemoFile);
+
+    await page.click('[data-testid="view-trade"]');
+    await page.waitForSelector('[data-testid="trade-detail"]');
+    await page.waitForTimeout(150);
+    const detailFile = `trade-detail-${combination.name}.png`;
+    await page.screenshot({ path: join(OUT_DIR, detailFile), fullPage: true });
+    files.push(detailFile);
+
+    await page.click('[data-testid="log-trade"]');
+    await page.waitForSelector('#trade-date');
+    await page.waitForTimeout(150);
+    const formFile = `trade-form-${combination.name}.png`;
+    await page.screenshot({ path: join(OUT_DIR, formFile), fullPage: true });
+    files.push(formFile);
+    await page.click('.modal-close');
+
     await context.close();
   }
 
@@ -107,6 +143,7 @@ try {
         viewport: { width: 1480, height: 980 },
         previewUrl: BASE_URL,
         persistence: 'in-memory preview bridge (no localStorage, no SQLite writes)',
+        demoData: 'synthetic demo records seeded through the preview UI and clearly labelled',
         combinations: COMBINATIONS,
         files,
       },

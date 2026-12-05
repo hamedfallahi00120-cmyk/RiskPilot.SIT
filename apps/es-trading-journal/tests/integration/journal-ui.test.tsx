@@ -1,0 +1,136 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { renderApp } from '../helpers/render-app';
+import { installMatchMedia } from '../helpers/match-media';
+
+async function openJournal() {
+  const user = userEvent.setup();
+  const app = renderApp({ language: 'en', theme: 'light' });
+  await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
+  await user.click(screen.getByRole('button', { name: 'Trade Journal' }));
+  await screen.findByRole('heading', { level: 1, name: 'Trade Journal' });
+  return { ...app, user };
+}
+
+async function logClosedLong() {
+  const user = userEvent.setup();
+  const logButton = await screen.findByRole('button', { name: /Log trade/ });
+  await waitFor(() => expect(logButton).not.toBeDisabled());
+  await user.click(logButton);
+
+  const dialog = await screen.findByRole('dialog');
+  const price = within(dialog).getByLabelText('Price');
+  await user.clear(price);
+  await user.type(price, '5000');
+  await user.clear(within(dialog).getByLabelText('Initial stop'));
+  await user.type(within(dialog).getByLabelText('Initial stop'), '4998');
+  await user.clear(within(dialog).getByLabelText('Commission'));
+  await user.type(within(dialog).getByLabelText('Commission'), '2.5');
+
+  await user.click(within(dialog).getByRole('button', { name: /Add exit/ }));
+  const exitPrice = within(dialog).getAllByLabelText('Price')[1]!;
+  await user.type(exitPrice, '5001');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Save trade' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  return user;
+}
+
+describe('manual trade journal UI', () => {
+  it('creates a trade, shows the aggregate, edits it, and archives/restores it', async () => {
+    installMatchMedia(false);
+    const { user } = await openJournal();
+    await logClosedLong();
+
+    const table = screen.getByTestId('trade-table');
+    await waitFor(() => expect(within(table).getByText('ES')).toBeInTheDocument());
+    expect(within(table).getByText('$47.50')).toBeInTheDocument();
+    expect(within(table).getByText('Closed')).toBeInTheDocument();
+
+    const row = within(table).getAllByRole('row')[1]!;
+    await user.click(within(row).getByRole('button', { name: 'View' }));
+    const detailCard = await screen.findByTestId('trade-detail');
+    expect(within(detailCard).getByText('Trade detail')).toBeInTheDocument();
+    expect(screen.getAllByText('$47.50').length).toBeGreaterThanOrEqual(1);
+    expect(within(detailCard).getByText('Executions')).toBeInTheDocument();
+
+    await user.click(within(detailCard).getByRole('button', { name: 'Edit' }));
+    const editDialog = await screen.findByRole('dialog');
+    const commission = within(editDialog).getByLabelText('Commission');
+    expect(commission).toHaveValue('2.5');
+    await user.clear(commission);
+    await user.type(commission, '5');
+    await user.click(within(editDialog).getByRole('button', { name: 'Save trade' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(within(screen.getByTestId('trade-table')).getByText('$45.00')).toBeInTheDocument(),
+    );
+
+    await user.click(within(row).getByRole('button', { name: 'Archive' }));
+    const archiveDialog = await screen.findByRole('dialog');
+    expect(within(archiveDialog).getByText('Archive this trade?')).toBeInTheDocument();
+    await user.click(within(archiveDialog).getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(within(table).queryByText('ES')).not.toBeInTheDocument());
+
+    await user.selectOptions(screen.getByLabelText('Archived'), 'only');
+    await waitFor(() =>
+      expect(within(screen.getByTestId('trade-table')).getByText('ES')).toBeInTheDocument(),
+    );
+    expect(within(screen.getByTestId('trade-table')).getByText('Archived')).toBeInTheDocument();
+
+    const archivedRow = within(screen.getByTestId('trade-table')).getAllByRole('row')[1]!;
+    await user.click(within(archivedRow).getByRole('button', { name: 'Restore' }));
+    await waitFor(() =>
+      expect(within(screen.getByTestId('trade-table')).queryByText('ES')).not.toBeInTheDocument(),
+    );
+  });
+
+  it('keeps missing fees unknown instead of assuming zero', async () => {
+    installMatchMedia(false);
+    const { user } = await openJournal();
+    const logButton = await screen.findByRole('button', { name: /Log trade/ });
+    await waitFor(() => expect(logButton).not.toBeDisabled());
+    await user.click(logButton);
+    const dialog = await screen.findByRole('dialog');
+
+    const price = within(dialog).getByLabelText('Price');
+    await user.clear(price);
+    await user.type(price, '5000');
+    await user.clear(within(dialog).getByLabelText('Commission'));
+    await user.clear(within(dialog).getByLabelText('Fees'));
+    await user.click(within(dialog).getByRole('button', { name: /Add exit/ }));
+    await user.type(within(dialog).getAllByLabelText('Price')[1]!, '5001');
+    await user.click(within(dialog).getByRole('button', { name: 'Save trade' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const table = screen.getByTestId('trade-table');
+    await waitFor(() => expect(within(table).getAllByText('n/a').length).toBeGreaterThan(0));
+  });
+
+  it('seeds, shows, and removes clearly labelled demo data', async () => {
+    installMatchMedia(false);
+    const { user } = await openJournal();
+
+    await user.click(screen.getByRole('button', { name: /Settings & Data/ }));
+    await screen.findByRole('heading', { name: 'Settings & Data Management' });
+    const seed = await screen.findByRole('button', { name: 'Add demo data' });
+    await waitFor(() => expect(seed).not.toBeDisabled());
+    await user.click(seed);
+    await screen.findByText('Demo data added.');
+
+    await user.click(screen.getByRole('button', { name: 'Trade Journal' }));
+    await screen.findByRole('heading', { level: 1, name: 'Trade Journal' });
+    expect(await screen.findByText(/synthetic demo records are hidden/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show demo records' }));
+
+    const table = screen.getByTestId('trade-table');
+    await waitFor(() => expect(within(table).getAllByText('Demo').length).toBeGreaterThan(0));
+
+    await user.click(screen.getByRole('button', { name: 'Remove demo data' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Remove all demo data?')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Remove demo data' }));
+    await waitFor(() => expect(within(table).queryByText('Demo')).not.toBeInTheDocument());
+  });
+});

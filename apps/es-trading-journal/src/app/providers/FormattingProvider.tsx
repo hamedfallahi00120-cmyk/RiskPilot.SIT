@@ -10,6 +10,7 @@ import {
   formatQuantityMicros,
   formatScore,
   formatTimeOnly,
+  formatTradingDateOnly,
   formatTimezoneLabel,
   numberLocale,
   type FormatContext,
@@ -28,6 +29,7 @@ export interface FormattingApi extends FormatContext {
   score: (value: number) => string;
   dateTime: (value: Date | string, options?: Intl.DateTimeFormatOptions) => string;
   dateOnly: (value: Date | string, options?: Intl.DateTimeFormatOptions) => string;
+  tradingDate: (value: string, options?: Intl.DateTimeFormatOptions) => string;
   timeOnly: (value: Date | string, options?: Intl.DateTimeFormatOptions) => string;
   timezoneLabel: (timeZone: string) => string;
 }
@@ -52,6 +54,7 @@ export function useFormatting(): FormattingApi {
       score: (value) => formatScore(value, resolvedLanguage),
       dateTime: (value, options) => formatDateTime(value, context, options),
       dateOnly: (value, options) => formatDateOnly(value, context, options),
+      tradingDate: (value, options) => formatTradingDateOnly(value, context, options),
       timeOnly: (value, options) => formatTimeOnly(value, context, options),
       timezoneLabel: formatTimezoneLabel,
     };

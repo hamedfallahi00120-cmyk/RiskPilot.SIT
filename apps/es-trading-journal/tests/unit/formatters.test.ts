@@ -10,6 +10,7 @@ import {
   formatQuantityMicros,
   formatTimeOnly,
   formatTimezoneLabel,
+  formatTradingDateOnly,
   numberLocale,
 } from '@/i18n/formatters';
 
@@ -40,6 +41,15 @@ describe('locale-aware formatting', () => {
     expect(formatDateOnly(value, UTC_FA)).toContain('۱۴۰۵');
     expect(formatDateOnly(value, UTC_EN)).toContain('2026');
     expect(formatTimeOnly(value, UTC_EN)).toContain('8:30');
+  });
+
+  it('keeps trading calendar dates stable across display timezones', () => {
+    const context = {
+      language: 'en' as const,
+      calendar: 'gregorian' as const,
+      timezone: 'Pacific/Kiritimati' as const,
+    };
+    expect(formatTradingDateOnly('2026-12-01', context)).toBe('Dec 1, 2026');
   });
 
   it('keeps ISO timestamps canonical and independent from display settings', () => {
