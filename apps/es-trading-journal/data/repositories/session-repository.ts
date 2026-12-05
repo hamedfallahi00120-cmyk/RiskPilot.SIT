@@ -54,6 +54,26 @@ export class SessionRepository {
     return row ? mapSession(row) : null;
   }
 
+  findById(id: string): SessionDefinitionRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT ${COLUMNS} FROM session_definitions WHERE id = ? AND deleted_at_utc IS NULL`,
+      )
+      .get(id) as SessionRow | undefined;
+    return row ? mapSession(row) : null;
+  }
+
+  archive(id: string): void {
+    this.db
+      .prepare(
+        `UPDATE session_definitions
+         SET is_active = 0,
+             updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND deleted_at_utc IS NULL`,
+      )
+      .run(id);
+  }
+
   insert(input: SessionSeed): SessionDefinitionRecord {
     const id = input.id ?? uuidv7();
     this.db

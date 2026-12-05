@@ -1,5 +1,6 @@
 import type { AppPreferences, PreferencesPatch } from '@domain/settings/preferences';
 import type { AccountBridge, InstrumentBridge, SetupTypeBridge, TradeBridge } from './trade-ipc';
+import type { CatalogueBridge, PreparationBridge } from './preparation-ipc';
 
 export interface AppInfo {
   appVersion: string;
@@ -29,6 +30,8 @@ export interface EsJournalBridge {
   accounts: AccountBridge;
   instruments: InstrumentBridge;
   setupTypes: SetupTypeBridge;
+  preparation: PreparationBridge;
+  catalogue: CatalogueBridge;
   ping(): Promise<{ ok: true; atUtc: string }>;
 }
 

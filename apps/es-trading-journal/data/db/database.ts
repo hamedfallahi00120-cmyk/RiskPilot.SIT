@@ -16,6 +16,8 @@ import { InstrumentRepository } from '../repositories/instrument-repository';
 import { SetupTypeRepository } from '../repositories/setup-type-repository';
 import { SessionRepository } from '../repositories/session-repository';
 import { TradingDayRepository } from '../repositories/trading-day-repository';
+import { CatalogTermRepository } from '../repositories/catalog-term-repository';
+import { DailyPlanRepository } from '../repositories/daily-plan-repository';
 import { TradeRepository } from '../repositories/trade-repository';
 import { AuditRepository } from '../repositories/audit-repository';
 import { PreferencesService } from '../services/preferences-service';
@@ -23,6 +25,8 @@ import { AccountService } from '../services/account-service';
 import { InstrumentService } from '../services/instrument-service';
 import { SetupTypeService } from '../services/setup-type-service';
 import { TradeService } from '../services/trade-service';
+import { CatalogueService } from '../services/catalogue-service';
+import { DailyPlanService } from '../services/daily-plan-service';
 import { ensureReferenceCatalog } from '../services/catalog-bootstrap';
 
 export interface JournalRuntime {
@@ -32,6 +36,8 @@ export interface JournalRuntime {
   instruments: InstrumentService;
   setupTypes: SetupTypeService;
   trades: TradeService;
+  catalogue: CatalogueService;
+  preparation: DailyPlanService;
   schemaVersion: number;
   appliedMigrations: number[];
   dataRoot: string;
@@ -67,6 +73,8 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
     const sessions = new SessionRepository(db);
     const tradingDays = new TradingDayRepository(db);
     const tradeRepository = new TradeRepository(db);
+    const catalogTerms = new CatalogTermRepository(db);
+    const dailyPlans = new DailyPlanRepository(db);
     const audit = new AuditRepository(db);
 
     ensureReferenceCatalog({
@@ -75,6 +83,7 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
       instruments,
       setupTypes: setupTypeRepository,
       sessions,
+      terms: catalogTerms,
     });
 
     return {
@@ -91,6 +100,21 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
         sessions,
         tradingDays,
         trades: tradeRepository,
+        audit,
+      }),
+      catalogue: new CatalogueService({
+        db,
+        terms: catalogTerms,
+        sessions,
+        audit,
+      }),
+      preparation: new DailyPlanService({
+        db,
+        plans: dailyPlans,
+        instruments,
+        accounts,
+        sessions,
+        terms: catalogTerms,
         audit,
       }),
       schemaVersion,

@@ -29,17 +29,19 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(2);
-    expect(runtime.appliedMigrations).toEqual([1, 2]);
+    expect(runtime.schemaVersion).toBe(3);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
+    expect(rows[2]?.name).toBe('daily_preparation');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(2);
+    expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(3);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -47,7 +49,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '2' },
+        { key: 'db_schema_version', value: '3' },
         { key: 'ea_adapter_version', value: 'not_installed' },
       ]),
     );
@@ -58,12 +60,12 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(2);
+    expect(second.schemaVersion).toBe(3);
     second.db.close();
     runtime.db.close();
   });
 
-  it('upgrades a Phase 1 database to the Phase 2 schema without losing data', () => {
+  it('upgrades a Phase 1 database through Phase 3 without losing data', () => {
     const root = tempRoot();
     const phaseOneMigrations = join(root, 'phase-one-migrations');
     mkdirSync(phaseOneMigrations, { recursive: true });
@@ -99,6 +101,26 @@ describe('SQLite bootstrap and migrations', () => {
     }[];
     expect(columns.map((column) => column.name)).toContain('is_demo');
     phaseTwo.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0003_daily_preparation.up.sql'),
+      join(phaseOneMigrations, '0003_daily_preparation.up.sql'),
+    );
+    const phaseThree = initializeDatabase({
+      dataRoot: join(root, 'data'),
+      migrationsDir: phaseOneMigrations,
+    });
+    expect(phaseThree.schemaVersion).toBe(3);
+    expect(phaseThree.appliedMigrations).toEqual([3]);
+    expect(phaseThree.preferences.get().preferences).toMatchObject({
+      language: 'fa',
+      lastScreen: 'journal',
+    });
+    const termCount = phaseThree.db
+      .prepare("SELECT COUNT(*) AS count FROM catalog_terms WHERE catalog_key = 'checklist'")
+      .get() as { count: number };
+    expect(termCount.count).toBeGreaterThan(0);
+    phaseThree.db.close();
   });
 
   it('rejects a changed migration file after it was applied', () => {

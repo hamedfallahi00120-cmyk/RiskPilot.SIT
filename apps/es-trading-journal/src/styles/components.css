@@ -1179,3 +1179,187 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Phase 3 — daily preparation */
+.plan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(290px, 0.55fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.plan-main,
+.plan-side {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+
+.plan-level-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.plan-text-grid {
+  margin-top: 14px;
+}
+
+.subpanel {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  min-width: 0;
+}
+
+.subpanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.subpanel-head h3 {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.level-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.level-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, 76px) minmax(64px, 76px) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.level-row .input {
+  min-width: 0;
+}
+
+.checklist-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.checklist-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 150px minmax(0, 1.2fr) 26px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--panel-2);
+}
+
+.checklist-label {
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.checklist-index {
+  color: var(--muted-2);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.linked-list,
+.catalog-term-list {
+  display: grid;
+  gap: 6px;
+}
+
+.linked-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.4fr) auto auto auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--panel-2);
+  font-size: 0.78rem;
+}
+
+.linked-setup {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linked-status {
+  color: var(--muted);
+}
+
+.catalog-term-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.78rem;
+}
+
+.recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.recent-list button {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  padding: 8px 10px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.recent-list button:hover {
+  border-color: var(--accent);
+}
+
+@media (max-width: 1100px) {
+  .plan-layout,
+  .plan-level-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .level-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .checklist-row {
+    grid-template-columns: 1fr;
+  }
+
+  .checklist-index {
+    display: none;
+  }
+
+  .linked-row {
+    grid-template-columns: auto 1fr;
+  }
+}

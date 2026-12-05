@@ -1,0 +1,74 @@
+{
+  "generatedAtUtc": "2026-12-05T17:40:26.207Z",
+  "viewport": {
+    "width": 1480,
+    "height": 1100
+  },
+  "previewUrl": "http://127.0.0.1:4173",
+  "persistence": "in-memory preview bridge (no localStorage, no SQLite writes)",
+  "demoData": "none: all preparation records in these screenshots are entered through the UI",
+  "combinations": [
+    {
+      "name": "en-light",
+      "language": "en",
+      "theme": "light",
+      "colorScheme": "light"
+    },
+    {
+      "name": "en-dark",
+      "language": "en",
+      "theme": "dark",
+      "colorScheme": "dark"
+    },
+    {
+      "name": "fa-rtl-light",
+      "language": "fa",
+      "theme": "light",
+      "colorScheme": "light"
+    },
+    {
+      "name": "fa-rtl-dark",
+      "language": "fa",
+      "theme": "dark",
+      "colorScheme": "dark"
+    },
+    {
+      "name": "system-light",
+      "language": "en",
+      "theme": "system",
+      "colorScheme": "light"
+    },
+    {
+      "name": "system-dark",
+      "language": "en",
+      "theme": "system",
+      "colorScheme": "dark"
+    }
+  ],
+  "files": [
+    "preparation-empty-en-light.png",
+    "preparation-filled-en-light.png",
+    "preparation-reopened-en-light.png",
+    "settings-catalogue-en-light.png",
+    "preparation-empty-en-dark.png",
+    "preparation-filled-en-dark.png",
+    "preparation-reopened-en-dark.png",
+    "settings-catalogue-en-dark.png",
+    "preparation-empty-fa-rtl-light.png",
+    "preparation-filled-fa-rtl-light.png",
+    "preparation-reopened-fa-rtl-light.png",
+    "settings-catalogue-fa-rtl-light.png",
+    "preparation-empty-fa-rtl-dark.png",
+    "preparation-filled-fa-rtl-dark.png",
+    "preparation-reopened-fa-rtl-dark.png",
+    "settings-catalogue-fa-rtl-dark.png",
+    "preparation-empty-system-light.png",
+    "preparation-filled-system-light.png",
+    "preparation-reopened-system-light.png",
+    "settings-catalogue-system-light.png",
+    "preparation-empty-system-dark.png",
+    "preparation-filled-system-dark.png",
+    "preparation-reopened-system-dark.png",
+    "settings-catalogue-system-dark.png"
+  ]
+}

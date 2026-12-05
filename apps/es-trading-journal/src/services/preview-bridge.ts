@@ -14,10 +14,11 @@ import {
 import type { AppInfo, EsJournalBridge, PreferencesSnapshot } from '@shared/ipc';
 import { preferencesPatchSchema } from '@shared/preferences-schema';
 import { createPreviewTradeStore } from './preview-trades';
+import { createPreviewPreparationStore } from './preview-preparation';
 
 const PREVIEW_APP_INFO: AppInfo = {
   appVersion: APP_VERSION,
-  dbSchemaVersion: 2,
+  dbSchemaVersion: 3,
   exportVersion: EXPORT_VERSION,
   metricDefinitionVersion: METRIC_DEFINITION_VERSION,
   eaAdapterVersion: EA_ADAPTER_VERSION,
@@ -38,12 +39,18 @@ export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJourna
   });
 
   const tradeStore = createPreviewTradeStore();
+  const preparationStore = createPreviewPreparationStore({
+    accounts: tradeStore.accounts,
+    instruments: tradeStore.instruments,
+  });
 
   return {
     trades: tradeStore.trades,
     accounts: tradeStore.accounts,
     instruments: tradeStore.instruments,
     setupTypes: tradeStore.setupTypes,
+    preparation: preparationStore.preparation,
+    catalogue: preparationStore.catalogue,
     preferences: {
       get: async () => snapshot(),
       update: async (patch: PreferencesPatch) => {
