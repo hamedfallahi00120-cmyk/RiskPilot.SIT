@@ -6,7 +6,7 @@
 - Baseline branch: `main`
 - Baseline HEAD: `75cb5ccd832833213a1bfbde49d7332fa378603c`
 - Phase branch: `feature/es-journal-phase-02-trade-core`
-- Phase head commit: `a80596e` (initial implementation `7fee6aa`)
+- Phase head commit: `0667ab4` (initial implementation `7fee6aa`)
 - Pull request: https://github.com/hamedfallahi00120-cmyk/RiskPilot.SIT/pull/10
 - Merge status: not merged. Awaiting owner review.
 
