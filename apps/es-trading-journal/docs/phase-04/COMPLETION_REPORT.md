@@ -6,7 +6,7 @@
 - Baseline branch: `main`
 - Baseline HEAD: `be4dd73a7a9b04534353b27b742f524a43f9ad0a` (merge of Phase 3, PR #11)
 - Phase branch: `feature/es-journal-phase-04-review-psychology-evidence`
-- Pull request: opened after this report; see the final response and PR link.
+- Pull request: [#12](https://github.com/hamedfallahi00120-cmyk/RiskPilot.SIT/pull/12)
 - Merge status: not merged. Awaiting owner review.
 
 ## Implemented work

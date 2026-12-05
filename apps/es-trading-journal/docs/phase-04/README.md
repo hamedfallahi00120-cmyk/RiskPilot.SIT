@@ -1,7 +1,8 @@
 # Phase 4 — Trade Review, Psychology and Chart Evidence
 
-Status: implemented on `feature/es-journal-phase-04-review-psychology-evidence`, awaiting
-owner review. The branch is based on `main` at
+Status: implemented on `feature/es-journal-phase-04-review-psychology-evidence` in
+[PR #12](https://github.com/hamedfallahi00120-cmyk/RiskPilot.SIT/pull/12), awaiting owner
+review. The branch is based on `main` at
 `be4dd73a7a9b04534353b27b742f524a43f9ad0a` (Phase 3 merge, PR #11). No merge has been
 performed.
 
