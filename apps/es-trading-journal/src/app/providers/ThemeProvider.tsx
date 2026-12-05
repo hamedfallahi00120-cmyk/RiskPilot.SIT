@@ -35,10 +35,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const resolvedTheme = resolveTheme(preferences.theme, systemDark);
 
   useEffect(() => {
-    if (preferences.theme !== 'system') return undefined;
     setSystemDark(systemPrefersDark());
     return watchSystemTheme(setSystemDark);
-  }, [preferences.theme]);
+  }, []);
 
   useLayoutEffect(() => {
     applyThemeToDocument(resolvedTheme);

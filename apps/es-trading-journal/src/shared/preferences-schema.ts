@@ -6,6 +6,7 @@ import {
   SCREEN_IDS,
   THEMES,
   isValidTimeZone,
+  isOptionalUuid,
 } from '@domain/settings/preferences';
 
 export const languagePreferenceSchema = z.enum(LANGUAGES);
@@ -19,6 +20,12 @@ export const timezonePreferenceSchema = z
   .max(64)
   .refine((value) => isValidTimeZone(value), 'Invalid IANA time zone');
 
+export const defaultInstrumentIdSchema = z
+  .string()
+  .max(64)
+  .refine((value) => isOptionalUuid(value), 'Default instrument must be blank or a UUID');
+export const defaultSessionSchema = z.string().max(120);
+
 export const preferencesSchema = z
   .object({
     language: languagePreferenceSchema,
@@ -26,6 +33,8 @@ export const preferencesSchema = z
     timezone: timezonePreferenceSchema,
     calendar: calendarPreferenceSchema,
     baseCurrency: baseCurrencySchema,
+    defaultInstrumentId: defaultInstrumentIdSchema,
+    defaultSession: defaultSessionSchema,
     lastScreen: screenIdSchema,
   })
   .strict();

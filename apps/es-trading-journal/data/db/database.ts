@@ -37,7 +37,7 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
     const appliedMigrations = runner.run();
     const schemaVersion = runner.schemaVersion();
     const meta = new MetaRepository(db);
-    meta.seedVersionMetadata({
+    meta.syncVersionMetadata({
       app_version: appVersion,
       db_schema_version: String(schemaVersion),
       export_version: EXPORT_VERSION,

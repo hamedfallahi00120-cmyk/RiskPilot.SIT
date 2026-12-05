@@ -73,6 +73,8 @@ try {
         timezone: 'UTC',
         calendar: combination.language === 'fa' ? 'jalali' : 'gregorian',
         baseCurrency: 'USD',
+        defaultInstrumentId: '',
+        defaultSession: '',
         lastScreen: 'dashboard',
       },
     );

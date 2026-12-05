@@ -100,9 +100,6 @@ export function ConfirmDialog({
         </p>
         {children}
         <div className="modal-actions">
-          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
           <button
             type="button"
             className="btn btn-secondary btn-md"
@@ -111,6 +108,9 @@ export function ConfirmDialog({
           >
             {t('common.cancel')}
           </button>
+          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
         </div>
       </div>
     </div>

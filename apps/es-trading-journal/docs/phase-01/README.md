@@ -3,26 +3,26 @@
 ## Status
 
 Implemented on branch `feature/es-journal-phase-01-foundation`. Renderer, localization,
-theme, formatting, and SQLite preference layers are verified by automated tests and
-build checks. Windows desktop launch and installer acceptance remain owner steps.
+theme, formatting, SQLite preference layers, and a packaged Linux headless launch are
+verified. Windows desktop launch and Windows installer acceptance remain owner steps.
 
 The application is a local-first Electron desktop shell. It does not implement any
 Phase 2+ feature, trading rule, order control, or NinjaTrader/Rithmic integration.
 
 ## What this phase delivers
 
-| Deliverable                                                            | Status               | Evidence                                                                                                   |
-| ---------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Runnable desktop shell with stable navigation                          | Implemented          | `src/app/AppShell.tsx`, `src/app/routes.tsx`, `electron/main.ts`                                           |
-| Localization service with EN/FA catalogs                               | Implemented          | `src/i18n/`, `src/app/providers/LocalizationProvider.tsx`                                                  |
-| Runtime language switch and RTL/LTR                                    | Implemented + tested | `tests/integration/app-shell.test.tsx`                                                                     |
-| Theme service: system/light/dark + OS changes                          | Implemented + tested | `src/services/theme-service.ts`, `src/app/providers/ThemeProvider.tsx`, `tests/unit/theme-service.test.ts` |
-| Preference persistence in SQLite                                       | Implemented + tested | `data/`, `tests/integration/database.test.ts`                                                              |
-| Settings screen for language, theme, timezone, calendar, base currency | Implemented          | `src/features/settings/SettingsScreen.tsx`                                                                 |
-| Reusable UI foundation                                                 | Implemented          | `src/components/`, `src/styles/`                                                                           |
-| Accessibility: labels, skip link, focus, dialog trap                   | Implemented          | `src/components/ConfirmDialog.tsx`, `src/styles/base.css`                                                  |
-| UI review screenshots                                                  | Implemented          | `docs/phase-01/ui-review/`                                                                                 |
-| Automated tests                                                        | Implemented          | 36 tests, 7 files                                                                                          |
+| Deliverable                                                                                | Status               | Evidence                                                                                                   |
+| ------------------------------------------------------------------------------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Runnable desktop shell with stable navigation                                              | Implemented          | `src/app/AppShell.tsx`, `src/app/routes.tsx`, `electron/main.ts`                                           |
+| Localization service with EN/FA catalogs                                                   | Implemented          | `src/i18n/`, `src/app/providers/LocalizationProvider.tsx`                                                  |
+| Runtime language switch and RTL/LTR                                                        | Implemented + tested | `tests/integration/app-shell.test.tsx`                                                                     |
+| Theme service: system/light/dark + OS changes                                              | Implemented + tested | `src/services/theme-service.ts`, `src/app/providers/ThemeProvider.tsx`, `tests/unit/theme-service.test.ts` |
+| Preference persistence in SQLite                                                           | Implemented + tested | `data/`, `tests/integration/database.test.ts`                                                              |
+| Settings screen for language, theme, timezone, calendar, base currency, default selections | Implemented          | `src/features/settings/SettingsScreen.tsx`                                                                 |
+| Reusable UI foundation                                                                     | Implemented          | `src/components/`, `src/styles/`                                                                           |
+| Accessibility: labels, skip link, focus, dialog trap                                       | Implemented          | `src/components/ConfirmDialog.tsx`, `src/styles/base.css`                                                  |
+| UI review screenshots                                                                      | Implemented          | `docs/phase-01/ui-review/`                                                                                 |
+| Automated tests                                                                            | Implemented          | 37 tests, 7 files                                                                                          |
 
 ## Architecture
 
@@ -58,9 +58,12 @@ Electron main process
   - `timezone`
   - `calendar`
   - `base_currency`
+  - `default_instrument_id`
+  - `default_session`
   - `last_screen`
-- Invalid values are reported through `invalidKeys` and replaced with documented
-  defaults. They are not silently guessed.
+- Invalid values are reported through `invalidKeys` and normalized to documented
+  defaults in memory. They are not silently guessed or overwritten until preferences
+  are saved.
 - No destructive migration exists in this phase.
 
 ## Localization
@@ -70,6 +73,8 @@ Electron main process
 - Runtime: `src/i18n/index.ts`, `src/app/providers/LocalizationProvider.tsx`.
 - Formatting: `src/i18n/formatters.ts`.
 - Rules: [`I18N_KEY_CONVENTIONS.md`](I18N_KEY_CONVENTIONS.md).
+- Display dates use the selected calendar and may use Persian digits. Timestamps are
+  technical values: they keep the selected calendar/timezone but force Latin digits.
 
 ## Theme
 
@@ -80,9 +85,27 @@ Electron main process
 - Provider: `src/app/providers/ThemeProvider.tsx`.
 - The resolved theme is applied to `<html data-theme="light|dark">` and
   `color-scheme`.
-- `system` mode subscribes to `matchMedia('(prefers-color-scheme: dark)')` and removes
-  the listener when the preference changes or the provider unmounts.
+- The provider always subscribes to `matchMedia('(prefers-color-scheme: dark)')`; only
+  the `system` preference consumes the OS value, so switching back to `system` is
+  immediate and explicit themes remain stable.
 - Light and dark are separate token sets; light is not a simple inversion.
+- Preload reads the persisted language/theme and applies them to `<html>` before React
+  paints; the main process synchronizes `nativeTheme.themeSource` before window creation.
+- Version metadata in `app_meta` is synchronized on each launch so schema and app
+  versions do not go stale.
+
+## Responsive layout
+
+- Minimum supported window: `1024x700`.
+- Persistent sidebar above `1100 px`; at `1100 px` and below it becomes a four-column,
+  two-row top navigation. Profile and local-storage cards are hidden.
+- At `820 px` and below the top bar stacks, the date chip is hidden, metrics use two
+  columns, and the dashboard/settings/integration grids become single-column.
+- Forms become single-column at `720 px` and below; metrics become single-column at
+  `520 px` and below.
+- A Playwright viewport check at `1480`, `1101`, `1100`, `1024`, `820`, `721`, `720`, and
+  `512 px` found no horizontal overflow. `512 px` represents a 1024 px window at 200%
+  scaling.
 
 ## Screens
 
@@ -103,6 +126,8 @@ shown.
 
 The Journal screen's filters and actions are disabled until Phase 2 records exist. The
 Settings data-management actions are disabled and labelled "Not available in Phase 1".
+The Settings default instrument and session selects are disabled until Phase 2 creates
+those records; their stored values remain blank, not fabricated.
 
 ## Verification
 
@@ -111,15 +136,29 @@ Commands and actual results are recorded in
 
 ## Known limitations
 
-- The Electron GUI was not launched in this Linux container because no display server
-  is available. The renderer was verified in Chromium through `vite preview`; the
-  Electron main process was built and typechecked, and the SQLite bootstrap was tested
-  directly.
-- The Windows NSIS installer has not been produced or tested in this container.
+- The packaged Linux unpacked build was launched headlessly in this container and
+  inspected through the Chrome DevTools Protocol. The app window, language switch,
+  theme switch, system-theme reaction (CDP media emulation), and preference persistence
+  across relaunch were verified. Windows GUI launch remains an owner acceptance step
+  because this container has no Windows desktop.
+- The system-theme OS change was exercised with CDP media emulation, not a physical OS
+  appearance change. The `matchMedia` listener is covered by automated tests.
+- There is no automated WCAG/axe scan. Contrast token pairs were checked manually in
+  both themes; automated accessibility auditing is deferred.
+- A fatal database/bootstrap failure currently logs to the main-process console and
+  exits; there is no localized native startup-failure dialog yet. Renderer runtime
+  errors are covered by the localized error boundary.
+- The Windows NSIS installer has not been produced or tested in this container. An
+  unpacked Linux package was produced with `electron-builder --dir --linux`.
 - Kysely, `decimal.js`, fast-check, and Playwright Electron E2E are deferred to the
   phases that introduce typed financial queries, metric calculations, and full desktop
   E2E flows.
-- The base currency is stored but not used in any calculation yet.
+- The base currency is a display default and is not used in any calculation yet. Phase 2
+  account records will own the authoritative base currency.
+- Default instrument and session preferences are stored but remain blank until Phase 2
+  creates instrument and session records.
+- The Dashboard "Closed trades" card shows `0` because Phase 1 has no trade records. It
+  is a structural empty count, not a computed performance metric.
 - Jalali is display-only; storage and exports remain ISO Gregorian.
 - No backup/restore exists yet, so the Phase 1 database is the only copy.
 - The SQLite database is not encrypted at rest; it relies on the Windows user account
@@ -134,7 +173,11 @@ Phase 2 must use:
 - The SQLite migration runner and checksummed migration convention.
 - The `TranslationShape` key contract and the `Ltr` / formatter rules.
 - The `PreferencesProvider` and `ThemeProvider` rather than re-reading preferences.
-- The existing `app_settings` keys and stable enum values without renaming them.
+- The existing `app_settings` keys and stable enum values without renaming them:
+  `language`, `theme`, `timezone`, `calendar`, `base_currency`,
+  `default_instrument_id`, `default_session`, `last_screen`.
+- The preload appearance bootstrap and `nativeTheme` synchronization; do not add a
+  second startup theme/language path.
 - The Phase 0 data dictionary and approved schema for trade CRUD, evidence metadata,
   and analytics.
 - A backup step before any migration that changes existing user data.

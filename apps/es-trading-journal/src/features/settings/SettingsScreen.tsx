@@ -26,6 +26,7 @@ const TIMEZONE_LABEL_KEYS: Record<string, string> = {
   system: 'preferences.timezoneSystem',
   UTC: 'preferences.timezoneUtc',
   'America/New_York': 'preferences.timezoneNewYork',
+  'America/Chicago': 'preferences.timezoneChicago',
   'Europe/London': 'preferences.timezoneLondon',
   'Asia/Tehran': 'preferences.timezoneTehran',
 };
@@ -196,6 +197,11 @@ export function SettingsScreen(_props: ScreenProps) {
                     {t((TIMEZONE_LABEL_KEYS[value] ?? value) as never)}
                   </option>
                 ))}
+                {!TIMEZONE_OPTIONS.some((option) => option === draft.timezone) ? (
+                  <option value={draft.timezone} dir="ltr">
+                    {draft.timezone}
+                  </option>
+                ) : null}
               </select>
             </Field>
 
@@ -242,10 +248,50 @@ export function SettingsScreen(_props: ScreenProps) {
                 }
               >
                 {BASE_CURRENCIES.map((value) => (
-                  <option key={value} value={value}>
+                  <option key={value} value={value} dir="ltr">
                     {value}
                   </option>
                 ))}
+              </select>
+            </Field>
+
+            <Field
+              label={t('preferences.defaultInstrument')}
+              htmlFor="settings-default-instrument"
+              hint={t('settings.defaultInstrumentHint')}
+            >
+              <select
+                id="settings-default-instrument"
+                className="select"
+                value={draft.defaultInstrumentId}
+                disabled
+              >
+                <option value="">{t('common.notSet')}</option>
+                {draft.defaultInstrumentId ? (
+                  <option value={draft.defaultInstrumentId} dir="ltr">
+                    {draft.defaultInstrumentId}
+                  </option>
+                ) : null}
+              </select>
+            </Field>
+
+            <Field
+              label={t('preferences.defaultSession')}
+              htmlFor="settings-default-session"
+              hint={t('settings.defaultSessionHint')}
+            >
+              <select
+                id="settings-default-session"
+                className="select"
+                value={draft.defaultSession}
+                disabled
+              >
+                <option value="">{t('common.notSet')}</option>
+                {draft.defaultSession ? (
+                  <option value={draft.defaultSession} dir="ltr">
+                    {draft.defaultSession}
+                  </option>
+                ) : null}
               </select>
             </Field>
 
@@ -256,11 +302,11 @@ export function SettingsScreen(_props: ScreenProps) {
             ) : null}
 
             <div className="form-actions">
-              <Button variant="primary" type="submit" disabled={saving}>
-                {t('settings.savePreferences')}
-              </Button>
               <Button variant="secondary" onClick={() => setResetOpen(true)} disabled={saving}>
                 {t('settings.resetPreferences')}
+              </Button>
+              <Button variant="primary" type="submit" disabled={saving}>
+                {t('settings.savePreferences')}
               </Button>
             </div>
           </form>

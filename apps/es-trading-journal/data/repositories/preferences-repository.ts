@@ -12,6 +12,8 @@ const PREFERENCE_KEYS = {
   timezone: 'timezone',
   calendar: 'calendar',
   baseCurrency: 'base_currency',
+  defaultInstrumentId: 'default_instrument_id',
+  defaultSession: 'default_session',
   lastScreen: 'last_screen',
 } as const;
 
@@ -35,7 +37,9 @@ export class PreferencesRepository {
     const rows = this.db
       .prepare(
         `SELECT key, value_json FROM app_settings
-         WHERE key IN (${Object.values(PREFERENCE_KEYS).map(() => '?').join(', ')})`,
+         WHERE key IN (${Object.values(PREFERENCE_KEYS)
+           .map(() => '?')
+           .join(', ')})`,
       )
       .all(...Object.values(PREFERENCE_KEYS)) as SettingsRow[];
     const candidate: Partial<Record<PreferenceKey, unknown>> = {};

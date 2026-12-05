@@ -36,7 +36,8 @@ describe('locale-aware formatting', () => {
     const value = '2026-12-05T08:30:00Z';
     expect(formatDateTime(value, UTC_EN)).toContain('Dec 5, 2026');
     expect(formatDateTime(value, UTC_EN)).toContain('8:30');
-    expect(formatDateTime(value, UTC_FA)).toContain('۱۴۰۵');
+    expect(formatDateTime(value, UTC_FA)).toContain('1405');
+    expect(formatDateOnly(value, UTC_FA)).toContain('۱۴۰۵');
     expect(formatDateOnly(value, UTC_EN)).toContain('2026');
     expect(formatTimeOnly(value, UTC_EN)).toContain('8:30');
   });

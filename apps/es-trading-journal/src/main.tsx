@@ -6,7 +6,11 @@ import i18n from './i18n';
 import { applyLanguageToDocument, systemLanguages } from './services/theme-service';
 import './styles/index.css';
 
-const initialLanguage = resolveLanguage('system', systemLanguages());
+const bootstrappedLanguage = document.documentElement.dataset.language;
+const initialLanguage =
+  bootstrappedLanguage === 'fa' || bootstrappedLanguage === 'en'
+    ? bootstrappedLanguage
+    : resolveLanguage('system', systemLanguages());
 applyLanguageToDocument(initialLanguage);
 void i18n.changeLanguage(initialLanguage);
 

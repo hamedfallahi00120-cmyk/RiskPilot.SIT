@@ -5,8 +5,7 @@ export class MetaRepository {
 
   get(key: string): string | null {
     const row = this.db.prepare('SELECT value FROM app_meta WHERE key = ?').get(key) as
-      | { value: string }
-      | undefined;
+      { value: string } | undefined;
     return row?.value ?? null;
   }
 
@@ -22,12 +21,9 @@ export class MetaRepository {
       .run(key, value);
   }
 
-  seedVersionMetadata(values: Record<string, string>): void {
+  syncVersionMetadata(values: Record<string, string>): void {
     const transaction = this.db.transaction((entries: [string, string][]) => {
-      for (const [key, value] of entries) {
-        const current = this.get(key);
-        if (current === null) this.set(key, value);
-      }
+      for (const [key, value] of entries) this.set(key, value);
     });
     transaction(Object.entries(values));
   }

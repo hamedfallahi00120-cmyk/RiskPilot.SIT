@@ -63,6 +63,9 @@ value stays `America/New_York`, while the option label is localized.
 - Numeric formatters use Latin digits in both languages (`fa-IR-u-nu-latn`) so prices,
   quantities, and IDs are unambiguous.
 - Date/time formatting is display-only. Canonical stored values stay ISO Gregorian UTC.
+- Date-only display may use Persian digits. Timestamp fields use `-nu-latn` so their
+  digits stay Latin even in Persian, while the selected calendar and timezone still
+  apply to the display.
 - The Jalali calendar changes display only; it never changes stored timestamps.
 
 ## Adding a key

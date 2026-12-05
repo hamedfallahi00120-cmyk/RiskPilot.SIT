@@ -166,7 +166,7 @@ export function AppShell() {
           <div className="topbar-actions">
             <div
               className="date-chip"
-              title={t('shell.dateTooltip', { timeZone: resolvedTimeZone })}
+              title={t('shell.dateTooltip', { timeZone: `\u2066${resolvedTimeZone}\u2069` })}
             >
               <Ltr>{formatting.dateOnly(new Date(), { dateStyle: 'medium' })}</Ltr>
             </div>

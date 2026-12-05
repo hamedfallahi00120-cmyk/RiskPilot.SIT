@@ -21,6 +21,18 @@ const DATE_LOCALES: Record<ResolvedLanguage, Record<CalendarPreference, string>>
   },
 };
 
+// Timestamps are technical values: localize the calendar, but keep Latin digits.
+const TIMESTAMP_LOCALES: Record<ResolvedLanguage, Record<CalendarPreference, string>> = {
+  en: {
+    gregorian: 'en-US-u-ca-gregory-nu-latn',
+    jalali: 'en-US-u-ca-persian-nu-latn',
+  },
+  fa: {
+    gregorian: 'fa-IR-u-ca-gregory-nu-latn',
+    jalali: 'fa-IR-u-ca-persian-nu-latn',
+  },
+};
+
 export interface FormatContext {
   language: ResolvedLanguage;
   calendar: CalendarPreference;
@@ -82,17 +94,31 @@ export function formatScore(value: number, language: ResolvedLanguage): string {
   return formatDecimal(value, language, 1);
 }
 
+function formatWithLocale(
+  value: Date | string,
+  locale: string,
+  context: FormatContext,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(locale, {
+    ...options,
+    timeZone: resolveTimeZone(context.timezone),
+  }).format(date);
+}
+
 export function formatDateTime(
   value: Date | string,
   context: FormatContext,
   options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' },
 ): string {
-  const date = typeof value === 'string' ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(dateLocale(context.language, context.calendar), {
-    ...options,
-    timeZone: resolveTimeZone(context.timezone),
-  }).format(date);
+  return formatWithLocale(
+    value,
+    TIMESTAMP_LOCALES[context.language][context.calendar],
+    context,
+    options,
+  );
 }
 
 export function formatDateOnly(
@@ -100,7 +126,7 @@ export function formatDateOnly(
   context: FormatContext,
   options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' },
 ): string {
-  return formatDateTime(value, context, options);
+  return formatWithLocale(value, dateLocale(context.language, context.calendar), context, options);
 }
 
 export function formatTimeOnly(
@@ -108,7 +134,12 @@ export function formatTimeOnly(
   context: FormatContext,
   options: Intl.DateTimeFormatOptions = { timeStyle: 'short' },
 ): string {
-  return formatDateTime(value, context, options);
+  return formatWithLocale(
+    value,
+    TIMESTAMP_LOCALES[context.language][context.calendar],
+    context,
+    options,
+  );
 }
 
 export function formatTimezoneLabel(timeZone: string): string {

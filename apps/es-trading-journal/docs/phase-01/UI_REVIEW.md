@@ -17,6 +17,11 @@ preview bridge only; it does not write to `localStorage` or SQLite.
   appearance).
 - Persian screenshots use the Jalali calendar and the Tehran-style date display while
   the stored timezone remains `UTC` in the preview fixture.
+- These are visual-review captures through the in-memory preview bridge. Production
+  SQLite persistence is verified separately by the packaged headless launch.
+- System captures emulate the OS appearance. The responsive top-navigation layout at
+  `1100 px` and below is verified separately by the viewport check, not shown in this
+  1480 px matrix.
 
 ## Screenshot matrix
 
@@ -33,7 +38,8 @@ preview bridge only; it does not write to `localStorage` or SQLite.
 
 ## What to inspect
 
-- Sidebar stays on the correct side in RTL and LTR.
+- Sidebar stays on the correct side in RTL and LTR at desktop width; at `1100 px` and
+  below it becomes a four-column top navigation.
 - Navigation labels, page titles, badges, empty states, and validation copy are
   translated.
 - Prices, dates, IDs, runtime values, and code stay left-to-right inside Persian pages.

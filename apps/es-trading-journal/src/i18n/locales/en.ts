@@ -39,6 +39,8 @@ export const en = {
     timezone: 'Timezone display',
     calendar: 'Calendar',
     baseCurrency: 'Base currency',
+    defaultInstrument: 'Default instrument',
+    defaultSession: 'Default session',
     system: 'System',
     english: 'English',
     persian: 'Persian',
@@ -49,6 +51,7 @@ export const en = {
     timezoneSystem: 'System local',
     timezoneUtc: 'UTC',
     timezoneNewYork: 'New York',
+    timezoneChicago: 'Chicago',
     timezoneLondon: 'London',
     timezoneTehran: 'Tehran',
     languageTooltip: 'System follows the operating-system language on first launch.',
@@ -66,6 +69,7 @@ export const en = {
     reload: 'Reload',
     loading: 'Loading…',
     notAvailable: 'n/a',
+    notSet: 'Not set',
     unknown: 'Unknown',
     notRecorded: 'Not recorded',
     search: 'Search',
@@ -313,20 +317,20 @@ export const en = {
     eyebrow: 'Application settings',
     title: 'Settings & Data Management',
     description:
-      'Control language, theme, timezone display, calendar, base currency, and local workspace information.',
+      'Control language, theme, timezone display, calendar, base currency, default selections, and local workspace information.',
     preferencesTitle: 'Preferences',
     preferencesBody:
-      'Changes apply immediately and are stored in the local SQLite database, not browser localStorage.',
+      'Saved values apply immediately and are stored in the local SQLite database, not browser localStorage.',
     savePreferences: 'Save preferences',
     resetPreferences: 'Reset to defaults',
     resetConfirmTitle: 'Reset preferences?',
     resetConfirmBody:
-      'Language, theme, timezone, calendar, and base currency return to their defaults. Journal data is not affected.',
+      'Language, theme, timezone, calendar, base currency, and default selections return to their defaults. Journal data is not affected.',
     resetConfirmAction: 'Reset preferences',
     saveSuccess: 'Preferences saved.',
     dataTitle: 'Data management',
     dataBody:
-      'Export, import, backup, restore, and demo-data removal are owned by a later phase and are intentionally disabled.',
+      'Export, import, backup, restore, and demo-data removal are not implemented in this foundation phase and are intentionally disabled.',
     exportJson: 'Export JSON',
     exportCsv: 'Export CSV',
     importJson: 'Import JSON',
@@ -354,7 +358,12 @@ export const en = {
     themeSystemHint: 'System follows operating-system appearance changes at runtime.',
     timezoneHint: 'Timestamps are stored in UTC and displayed in the selected timezone.',
     calendarHint: 'Storage and exports remain ISO Gregorian; Jalali is display-only.',
-    baseCurrencyHint: 'One base currency per account; no implicit FX conversion is performed.',
+    baseCurrencyHint:
+      'Display default until an account exists. Phase 2 uses each account base currency; no implicit FX conversion is performed.',
+    defaultInstrumentHint:
+      'Instrument records arrive in Phase 2. This stays blank until an active instrument exists.',
+    defaultSessionHint:
+      'Session records arrive in Phase 2. This stays blank until an active session exists.',
   },
   errorBoundary: {
     title: 'Something went wrong',

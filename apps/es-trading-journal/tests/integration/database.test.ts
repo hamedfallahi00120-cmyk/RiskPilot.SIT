@@ -37,6 +37,18 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(1);
+    const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
+      key: string;
+      value: string;
+    }[];
+    expect(meta).toEqual(
+      expect.arrayContaining([
+        { key: 'app_version', value: 'test' },
+        { key: 'db_schema_version', value: '1' },
+        { key: 'ea_adapter_version', value: 'not_installed' },
+      ]),
+    );
 
     const second = initializeDatabase({
       dataRoot: runtime.dataRoot,
@@ -84,6 +96,8 @@ describe('preferences persistence', () => {
       timezone: 'Asia/Tehran',
       calendar: 'jalali',
       baseCurrency: 'EUR',
+      defaultInstrumentId: '018f1f7e-7b3a-7c4d-8e2f-1234567890ab',
+      defaultSession: 'ny-open',
       lastScreen: 'journal',
     });
     first.db.close();
@@ -95,6 +109,8 @@ describe('preferences persistence', () => {
       timezone: 'Asia/Tehran',
       calendar: 'jalali',
       baseCurrency: 'EUR',
+      defaultInstrumentId: '018f1f7e-7b3a-7c4d-8e2f-1234567890ab',
+      defaultSession: 'ny-open',
       lastScreen: 'journal',
     });
     expect(second.preferences.get().invalidKeys).toEqual([]);

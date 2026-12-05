@@ -32,6 +32,7 @@ export const TIMEZONE_OPTIONS = [
   'system',
   'UTC',
   'America/New_York',
+  'America/Chicago',
   'Europe/London',
   'Asia/Tehran',
 ] as const;
@@ -43,6 +44,8 @@ export interface AppPreferences {
   timezone: TimezonePreference;
   calendar: CalendarPreference;
   baseCurrency: BaseCurrency;
+  defaultInstrumentId: string;
+  defaultSession: string;
   lastScreen: ScreenId;
 }
 
@@ -54,6 +57,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   timezone: 'system',
   calendar: 'gregorian',
   baseCurrency: 'USD',
+  defaultInstrumentId: '',
+  defaultSession: '',
   lastScreen: 'dashboard',
 };
 
@@ -71,6 +76,16 @@ export function isCalendarPreference(value: unknown): value is CalendarPreferenc
 
 export function isBaseCurrency(value: unknown): value is BaseCurrency {
   return typeof value === 'string' && (BASE_CURRENCIES as readonly string[]).includes(value);
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isOptionalUuid(value: unknown): value is string {
+  return value === '' || (typeof value === 'string' && UUID_PATTERN.test(value));
+}
+
+export function isOptionalText(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 120;
 }
 
 export function isScreenId(value: unknown): value is ScreenId {
@@ -123,6 +138,12 @@ export function normalizePreferences(
     baseCurrency: isBaseCurrency(candidate.baseCurrency)
       ? candidate.baseCurrency
       : fallback.baseCurrency,
+    defaultInstrumentId: isOptionalUuid(candidate.defaultInstrumentId)
+      ? candidate.defaultInstrumentId
+      : fallback.defaultInstrumentId,
+    defaultSession: isOptionalText(candidate.defaultSession)
+      ? candidate.defaultSession
+      : fallback.defaultSession,
     lastScreen: isScreenId(candidate.lastScreen) ? candidate.lastScreen : fallback.lastScreen,
   };
 }

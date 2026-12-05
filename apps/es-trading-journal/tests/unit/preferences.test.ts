@@ -20,6 +20,8 @@ describe('preference defaults and normalization', () => {
       timezone: 'system',
       calendar: 'gregorian',
       baseCurrency: 'USD',
+      defaultInstrumentId: '',
+      defaultSession: '',
       lastScreen: 'dashboard',
     });
   });
@@ -31,6 +33,8 @@ describe('preference defaults and normalization', () => {
       timezone: 'Not/AZone',
       calendar: 'lunar',
       baseCurrency: 'BTC',
+      defaultInstrumentId: 'not-a-uuid',
+      defaultSession: 42,
       lastScreen: 'orders',
     });
     expect(normalized).toEqual(DEFAULT_PREFERENCES);
@@ -43,6 +47,8 @@ describe('preference defaults and normalization', () => {
       timezone: 'Asia/Tehran',
       calendar: 'jalali',
       baseCurrency: 'EUR',
+      defaultInstrumentId: '018f1f7e-7b3a-7c4d-8e2f-1234567890ab',
+      defaultSession: 'ny-open',
       lastScreen: 'journal',
     });
     expect(next).toMatchObject({
@@ -51,6 +57,8 @@ describe('preference defaults and normalization', () => {
       timezone: 'Asia/Tehran',
       calendar: 'jalali',
       baseCurrency: 'EUR',
+      defaultInstrumentId: '018f1f7e-7b3a-7c4d-8e2f-1234567890ab',
+      defaultSession: 'ny-open',
       lastScreen: 'journal',
     });
 
@@ -95,6 +103,14 @@ describe('preference validation', () => {
     expect(preferencesSchema.safeParse({ ...DEFAULT_PREFERENCES, theme: 'blue' }).success).toBe(
       false,
     );
+    expect(
+      preferencesSchema.safeParse({ ...DEFAULT_PREFERENCES, defaultInstrumentId: 'not-a-uuid' })
+        .success,
+    ).toBe(false);
+    expect(
+      preferencesSchema.safeParse({ ...DEFAULT_PREFERENCES, defaultSession: 'x'.repeat(121) })
+        .success,
+    ).toBe(false);
     expect(preferencesPatchSchema.safeParse({ theme: 'dark' }).success).toBe(true);
     expect(preferencesPatchSchema.safeParse({ timezone: 'Mars/Olympus' }).success).toBe(false);
   });

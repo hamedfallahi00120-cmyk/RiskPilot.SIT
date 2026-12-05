@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, session } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, session } from 'electron';
 import { initializeDatabase, type JournalRuntime } from '@data/db/database';
 import {
   APP_DATA_DIRECTORY,
@@ -9,6 +9,7 @@ import {
   METRIC_DEFINITION_VERSION,
 } from '@shared/constants';
 import type { AppInfo, PreferencesSnapshot } from '@shared/ipc';
+import type { AppPreferences, ThemePreference } from '@domain/settings/preferences';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { preferencesPatchSchema } from '@shared/preferences-schema';
 
@@ -47,6 +48,10 @@ function snapshot(current: JournalRuntime): PreferencesSnapshot {
   };
 }
 
+function applyNativeTheme(preference: ThemePreference): void {
+  nativeTheme.themeSource = preference;
+}
+
 function registerIpcHandlers(current: JournalRuntime): void {
   ipcMain.handle(IPC_CHANNELS.preferencesGet, () => snapshot(current));
   ipcMain.handle(IPC_CHANNELS.preferencesUpdate, (_event, patch: unknown) => {
@@ -54,14 +59,15 @@ function registerIpcHandlers(current: JournalRuntime): void {
     if (!parsed.success) {
       throw new Error('The preferences payload is invalid.');
     }
-    current.preferences.update(parsed.data);
+    const updated = current.preferences.update(parsed.data);
+    applyNativeTheme(updated.theme);
     return snapshot(current);
   });
   ipcMain.handle(IPC_CHANNELS.appInfo, () => appInfo(current));
   ipcMain.handle(IPC_CHANNELS.ping, () => ({ ok: true as const, atUtc: new Date().toISOString() }));
 }
 
-function createWindow(): void {
+function createWindow(preferences: AppPreferences): void {
   mainWindow = new BrowserWindow({
     width: 1480,
     height: 980,
@@ -77,6 +83,10 @@ function createWindow(): void {
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
+      additionalArguments: [
+        `--initial-theme=${preferences.theme}`,
+        `--initial-language=${preferences.language}`,
+      ],
     },
   });
 
@@ -111,11 +121,16 @@ async function bootstrap(): Promise<void> {
     migrationsDir: resolveMigrationsDir(),
     appVersion: APP_VERSION,
   });
+  const initialPreferences = runtime.preferences.get().preferences;
+  applyNativeTheme(initialPreferences.theme);
   registerIpcHandlers(runtime);
-  createWindow();
+  createWindow(initialPreferences);
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) {
+      const current = runtime?.preferences.get().preferences;
+      if (current) createWindow(current);
+    }
   });
 }
 

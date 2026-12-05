@@ -89,6 +89,29 @@ describe('application shell localization', () => {
     await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
+
+  it('restores the last screen after a remount', async () => {
+    installMatchMedia(false);
+    const user = userEvent.setup();
+    const { bridge, unmount } = renderApp({ language: 'en', theme: 'light' });
+    await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
+
+    await user.click(screen.getByRole('button', { name: /Trade Journal/ }));
+    await screen.findByRole('heading', { level: 1, name: 'Trade Journal' });
+    await waitFor(async () => {
+      expect((await bridge.preferences.get()).preferences.lastScreen).toBe('journal');
+    });
+
+    unmount();
+    renderApp(undefined, bridge);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Trade Journal' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Trade Journal/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
 });
 
 describe('settings and data management', () => {
@@ -102,6 +125,10 @@ describe('settings and data management', () => {
     await screen.findByRole('heading', { name: 'Settings & Data Management' });
 
     const form = screen.getByRole('form', { name: 'Application preferences' });
+    expect(within(form).getByLabelText('Default instrument')).toBeDisabled();
+    expect(within(form).getByLabelText('Default session')).toBeDisabled();
+    expect(within(form).getByLabelText('Default instrument')).toHaveValue('');
+    expect(within(form).getByLabelText('Default session')).toHaveValue('');
     await user.selectOptions(within(form).getByLabelText('Language'), 'fa');
     await user.selectOptions(within(form).getByLabelText('Theme'), 'dark');
     await user.selectOptions(within(form).getByLabelText('Calendar'), 'jalali');
@@ -122,7 +149,14 @@ describe('settings and data management', () => {
     await user.click(screen.getByRole('button', { name: 'بازنشانی به پیش‌فرض' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('ترجیحات بازنشانی شوند؟')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'بازنشانی ترجیحات' }));
+    expect(within(dialog).getByRole('button', { name: 'انصراف' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'بازنشانی به پیش‌فرض' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'بازنشانی به پیش‌فرض' }));
+    const reopened = await screen.findByRole('dialog');
+    await user.click(within(reopened).getByRole('button', { name: 'بازنشانی ترجیحات' }));
 
     await waitFor(async () => {
       const snapshot = await bridge.preferences.get();

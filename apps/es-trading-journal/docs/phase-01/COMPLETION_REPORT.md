@@ -11,13 +11,21 @@ Phase 1 delivers a runnable Electron desktop foundation for the ES Trading Journ
   Management.
 - English and Persian catalogs with runtime switching, RTL/LTR document direction,
   locale-aware date/number/money formatting, and LTR isolation for technical values.
-- Light, dark, and system themes. System mode reacts to OS appearance changes and
-  removes the OS listener when an explicit theme is selected.
+- Light, dark, and system themes. The theme provider always tracks OS appearance; the
+  OS value is used only while the preference is `system`, so explicit overrides remain
+  stable and switching back to `system` is immediate.
+- Preload applies the persisted language and theme to `<html>` before React paints; the
+  main process synchronizes `nativeTheme.themeSource` before window creation, avoiding a
+  wrong-theme flash.
 - SQLite-backed preferences through a typed IPC bridge. The production database lives
   under `%LOCALAPPDATA%/ES-Trading-Journal/journal.db`.
-- Versioned, checksummed migration `0001_initial` (version 1).
+- Versioned, checksummed migration `0001_initial` (version 1). `app_meta` version
+  metadata is synchronized on each launch.
 - Accessible shell: skip link, focus management on navigation, labelled form controls,
-  dialog focus trap and Escape handling, toast announcements, and visible focus rings.
+  dialog focus trap and Escape handling, toast announcements, visible focus rings, and
+  reduced-motion support.
+- Responsive desktop layout: persistent sidebar above `1100 px`; compact four-column
+  top navigation at and below `1100 px`; single-column forms at and below `720 px`.
 - Explicit Phase 1 placeholders. Phase 2+ features are not simulated.
 
 Design decisions:
@@ -28,13 +36,20 @@ Design decisions:
 - **Single typed bridge.** The renderer only sees `EsJournalBridge`. It cannot import
   Electron, Node filesystem APIs, or SQLite.
 - **Preferences as validated JSON values.** Each preference has a stable key in
-  `app_settings`; invalid stored values fall back to documented defaults and are
-  reported as `invalidKeys` rather than silently guessed.
+  `app_settings`; invalid stored values are normalized to documented defaults in memory
+  and reported as `invalidKeys` rather than silently guessed or overwritten before save.
 - **Presentation-only localization.** Persisted enum values, IDs, timezone identifiers,
   and codes stay canonical. Only labels are translated.
-- **LTR technical values.** Dates, prices, quantities, IDs, runtime paths, and code use
-  the `Ltr` component or numeric table classes inside RTL pages.
-- **Separate light theme.** Light uses its own token set instead of inverting dark.
+- **LTR technical values.** Prices, quantities, IDs, timestamps, runtime paths, and code
+  use the `Ltr` component or numeric table classes inside RTL pages. Display dates may
+  use Persian digits; timestamp fields force Latin digits through `-nu-latn` locales.
+- **Separate light theme.** Light uses its own token set instead of inverting dark;
+  contrast tokens were revised and manually checked in both themes.
+- **Startup bootstrap without flash.** Persisted language/theme are applied in preload
+  and `nativeTheme` is set before window creation. React consumes the bootstrapped
+  document language/direction rather than starting from a hard-coded default.
+- **Version metadata stays current.** `app_meta` values are synchronized on each launch
+  so app and schema versions do not go stale after upgrades.
 - **Single-instance guard.** A second launch focuses the existing window instead of
   opening a second writer against the same SQLite database.
 - **No trading rules.** No entry, stop, sizing, loss-limit, trade-count, or setup rule
@@ -53,6 +68,7 @@ Design decisions:
 README.md                               modified (replaced reserved-app stub)
 eslint.config.js                        added
 index.html                              added
+public/favicon.svg                      added
 package.json                            added
 package-lock.json                       added
 tsconfig.json                           added
@@ -183,19 +199,22 @@ to back up in this phase.
 
 All commands were run from `apps/es-trading-journal` on 2026-12-05.
 
-| Command                                                | Actual result                                                                                                                         |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm install`                                          | Completed; 525 packages installed. Initial audit reported 12 dev-only findings.                                                       |
-| `npm run rebuild:native`                               | Exit 0; `better-sqlite3` rebuilt for Electron.                                                                                        |
-| `npm run typecheck`                                    | Exit 0; both renderer and Electron tsconfigs passed.                                                                                  |
-| `npm run lint`                                         | Exit 0; ESLint reported no errors or warnings.                                                                                        |
-| `npm run format:check`                                 | Exit 0; all matched files use Prettier style.                                                                                         |
-| `npm test`                                             | Exit 0; 7 test files, 36 tests passed.                                                                                                |
-| `npm run build`                                        | Exit 0; Vite renderer build, Electron main bundle, and preload bundle succeeded.                                                      |
-| `npm run screenshots`                                  | Exit 0; 12 screenshots written to `docs/phase-01/ui-review/`.                                                                         |
-| `npm audit --omit=dev`                                 | 0 production vulnerabilities.                                                                                                         |
-| `npm audit`                                            | 12 dev-only findings: 11 moderate, 1 high, all in the electron-builder/tar/minimatch toolchain. No production dependency is affected. |
-| `npx electron . --no-sandbox --headless --disable-gpu` | Failed with SIGSEGV because the container has no display server. Not counted as a pass.                                               |
+| Command                                   | Actual result                                                                                                                                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm install`                             | Completed; 525 packages installed. Initial audit reported 12 dev-only findings.                                                                                                                  |
+| `npm run rebuild:native`                  | Exit 0; `better-sqlite3` rebuilt for Electron.                                                                                                                                                   |
+| `npm run typecheck`                       | Exit 0; both renderer and Electron tsconfigs passed.                                                                                                                                             |
+| `npm run lint`                            | Exit 0; ESLint reported no errors or warnings.                                                                                                                                                   |
+| `npm run format:check`                    | Exit 0; all matched files use Prettier style.                                                                                                                                                    |
+| `npm test`                                | Exit 0; 7 test files, 37 tests passed in 2.71 s.                                                                                                                                                 |
+| `npm run build`                           | Exit 0; Vite renderer build, Electron main bundle, and preload bundle succeeded.                                                                                                                 |
+| `npm run screenshots`                     | Exit 0; 12 screenshots written to `docs/phase-01/ui-review/`.                                                                                                                                    |
+| `npm audit --omit=dev`                    | 0 production vulnerabilities.                                                                                                                                                                    |
+| `npm audit`                               | 12 dev-only findings: 11 moderate, 1 high, all in the electron-builder/tar/minimatch toolchain. No production dependency is affected.                                                            |
+| `npx electron-builder --dir --linux`      | Exit 0; produced `release/linux-unpacked` with `resources/migrations/0001_initial.up.sql`. Warnings: missing `author` and an excess `@electron/rebuild` devDependency; neither blocks packaging. |
+| Packaged headless launch + CDP inspection | Exit 0; window rendered, bridge available, EN/FA switch changed `lang`/`dir`/title, light/dark/system resolved, OS-media changes followed, and fa/dark persisted across relaunch.                |
+| Responsive viewport check (Playwright)    | No horizontal overflow at 1480, 1101, 1100, 1024, 820, 721, 720, and 512 CSS px; 1100 switches to top navigation and 720 to single-column forms.                                                 |
+| Vite dev CSP smoke check                  | Exit 0; dev renderer loaded under the CSP, heading rendered, and no console/page errors were recorded after adding the local favicon.                                                            |
 
 ### Test coverage by acceptance area
 
@@ -206,11 +225,15 @@ All commands were run from `apps/es-trading-journal` on 2026-12-05.
 | Theme selection                 | `tests/integration/app-shell.test.tsx`                                       |
 | System theme reaction           | `tests/unit/theme-service.test.ts`, `tests/integration/app-shell.test.tsx`   |
 | Preference persistence          | `tests/integration/database.test.ts`, `tests/integration/app-shell.test.tsx` |
-| Locale-aware formatting         | `tests/unit/formatters.test.ts`                                              |
+| Locale-aware formatting         | `tests/unit/formatters.test.ts` (localized dates, Latin timestamp digits)    |
 | Catalog parity and placeholders | `tests/unit/i18n-catalog.test.ts`                                            |
 | No browser storage              | `tests/unit/no-browser-storage.test.ts`                                      |
 | Settings save/reset flow        | `tests/integration/app-shell.test.tsx`                                       |
 | SQLite migration/checksum       | `tests/integration/database.test.ts`                                         |
+| Version metadata sync           | `tests/integration/database.test.ts`                                         |
+| Last-screen restore             | `tests/integration/app-shell.test.tsx`                                       |
+| Explicit theme persistence      | `tests/integration/app-shell.test.tsx`                                       |
+| Dialog focus trap and Escape    | `tests/integration/app-shell.test.tsx`                                       |
 
 ## 4. Screenshots and reproducible steps
 
@@ -226,28 +249,51 @@ Dashboard and Settings in:
 - System: OS light and OS dark.
 
 See [`UI_REVIEW.md`](UI_REVIEW.md) for the full matrix and inspection checklist.
+The screenshots use the in-memory preview bridge for visual review only; they are not
+evidence of production persistence. Production persistence was checked separately:
+
+```console
+./release/linux-unpacked/es-trading-journal --no-sandbox --headless --disable-gpu \
+  --ozone-platform=headless --remote-debugging-port=9222
+```
+
+The packaged renderer was inspected over the Chrome DevTools Protocol. The final pass
+confirmed 8 navigation destinations, EN/FA `lang`/`dir`/title switching, explicit dark
+theme, System mode following emulated OS dark/light changes, disabled Phase 2 controls,
+no console/page errors, and reset preferences returning to System on relaunch.
 
 ## 5. Status classification
 
 ### Implemented and tested
 
 - Application shell, navigation, routing, and screen placeholders.
-- English/Persian catalogs, runtime switching, RTL/LTR, and localized formatting.
-- Light/dark/system themes, OS theme listener, and persisted explicit overrides.
-- SQLite preferences, migration checksum, invalid-value handling, and reset.
+- English/Persian catalogs, runtime switching, RTL/LTR, localized dates, and
+  Latin-digit timestamp formatting.
+- Light/dark/system themes, always-on OS theme listener, and persisted explicit
+  overrides.
+- Preload language/theme bootstrap and `nativeTheme` synchronization.
+- SQLite preferences, migration checksum, invalid-value handling, reset, and version
+  metadata synchronization.
 - Settings form for language, theme, timezone, calendar, and base currency.
-- Accessibility: skip link, focus restoration, dialog trap, labels, and live regions.
+- Accessibility: skip link, visible focus, focus restoration, dialog trap, labels, live
+  regions, and reduced-motion support.
+- Responsive layout at the tested breakpoints and no horizontal overflow at 512 CSS px.
 - No browser storage in production code.
 
 ### Implemented, partially tested
 
-- **Electron window launch.** Main/preload bundles build and typecheck; the SQLite
-  modules they use are tested directly. The actual window could not be launched in this
-  Linux container because no display server exists.
+- **Electron window launch.** The packaged Linux unpacked app was launched headlessly
+  and inspected through CDP. The Windows GUI launch is still an owner acceptance step
+  because this container has no Windows desktop.
 - **Windows packaging.** `electron-builder` configuration and migration extra-resource
-  mapping exist, but `npm run dist` was not run in this container.
-- **System theme in a real OS.** Verified with a `matchMedia` harness and jsdom, not with
-  a live Windows appearance change.
+  mapping exist, and a Linux unpacked package was produced. `npm run dist` (Windows NSIS)
+  was not run in this container.
+- **System theme in a real OS.** The listener and jsdom tests pass, and CDP media
+  emulation confirmed live switching in the packaged app. A physical Windows OS
+  appearance change was not exercised.
+- **Accessibility audit.** Focus, labels, dialog behavior, and reduced motion are
+  implemented and partly tested; no automated WCAG/axe scan was run. Contrast pairs were
+  checked manually.
 
 ### Not implemented by design
 
@@ -261,8 +307,9 @@ See [`UI_REVIEW.md`](UI_REVIEW.md) for the full matrix and inspection checklist.
 
 ## 6. Known limitations, risks, and deferred decisions
 
-1. **No display server in this environment.** The Electron GUI launch is unverified.
-   Run `npm run dev` on Windows before accepting the phase.
+1. **Windows GUI launch unverified.** The packaged Linux build was verified headlessly,
+   but a real Windows desktop launch is still required. Run `npm run dev` on Windows
+   before accepting the phase.
 2. **Windows installer unverified.** `npm run dist` must be run on Windows or a
    configured Windows CI runner.
 3. **Native module rebuild.** `better-sqlite3` must be rebuilt for the target Electron
@@ -284,6 +331,17 @@ See [`UI_REVIEW.md`](UI_REVIEW.md) for the full matrix and inspection checklist.
     filesystem permissions. No broker credentials are stored, but journal data is
     still personal. Encryption is deferred until the owner approves a key-management
     approach.
+11. **Fatal startup failure is not localized.** A database/bootstrap failure logs to the
+    main-process console and exits; there is no native localized startup-failure dialog
+    yet. Renderer runtime errors use the localized error boundary.
+12. **No automated accessibility audit.** WCAG 2.2 AA target is addressed by design and
+    manual review, but axe/other automated checks are deferred.
+13. **UI review screenshots use the preview bridge.** They are visual evidence only and
+    intentionally do not write SQLite; production persistence is verified separately by
+    the packaged headless launch.
+14. **The Dashboard closed-trade count is a structural zero.** Phase 1 has no trade
+    records, so the card shows `0`; it is not a computed performance metric and must be
+    replaced by a repository-backed count in Phase 2.
 
 ## 7. Excluded integration confirmation
 
@@ -299,7 +357,8 @@ See [`UI_REVIEW.md`](UI_REVIEW.md) for the full matrix and inspection checklist.
 Phase 2 prerequisites:
 
 1. Owner acceptance of this Phase 1 build on Windows, including a real `npm run dev`
-   launch and `npm run dist` packaging check.
+   launch, a physical OS light/dark switch, and a `npm run dist` packaging check. The
+   Linux headless packaged launch is already verified.
 2. Owner approval of the Phase 2 scope for trade CRUD and the first analytics
    contracts.
 3. A backup of the Phase 1 `journal.db` before any schema change.
@@ -311,8 +370,14 @@ Contracts Phase 2 must use:
 - `EsJournalBridge` in `src/shared/ipc.ts`; extend it with new allow-listed methods.
 - `initializeDatabase`, `MigrationRunner`, and `PreferencesRepository` conventions.
 - `app_settings` keys: `language`, `theme`, `timezone`, `calendar`, `base_currency`,
-  `last_screen`.
+  `default_instrument_id`, `default_session`, `last_screen`.
+- `app_meta` keys synchronized on launch: `app_version`, `db_schema_version`,
+  `export_version`, `metric_definition_version`, `ea_adapter_version`.
 - `TranslationShape` and the EN/FA catalog parity test.
+- The preload `<html data-language/data-theme>` bootstrap; do not add a second startup
+  language/theme path.
+- The responsive rules: sidebar above `1100 px`, top navigation at/below `1100 px`,
+  single-column forms at/below `720 px`.
 - `Ltr`, `formatDateTime`, `formatMoneyMicros`, and the numeric table classes.
 - `PreferencesProvider` and `ThemeProvider` instead of direct storage access.
 - Phase 0 schema and data dictionary for trades, executions, evidence metadata, and

@@ -12,6 +12,7 @@ Phase 1 foundation is implemented on branch `feature/es-journal-phase-01-foundat
 - Light, dark, and system themes with live OS appearance reaction.
 - SQLite-backed preferences using a versioned, checksummed migration.
 - Reusable UI foundation, accessible dialog/focus handling, and toast/error surfaces.
+- Preload appearance bootstrap and native-theme synchronization to avoid a wrong-theme flash.
 - Placeholder screens for Phase 2+ features that explicitly state what is not implemented.
 
 Trade CRUD, evidence storage, analytics, backup/restore, and EA ingestion are **not**
@@ -53,6 +54,10 @@ npm run build
 npm run start
 ```
 
+The packaged Linux unpacked build was launched headlessly in this container and
+inspected through the Chrome DevTools Protocol. Windows desktop launch remains an
+owner acceptance step.
+
 Windows installer:
 
 ```console
@@ -60,8 +65,9 @@ npm run rebuild:native
 npm run dist
 ```
 
-The NSIS target is configured, but the installer has not been produced or tested in
-the Linux development container.
+The NSIS target is configured. An unpacked Linux package was produced with
+`npx electron-builder --dir --linux`; the Windows installer has not been produced or
+tested in this Linux development container.
 
 ## Verification commands
 
@@ -75,7 +81,22 @@ npm run screenshots
 ```
 
 `npm run screenshots` builds the app, starts `vite preview`, and captures the UI review
-package in `docs/phase-01/ui-review/`.
+package in `docs/phase-01/ui-review/`. Those screenshots use the in-memory preview bridge
+for visual review only; the production SQLite path is verified separately by the
+packaged Linux headless launch.
+
+## Responsive rules
+
+- Desktop-first layout; minimum supported window is `1024x700`.
+- Above `1100 px`: persistent sidebar (`260 px`, reduced to `226 px` at `1180 px` and
+  below).
+- At `1100 px` and below: the sidebar becomes a compact top navigation with four
+  columns and two rows; the local-storage card and profile card are hidden.
+- At `820 px` and below: top bar stacks, the date chip is hidden, metrics use two
+  columns, and dashboard/settings/integration grids become single-column.
+- At `720 px` and below: forms become single-column.
+- At `520 px` and below: metrics become single-column. At `512 CSS px` (1024 px window
+  at 200% scaling), the shell has no horizontal overflow.
 
 ## Project layout
 
@@ -96,6 +117,7 @@ apps/es-trading-journal/
     services/            Renderer bridge and theme service
     shared/              IPC contracts, Zod schemas, constants
     styles/              Design tokens and global styles
+  public/                Static assets (local favicon)
   tests/                 Unit and integration tests
   docs/phase-01/         Phase 1 documentation and UI review
 ```
@@ -113,9 +135,14 @@ Boundaries:
 - Migration: `0001_initial` creates the approved Phase 0 schema, including
   `app_settings` for preferences.
 - Preferences are stored as JSON values under stable keys (`language`, `theme`,
-  `timezone`, `calendar`, `base_currency`, `last_screen`).
-- Invalid stored values are reported and replaced with documented defaults, not
-  guessed.
+  `timezone`, `calendar`, `base_currency`, `default_instrument_id`,
+  `default_session`, `last_screen`).
+- `base_currency` is a display default until accounts exist; Phase 2 account records
+  own the authoritative base currency. Default instrument and session remain blank
+  until Phase 2 instrument/session records exist.
+- Invalid stored values are reported through `invalidKeys` and normalized to
+  documented defaults in memory; they are not silently guessed or overwritten until the
+  user saves preferences.
 - Browser `localStorage` and `sessionStorage` are not used in production code.
 - The SQLite file is not encrypted at rest; it relies on the Windows user account and
   filesystem permissions. No broker credentials are stored.
@@ -128,7 +155,8 @@ Boundaries:
 - Runtime language switching updates `document.lang`, `document.dir`, and all
   presentation labels without a restart.
 - Technical values (UUIDs, timestamps, prices, quantities, platform IDs, enum codes)
-  stay LTR through the `Ltr` component and locale-independent formatters.
+  stay LTR through the `Ltr` component and locale-independent formatters. Display
+  dates may use Persian digits; timestamp fields keep Latin digits even in Persian.
 - Key naming and translation rules are documented in
   [`docs/phase-01/I18N_KEY_CONVENTIONS.md`](docs/phase-01/I18N_KEY_CONVENTIONS.md).
 
@@ -136,10 +164,14 @@ Boundaries:
 
 - Preferences: `system`, `light`, `dark`.
 - Default: `system`.
-- `ThemeProvider` listens to `prefers-color-scheme` only while the preference is
-  `system`.
+- `ThemeProvider` always subscribes to `prefers-color-scheme`; the resolved theme uses
+  the OS value only when the preference is `system`, so switching back to `system` is
+  immediate and explicit themes remain stable.
 - The resolved theme is written to `<html data-theme="...">` and
   `color-scheme`.
+- The preload script applies the persisted language and theme to `<html>` before the
+  React tree paints. The main process sets `nativeTheme.themeSource` before window
+  creation. Neither path uses `localStorage`.
 - Light theme is designed separately, not generated by inverting dark colors.
 
 ## Documentation
