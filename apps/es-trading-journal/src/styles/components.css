@@ -1388,6 +1388,27 @@
   gap: 14px;
 }
 
+.review-thesis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.review-thesis p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .review-thesis {
+    grid-template-columns: 1fr;
+  }
+}
+
 .review-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

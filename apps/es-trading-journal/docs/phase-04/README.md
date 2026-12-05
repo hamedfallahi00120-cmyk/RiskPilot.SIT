@@ -9,9 +9,9 @@ performed.
 ## Delivered scope
 
 - Post-trade review linked to the selected position and its setup.
-- Review fields for thesis evidence, execution score, plan adherence, setup-quality and
-  context-accuracy scores, exit reason, what happened, one lesson for next time, and
-  optional review notes.
+- Review context shows the trade thesis and invalidation read-only, plus fields for
+  decisive evidence, execution score, plan adherence, setup-quality and context-accuracy
+  scores, exit reason, what happened, one lesson for next time, and optional review notes.
 - Process class derived from plan adherence only. P/L is displayed next to it and never
   used to grade the trade.
 - Psychology check-ins for `pre_trade`, `during_trade`, and `post_trade`, each stored

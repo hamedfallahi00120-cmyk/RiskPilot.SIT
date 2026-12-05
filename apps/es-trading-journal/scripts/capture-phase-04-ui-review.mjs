@@ -50,6 +50,9 @@ async function logClosedTrade(page) {
   await page.waitForSelector('#trade-stop');
   await page.fill('input[id="entries.0-price"]', '5000');
   await page.fill('#trade-stop', '4998');
+  await page.click('.advanced-block summary');
+  await page.fill('#trade-thesis', 'Buyers defended value at the daily VWAP.');
+  await page.fill('#trade-invalidation', 'Acceptance below the VWAP low.');
   await page.fill('#trade-commission', '2.5');
   await page.fill('#trade-fee', '0');
   await page.locator('.fill-list-head .btn').nth(1).click();

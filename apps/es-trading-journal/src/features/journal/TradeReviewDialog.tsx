@@ -100,6 +100,17 @@ export function TradeReviewDialog({
       >
         <p className="field-hint">{t('review.dialogHint')}</p>
 
+        <div className="review-thesis" data-testid="review-thesis">
+          <div>
+            <span className="field-label">{t('tradeForm.fields.thesis')}</span>
+            <p>{detail.setup.thesisText ?? t('common.notRecorded')}</p>
+          </div>
+          <div>
+            <span className="field-label">{t('tradeForm.fields.invalidation')}</span>
+            <p>{detail.setup.invalidationText ?? t('common.notRecorded')}</p>
+          </div>
+        </div>
+
         {serverError ? (
           <p className="form-error" role="alert">
             {serverError.message}

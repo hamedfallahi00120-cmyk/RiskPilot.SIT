@@ -175,6 +175,7 @@ describe('Phase 4 review, psychology, and evidence UI', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('review-process-summary')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('review-thesis')).toHaveTextContent('Thesis');
     await user.clear(within(dialog).getByLabelText('Execution score (1–10)'));
     await user.type(within(dialog).getByLabelText('Execution score (1–10)'), '8');
     await user.selectOptions(within(dialog).getByLabelText('Rule adherence'), 'followed');

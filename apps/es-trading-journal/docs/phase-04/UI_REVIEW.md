@@ -43,7 +43,8 @@ The manifest with the exact generated file list is
 1. Review process class is derived from plan adherence. A separate “Financial outcome”
    value is shown next to it, and the dialog states that P/L never grades the process.
 2. A good-process loss and a poor-process win each get an explicit explanatory note.
-3. Review fields are compact: scores, short evidence, what happened, and one lesson.
+3. Review context shows the saved thesis and invalidation read-only. Fields are compact:
+   scores, short evidence, what happened, and one lesson.
 4. Psychology phases are separate tabs. A recorded phase is badged, and switching phases
    loads that phase's own values.
 5. Behaviour flags show four visual states: unknown, yes, no, and the selected radio.
