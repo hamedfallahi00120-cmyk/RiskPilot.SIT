@@ -72,9 +72,11 @@ function pickCurrentSpec(specs: InstrumentSpecRecord[], at: Date): InstrumentSpe
     })
     .sort((left, right) => Date.parse(right.validFromUtc) - Date.parse(left.validFromUtc));
   if (active[0]) return active[0];
-  return [...specs].sort(
-    (left, right) => Date.parse(right.validFromUtc) - Date.parse(left.validFromUtc),
-  )[0]!;
+  const ascending = [...specs].sort(
+    (left, right) => Date.parse(left.validFromUtc) - Date.parse(right.validFromUtc),
+  );
+  if (at.getTime() < Date.parse(ascending[0]!.validFromUtc)) return ascending[0]!;
+  return ascending[ascending.length - 1]!;
 }
 
 export interface InsertInstrumentOptions {
