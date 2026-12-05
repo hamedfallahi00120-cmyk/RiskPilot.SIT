@@ -23,6 +23,7 @@ import { useToast } from '@/app/providers/ToastProvider';
 import { preferencesSchema } from '@shared/preferences-schema';
 import type { TradeOptions } from '@shared/trade-types';
 import { CatalogManager } from './CatalogManager';
+import { PreparationCatalogManager } from './PreparationCatalogManager';
 
 const TIMEZONE_LABEL_KEYS: Record<string, string> = {
   system: 'preferences.timezoneSystem',
@@ -359,6 +360,8 @@ export function SettingsScreen(_props: ScreenProps) {
       </div>
 
       <CatalogManager />
+
+      <PreparationCatalogManager />
 
       <Card title={t('settings.dataTitle')} subtitle={t('settings.dataBody')}>
         <div className="data-actions">

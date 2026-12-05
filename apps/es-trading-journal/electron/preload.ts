@@ -81,6 +81,21 @@ const bridge: EsJournalBridge = {
     list: () => invokeResult(IPC_CHANNELS.setupTypesList),
     create: (input) => invokeResult(IPC_CHANNELS.setupTypesCreate, input),
   },
+  preparation: {
+    options: () => invokeResult(IPC_CHANNELS.preparationOptions),
+    find: (query) => invokeResult(IPC_CHANNELS.preparationFind, query),
+    get: (id) => invokeResult(IPC_CHANNELS.preparationGet, id),
+    list: (query) => invokeResult(IPC_CHANNELS.preparationList, query),
+    save: (input) => invokeResult(IPC_CHANNELS.preparationSave, input),
+  },
+  catalogue: {
+    terms: () => invokeResult(IPC_CHANNELS.catalogueTerms),
+    createTerm: (input) => invokeResult(IPC_CHANNELS.catalogueTermCreate, input),
+    archiveTerm: (id) => invokeResult(IPC_CHANNELS.catalogueTermArchive, id),
+    sessions: () => invokeResult(IPC_CHANNELS.catalogueSessions),
+    createSession: (input) => invokeResult(IPC_CHANNELS.catalogueSessionCreate, input),
+    archiveSession: (id) => invokeResult(IPC_CHANNELS.catalogueSessionArchive, id),
+  },
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.ping),
 };
 

@@ -24,10 +24,18 @@ import { useLocalization } from './providers/LocalizationProvider';
 import { usePreferences } from './providers/PreferencesProvider';
 import { useTheme } from './providers/ThemeProvider';
 import { useToast } from './providers/ToastProvider';
+import type { TradeListFilter } from '@shared/trade-types';
 import { SCREENS, screenById } from './routes';
+
+export interface JournalIntent {
+  filter: TradeListFilter;
+  token: number;
+}
 
 export interface ScreenProps {
   onNavigate: (screen: ScreenId) => void;
+  onOpenJournal?: (filter: TradeListFilter) => void;
+  journalIntent?: JournalIntent | null;
 }
 
 export function AppShell() {
@@ -38,6 +46,8 @@ export function AppShell() {
   const { notify } = useToast();
   const formatting = useFormatting();
   const [screen, setScreen] = useState<ScreenId>(preferences.lastScreen);
+  const [journalIntent, setJournalIntent] = useState<JournalIntent | null>(null);
+  const journalIntentSeq = useRef(0);
   const mainRef = useRef<HTMLElement>(null);
   const active = screenById(screen);
 
@@ -64,6 +74,12 @@ export function AppShell() {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
       mainRef.current?.focus({ preventScroll: true });
     });
+  };
+
+  const openJournal = (filter: TradeListFilter) => {
+    journalIntentSeq.current += 1;
+    setJournalIntent({ filter, token: journalIntentSeq.current });
+    navigate('journal');
   };
 
   const onLanguageChange = (value: string) => {
@@ -222,8 +238,12 @@ export function AppShell() {
 
         <main id="main-content" className="main-content" tabIndex={-1} ref={mainRef}>
           {screen === 'dashboard' ? <DashboardScreen onNavigate={navigate} /> : null}
-          {screen === 'preparation' ? <PreparationScreen onNavigate={navigate} /> : null}
-          {screen === 'journal' ? <JournalScreen onNavigate={navigate} /> : null}
+          {screen === 'preparation' ? (
+            <PreparationScreen onNavigate={navigate} onOpenJournal={openJournal} />
+          ) : null}
+          {screen === 'journal' ? (
+            <JournalScreen onNavigate={navigate} journalIntent={journalIntent} />
+          ) : null}
           {screen === 'evidence' ? <EvidenceScreen onNavigate={navigate} /> : null}
           {screen === 'psychology' ? <PsychologyScreen onNavigate={navigate} /> : null}
           {screen === 'analytics' ? <AnalyticsScreen onNavigate={navigate} /> : null}

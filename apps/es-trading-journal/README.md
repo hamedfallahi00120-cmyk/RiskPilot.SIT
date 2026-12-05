@@ -5,8 +5,8 @@ discretionary intraday trader.
 
 ## Current status
 
-Phase 1 foundation and Phase 2 manual trade core are implemented on
-`feature/es-journal-phase-02-trade-core`:
+Phase 1 foundation and Phase 2 manual trade core are merged on `main`. Phase 3 daily
+preparation is implemented on `feature/es-journal-phase-03-daily-preparation`:
 
 - Electron + React + TypeScript desktop shell with stable navigation.
 - English/Persian localization with runtime switching and RTL/LTR layout.
@@ -19,6 +19,11 @@ Phase 1 foundation and Phase 2 manual trade core are implemented on
   values, archive/restore, search, filters, and sorting.
 - Clearly labelled demo data that is hidden by default and removable without deleting
   real records.
+- Daily preparation: market context, important highs/lows, auction levels and zones,
+  primary scenarios, invalidation conditions, news risk, and an owner-defined risk plan
+  stored once per trading day and linked to its setups and positions.
+- Configurable session and market-context catalogues, plus a tri-state pre-trade
+  checklist where "not recorded" stays distinct from No.
 - Reusable UI foundation, accessible dialog/focus handling, and toast/error surfaces.
 
 Advanced analytics, evidence storage, backup/restore, import/export, and EA ingestion are
@@ -126,6 +131,7 @@ apps/es-trading-journal/
   tests/                 Unit and integration tests
   docs/phase-01/         Phase 1 documentation and UI review
   docs/phase-02/         Phase 2 documentation and UI review
+  docs/phase-03/         Phase 3 documentation and UI review
 ```
 
 Boundaries:
@@ -194,6 +200,9 @@ Boundaries:
 - [Phase 2 implementation notes](docs/phase-02/README.md)
 - [Phase 2 completion report](docs/phase-02/COMPLETION_REPORT.md)
 - [Phase 2 UI review package](docs/phase-02/UI_REVIEW.md)
+- [Phase 3 implementation notes](docs/phase-03/README.md)
+- [Phase 3 completion report](docs/phase-03/COMPLETION_REPORT.md)
+- [Phase 3 UI review package](docs/phase-03/UI_REVIEW.md)
 - [Phase 0 package](../../docs/ES_Trading_Journal/phase-00/README.md)
 
 ## Exclusions

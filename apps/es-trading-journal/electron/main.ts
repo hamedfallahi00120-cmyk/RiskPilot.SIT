@@ -13,6 +13,7 @@ import type { AppPreferences, ThemePreference } from '@domain/settings/preferenc
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { preferencesPatchSchema } from '@shared/preferences-schema';
 import { registerTradeIpcHandlers } from './trade-handlers';
+import { registerPreparationIpcHandlers } from './preparation-handlers';
 
 let runtime: JournalRuntime | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -126,6 +127,7 @@ async function bootstrap(): Promise<void> {
   applyNativeTheme(initialPreferences.theme);
   registerIpcHandlers(runtime);
   registerTradeIpcHandlers(runtime);
+  registerPreparationIpcHandlers(runtime);
   createWindow(initialPreferences);
 
   app.on('activate', () => {

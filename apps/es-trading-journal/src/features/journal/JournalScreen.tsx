@@ -36,7 +36,7 @@ const DEFAULT_FILTERS: TradeListFilter = {
 
 const DEFAULT_SORT: TradeSort = { field: 'openedAt', direction: 'desc' };
 
-export function JournalScreen(_props: ScreenProps) {
+export function JournalScreen({ journalIntent }: ScreenProps) {
   const { t } = useTranslation();
   const { bridge, preferences } = usePreferences();
   const { resolvedLanguage } = useLocalization();
@@ -62,6 +62,14 @@ export function JournalScreen(_props: ScreenProps) {
   const [refreshToken, setRefreshToken] = useState(0);
 
   const refresh = useCallback(() => setRefreshToken((token) => token + 1), []);
+
+  useEffect(() => {
+    if (!journalIntent) return;
+    const { search: intentSearch, ...intentFilters } = journalIntent.filter;
+    setFilters({ ...DEFAULT_FILTERS, ...intentFilters });
+    setSearch(intentSearch ?? '');
+    setSelected(null);
+  }, [journalIntent]);
 
   useEffect(() => {
     let active = true;

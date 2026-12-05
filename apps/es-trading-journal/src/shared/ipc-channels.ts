@@ -23,6 +23,17 @@ export const IPC_CHANNELS = {
   instrumentsArchive: 'instruments:archive',
   setupTypesList: 'setup-types:list',
   setupTypesCreate: 'setup-types:create',
+  preparationOptions: 'preparation:options',
+  preparationFind: 'preparation:find',
+  preparationGet: 'preparation:get',
+  preparationList: 'preparation:list',
+  preparationSave: 'preparation:save',
+  catalogueTerms: 'catalogue:terms',
+  catalogueTermCreate: 'catalogue:term-create',
+  catalogueTermArchive: 'catalogue:term-archive',
+  catalogueSessions: 'catalogue:sessions',
+  catalogueSessionCreate: 'catalogue:session-create',
+  catalogueSessionArchive: 'catalogue:session-archive',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

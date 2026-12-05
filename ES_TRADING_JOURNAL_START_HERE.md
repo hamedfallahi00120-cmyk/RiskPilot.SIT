@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Phase 1 foundation is on `main`. Phase 2 manual trade core is implemented on `feature/es-journal-phase-02-trade-core` and awaiting owner review. Do not start Phase 3 until Phase 2 is approved.
+**Status:** Phase 1 foundation and Phase 2 manual trade core are merged on `main`. Phase 3 daily preparation is implemented on `feature/es-journal-phase-03-daily-preparation` and awaiting owner review.
 
 ## Purpose
 

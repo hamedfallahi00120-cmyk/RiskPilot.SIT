@@ -1,4 +1,6 @@
+import { CATALOG_TERM_SEEDS } from '@shared/catalog-seed';
 import type { JournalDatabase } from '../db/connection';
+import type { CatalogTermRepository } from '../repositories/catalog-term-repository';
 import type { MetaRepository } from '../repositories/meta-repository';
 import type { InstrumentRepository } from '../repositories/instrument-repository';
 import type { SessionRepository } from '../repositories/session-repository';
@@ -7,6 +9,7 @@ import type { SetupTypeRepository } from '../repositories/setup-type-repository'
 const REFERENCE_CATALOG_FLAG = 'reference_catalog_seeded_v1';
 const SETUP_TYPES_FLAG = 'setup_types_seeded_v1';
 const SESSIONS_FLAG = 'sessions_seeded_v1';
+const CATALOG_TERMS_FLAG = 'catalog_terms_seeded_v2';
 
 const ES_SPEC = {
   tickSizeMicros: 250_000,
@@ -52,10 +55,18 @@ export interface ReferenceCatalogDeps {
   instruments: InstrumentRepository;
   setupTypes: SetupTypeRepository;
   sessions: SessionRepository;
+  terms: CatalogTermRepository;
+}
+
+function tableExists(db: JournalDatabase, name: string): boolean {
+  const row = db
+    .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(name) as { present: number } | undefined;
+  return Boolean(row);
 }
 
 export function ensureReferenceCatalog(deps: ReferenceCatalogDeps): void {
-  const { db, meta, instruments, setupTypes, sessions } = deps;
+  const { db, meta, instruments, setupTypes, sessions, terms } = deps;
   const transaction = db.transaction(() => {
     if (!meta.get(REFERENCE_CATALOG_FLAG)) {
       if (instruments.list({ includeInactive: true }).length === 0) {
@@ -103,6 +114,26 @@ export function ensureReferenceCatalog(deps: ReferenceCatalogDeps): void {
         });
       }
       meta.set(SESSIONS_FLAG, '1');
+    }
+
+    if (!meta.get(CATALOG_TERMS_FLAG) && tableExists(db, 'catalog_terms')) {
+      for (const seed of CATALOG_TERM_SEEDS) {
+        if (!terms.findByCode(seed.catalogKey, seed.code)) {
+          terms.insert(
+            {
+              catalogKey: seed.catalogKey,
+              code: seed.code,
+              labelEn: seed.labelEn,
+              labelFa: seed.labelFa,
+              descriptionEn: null,
+              descriptionFa: null,
+              sortOrder: seed.sortOrder,
+            },
+            { isSystem: true },
+          );
+        }
+      }
+      meta.set(CATALOG_TERMS_FLAG, '1');
     }
   });
   transaction();
