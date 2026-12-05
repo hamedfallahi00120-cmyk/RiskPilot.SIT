@@ -40,6 +40,23 @@
   wiring in the journal detail panel.
 - English/Persian localization, RTL/LTR, and light/dark theme coverage.
 
+## Audit follow-up
+
+The phase was re-checked against the initial prompt and the two authoritative references.
+The following gaps were found and corrected:
+
+- The review service and UI now reject open positions; only closed trades can be reviewed.
+- The review dialog shows the saved thesis and invalidation read-only, so the trader can
+  judge the original decision without editing the setup.
+- An evidence integrity check no longer gets overwritten by the list reload.
+- Switching trades clears stale psychology and evidence state, and psychology save is
+  disabled until the selected trade's bundle has loaded.
+- Archived and demo trades cannot open the linked psychology or evidence managers, which
+  would otherwise show a mismatched trade selector. Archived psychology removal is also
+  rejected by the service.
+- Optional legacy notes are collapsed, synthetic browser preview evidence is badged
+  "Preview sample", and modal focus prefers the first form field for keyboard entry.
+
 ## Database migrations
 
 - `0004_review_psychology_evidence` (additive only):
