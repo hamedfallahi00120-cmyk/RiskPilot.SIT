@@ -27,6 +27,8 @@ async function logClosedLong() {
   await user.type(within(dialog).getByLabelText('Initial stop'), '4998');
   await user.clear(within(dialog).getByLabelText('Commission'));
   await user.type(within(dialog).getByLabelText('Commission'), '2.5');
+  await user.clear(within(dialog).getByLabelText('Fees'));
+  await user.type(within(dialog).getByLabelText('Fees'), '0');
 
   await user.click(within(dialog).getByRole('button', { name: /Add exit/ }));
   const exitPrice = within(dialog).getAllByLabelText('Price')[1]!;
@@ -106,6 +108,29 @@ describe('manual trade journal UI', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const table = screen.getByTestId('trade-table');
     await waitFor(() => expect(within(table).getAllByText('n/a').length).toBeGreaterThan(0));
+  });
+
+  it('rejects an invalid starting balance instead of silently saving zero', async () => {
+    installMatchMedia(false);
+    const user = userEvent.setup();
+    renderApp({ language: 'en', theme: 'light' });
+    await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
+    await user.click(screen.getByRole('button', { name: /Settings & Data/ }));
+    await screen.findByRole('heading', { name: 'Settings & Data Management' });
+
+    const accountCard = screen.getByText('Trading accounts').closest('section');
+    if (!accountCard) throw new Error('Account card not found');
+    await user.type(within(accountCard).getByLabelText('Display name'), 'Invalid balance');
+    await user.type(within(accountCard).getByLabelText('Account alias'), 'INVALID-1');
+    const balance = within(accountCard).getByLabelText('Starting balance');
+    await user.clear(balance);
+    await user.type(balance, 'not-a-number');
+    await user.click(within(accountCard).getByRole('button', { name: 'Add account' }));
+
+    expect(
+      (await screen.findAllByText('Enter a valid non-negative amount.')).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText('Invalid balance')).not.toBeInTheDocument();
   });
 
   it('seeds, shows, and removes clearly labelled demo data', async () => {

@@ -219,6 +219,22 @@ export function CatalogManager() {
   };
 
   const createAccount = () => {
+    let startingBalanceMicros: number;
+    try {
+      startingBalanceMicros =
+        parseDecimalToMicros(accountForm.startingBalance, { allowZero: true }) ?? 0;
+    } catch {
+      setFormError(
+        new TradeBridgeError({
+          code: 'VALIDATION_FAILED',
+          message: t('settings.catalog.invalidStartingBalance'),
+          fieldErrors: {
+            startingBalance: t('settings.catalog.invalidStartingBalance'),
+          },
+        }),
+      );
+      return;
+    }
     const payload: AccountInput = {
       displayName: accountForm.displayName.trim(),
       accountAlias: accountForm.accountAlias.trim(),
@@ -227,13 +243,7 @@ export function CatalogManager() {
       platform: accountForm.platform.trim() || 'manual',
       environment: accountForm.environment,
       baseCurrency: accountForm.baseCurrency.trim().toUpperCase(),
-      startingBalanceMicros: (() => {
-        try {
-          return parseDecimalToMicros(accountForm.startingBalance, { allowZero: true }) ?? 0;
-        } catch {
-          return 0;
-        }
-      })(),
+      startingBalanceMicros,
     };
     void run(async () => {
       await bridge.accounts.create(payload);
@@ -467,6 +477,7 @@ export function CatalogManager() {
                 label={t('settings.catalog.startingBalance')}
                 htmlFor="account-balance"
                 hint={t('settings.catalog.startingBalanceHint')}
+                error={errors.startingBalance}
               >
                 <input
                   id="account-balance"

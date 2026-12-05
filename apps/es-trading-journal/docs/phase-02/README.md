@@ -85,7 +85,7 @@ Persistence rules:
 - Timestamps are stored as UTC ISO strings and displayed in the user's selected or
   system timezone. Trading dates are calendar dates and are formatted without a timezone
   shift.
-- Archive is a soft delete on the position and its setup. Executions and reviews are
+- Archive is a position-only soft delete. Executions, context, review, and setup are
   retained and can be restored.
 - Demo records are marked with `is_demo` on accounts, trading days, setups, and
   positions, and with source `demo` on positions/executions. Demo records are hidden by
@@ -144,11 +144,17 @@ The screenshot package is in `docs/phase-02/ui-review/`.
 - No CSV/JSON import/export, backup, restore, or hard delete.
 - No MT5/RiskPilot ingestion and no NinjaTrader/Rithmic/NT8 connector.
 - Setup type update/archive is not exposed in the UI; creation is.
+- The live form preview uses the current contract specification; saved trades use the
+  specification effective at the earliest execution.
 - Per-leg commission/fee entry is not exposed; the form records position-level costs.
   Imported per-leg costs remain readable in the detail model.
 - The form does not expose an explicit `correction` leg type; the service/domain accept
   corrections, and editing normalizes them to entry/exit legs.
 - The list is capped at 500 rows per query.
+- Native date/time inputs follow the operating-system/browser locale; formatted display
+  uses the selected calendar.
+- Manual entry records executions, not broker `deals`/`orders`; those remain read-model
+  reconciliation surfaces for a future import phase.
 - The Windows installer and a native Windows launch remain owner acceptance steps.
 
 ## Next-phase prerequisites

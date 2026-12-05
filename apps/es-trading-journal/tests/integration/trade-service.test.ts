@@ -291,6 +291,10 @@ describe('manual trade lifecycle', () => {
     const created = runtime.trades.create(input());
     const archived = runtime.trades.archive(created.id);
     expect(archived.archived).toBe(true);
+    const setupRow = runtime.db
+      .prepare('SELECT deleted_at_utc FROM setups WHERE id = ?')
+      .get(created.setupId) as { deleted_at_utc: string | null } | undefined;
+    expect(setupRow?.deleted_at_utc).toBeNull();
 
     expect(runtime.trades.list({ filter: {} }).total).toBe(0);
     const archivedOnly = runtime.trades.list({ filter: { archived: 'only' } });

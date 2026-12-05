@@ -450,8 +450,22 @@ export const en = {
     noReview: 'No review was recorded for this trade.',
     dealsTitle: 'Broker deals',
     dealStatus: 'Reconciliation',
+    source: 'Source',
+    sources: {
+      manual: 'Manual entry',
+      demo: 'Synthetic demo data',
+      csv_import: 'CSV import',
+      mt5_riskpilot: 'MT5 / RiskPilot import',
+      system: 'System',
+    },
+    dealStatuses: {
+      unmatched: 'Unmatched',
+      matched: 'Matched',
+      ignored: 'Ignored',
+      error: 'Error',
+    },
     provenanceNote:
-      'Source: manual entry. Internal IDs are stable UUIDs; external identifiers are stored separately. Timestamps are stored in UTC and displayed in the selected timezone.',
+      'Source: {{source}}. Internal IDs are stable UUIDs; external identifiers are stored separately. Timestamps are stored in UTC and displayed in the selected timezone.',
   },
   evidence: {
     eyebrow: 'Chart evidence',
@@ -614,6 +628,7 @@ export const en = {
       startingBalance: 'Starting balance',
       startingBalanceHint:
         'Optional display baseline. Drawdown analytics are owned by a later phase.',
+      invalidStartingBalance: 'Enter a valid non-negative amount.',
       noAccounts: 'No accounts yet. Manual trades can be saved without an account.',
       addAccount: 'Add account',
       accountSaved: 'Account saved.',

@@ -119,8 +119,8 @@ describe('trade form state', () => {
     expect(form.side).toBe('long');
     expect(form.entries).toHaveLength(1);
     expect(form.exits).toHaveLength(0);
-    expect(form.commission).toBe('0');
-    expect(form.fee).toBe('0');
+    expect(form.commission).toBe('');
+    expect(form.fee).toBe('');
     expect(form.context.absorption).toBe('');
   });
 

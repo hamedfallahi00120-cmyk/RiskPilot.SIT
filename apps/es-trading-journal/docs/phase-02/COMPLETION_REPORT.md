@@ -6,7 +6,7 @@
 - Baseline branch: `main`
 - Baseline HEAD: `75cb5ccd832833213a1bfbde49d7332fa378603c`
 - Phase branch: `feature/es-journal-phase-02-trade-core`
-- Phase implementation head: `0667ab4` (initial implementation `7fee6aa`; later docs-only commits may follow)
+- Phase implementation: see PR #10 head (initial implementation `7fee6aa`)
 - Pull request: https://github.com/hamedfallahi00120-cmyk/RiskPilot.SIT/pull/10
 - Merge status: not merged. Awaiting owner review.
 
@@ -43,8 +43,9 @@
   results across later spec revisions.
 - Partial exits change status to `partially_closed`; the position closes only when the
   remaining quantity reaches zero.
-- Archive is a soft delete of the position and setup. Executions and reviews are retained
-  and restored with the position.
+- Archive is a position-only soft delete. The setup, executions, context, and review are
+  retained and restored with the position; archiving one trade never hides another position
+  that might reference the same setup.
 - Manual fills are stored as executions. The `deals` table and repository remain the
   read-only reconciliation surface for future imported broker deals; Phase 2 does not
   fabricate Deal rows for manual entries. This avoids double-counting when a future
@@ -143,7 +144,7 @@ Commands were run from `apps/es-trading-journal`.
 | `npm run lint`         | Passed (exit 0).                                                  |
 | `npm run typecheck`    | Passed (exit 0) for renderer and Electron configs.                |
 | `npm run format:check` | Passed; all matched files use Prettier style.                     |
-| `npm test -- --run`    | Passed: 11 test files, 75 tests.                                  |
+| `npm test -- --run`    | Passed: 11 test files, 76 tests.                                  |
 | `npm run build`        | Passed; Vite renderer and Electron main/preload bundles produced. |
 | `npm run screenshots`  | Passed; 36 screenshots captured in `docs/phase-02/ui-review/`.    |
 
@@ -161,7 +162,8 @@ Test coverage includes:
 - Archive/restore and archived-only filtering.
 - Demo seed, visibility, and removal without deleting real records.
 - Phase 1 database upgrade to schema version 2.
-- UI create, edit, archive/restore, unknown-fee display, and demo lifecycle.
+- UI create, edit, archive/restore, unknown-fee display, invalid starting-balance
+  rejection, and demo lifecycle.
 
 ## Screenshots and reproducible UI steps
 
@@ -225,6 +227,16 @@ the SQLite path exercised by the integration tests.
 
 - The Windows installer and native Windows launch remain owner acceptance steps.
 - The list query is capped at 500 rows.
+- Native `date`/`datetime-local` inputs follow the operating-system/browser locale. The
+  read-only display uses the selected calendar (Gregorian or Persian), so a Persian
+  calendar user may see a Gregorian native picker while the saved trade displays in the
+  Persian calendar.
+- Manual entry writes executions, not broker `deals`/`orders`; those remain read-model
+  reconciliation surfaces for a future import phase. Multiple executions already support
+  multiple fills and external order/deal identifiers.
+- The live form preview uses the instrument's current contract specification. Saved
+  trades use the specification effective at the earliest execution, so after a spec
+  revision the preview can differ from the saved result until save.
 - The form records position-level commission/fees; per-leg costs from imported records are
   readable but not editable in the form.
 - Setup type update/archive is not exposed in the UI.

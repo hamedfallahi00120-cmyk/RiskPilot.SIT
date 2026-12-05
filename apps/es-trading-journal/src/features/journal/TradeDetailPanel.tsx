@@ -118,6 +118,10 @@ export function TradeDetailPanel({
           <dd>{detail.accountAlias ?? t('tradeForm.fields.noAccount')}</dd>
         </div>
         <div>
+          <dt>{t('tradeDetail.source')}</dt>
+          <dd>{t(`tradeDetail.sources.${detail.source}`)}</dd>
+        </div>
+        <div>
           <dt>{t('journal.columns.location')}</dt>
           <dd>{detail.entryLocation ?? t('common.notRecorded')}</dd>
         </div>
@@ -420,6 +424,9 @@ export function TradeDetailPanel({
                       <Ltr>{formatting.dateTime(deal.occurredAtUtc)}</Ltr>
                     </td>
                     <td>
+                      <Ltr>{deal.externalOrderId ?? t('common.notSet')}</Ltr>
+                    </td>
+                    <td>
                       <Ltr>{deal.externalDealId}</Ltr>
                     </td>
                     <td className="numeric">
@@ -428,7 +435,7 @@ export function TradeDetailPanel({
                     <td className="numeric">
                       <Ltr>{formatting.priceMicros(deal.priceMicros)}</Ltr>
                     </td>
-                    <td>{deal.reconciliationStatus}</td>
+                    <td>{t(`tradeDetail.dealStatuses.${deal.reconciliationStatus}`)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -437,7 +444,11 @@ export function TradeDetailPanel({
         </div>
       ) : null}
 
-      <p className="note">{t('tradeDetail.provenanceNote')}</p>
+      <p className="note">
+        {t('tradeDetail.provenanceNote', {
+          source: t(`tradeDetail.sources.${detail.source}`),
+        })}
+      </p>
     </Card>
   );
 }

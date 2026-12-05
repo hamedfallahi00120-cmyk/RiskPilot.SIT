@@ -105,6 +105,13 @@ function auditSummary(detail: TradeDetail): Record<string, unknown> {
     status: detail.status,
     quantityOpenedMicros: detail.quantityOpenedMicros,
     quantityClosedMicros: detail.quantityClosedMicros,
+    averageEntryPriceMicros: detail.averageEntryPriceMicros,
+    averageExitPriceMicros: detail.averageExitPriceMicros,
+    initialStopPriceMicros: detail.initialStopPriceMicros,
+    initialRiskMicros: detail.initialRiskMicros,
+    grossPnlMicros: detail.grossPnlMicros,
+    commissionMicros: detail.commissionMicros,
+    feeMicros: detail.feeMicros,
     netPnlMicros: detail.netPnlMicros,
     isDemo: detail.isDemo,
   };
@@ -157,7 +164,6 @@ export class TradeService {
     if (detail && this.deps.trades.isArchived(id)) return detail;
     const transaction = this.deps.db.transaction(() => {
       this.deps.trades.softDeletePosition(id);
-      this.deps.trades.softDeleteSetup(detail.setupId);
       this.deps.audit.record({
         action: 'trade.archive',
         entityType: 'position',
@@ -174,7 +180,6 @@ export class TradeService {
     if (!this.deps.trades.isArchived(id)) return detail;
     const transaction = this.deps.db.transaction(() => {
       this.deps.trades.restorePosition(id);
-      this.deps.trades.restoreSetup(detail.setupId);
       this.deps.audit.record({
         action: 'trade.restore',
         entityType: 'position',

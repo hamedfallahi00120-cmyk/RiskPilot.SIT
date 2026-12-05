@@ -449,8 +449,22 @@ export const fa: TranslationShape = {
     noReview: 'برای این معامله بازبینی ثبت نشده است.',
     dealsTitle: 'دیل‌های کارگزار',
     dealStatus: 'تطبیق',
+    source: 'منبع',
+    sources: {
+      manual: 'ورود دستی',
+      demo: 'داده نمایشی ساختگی',
+      csv_import: 'ورود CSV',
+      mt5_riskpilot: 'ورود MT5 / RiskPilot',
+      system: 'سیستم',
+    },
+    dealStatuses: {
+      unmatched: 'تطبیق‌نشده',
+      matched: 'تطبیق‌شده',
+      ignored: 'نادیده‌گرفته‌شده',
+      error: 'خطا',
+    },
     provenanceNote:
-      'منبع: ورود دستی. شناسه‌های داخلی UUID پایدار هستند و شناسه‌های خارجی جدا ذخیره می‌شوند. زمان‌ها در UTC ذخیره و در منطقه زمانی انتخاب‌شده نمایش داده می‌شوند.',
+      'منبع: {{source}}. شناسه‌های داخلی UUID پایدار هستند و شناسه‌های خارجی جدا ذخیره می‌شوند. زمان‌ها در UTC ذخیره و در منطقه زمانی انتخاب‌شده نمایش داده می‌شوند.',
   },
   evidence: {
     eyebrow: 'شواهد تصویری',
@@ -610,6 +624,7 @@ export const fa: TranslationShape = {
       currency: 'ارز',
       startingBalance: 'موجودی شروع',
       startingBalanceHint: 'مبنای نمایشی اختیاری. تحلیل افت سرمایه در فاز بعدی انجام می‌شود.',
+      invalidStartingBalance: 'یک مبلغ معتبر و نامنفی وارد کنید.',
       noAccounts: 'هنوز حسابی نیست. معامله دستی بدون حساب هم ذخیره می‌شود.',
       addAccount: 'افزودن حساب',
       accountSaved: 'حساب ذخیره شد.',
