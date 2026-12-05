@@ -53,7 +53,13 @@ export class ReviewService {
     const detail = this.deps.trades.getTradeDetail(positionId);
     if (!detail) throw new ServiceError('NOT_FOUND', 'The trade was not found.');
     if (this.deps.trades.isArchived(positionId)) {
-      throw new ServiceError('POSITION_ARCHIVED', 'Restore this archived trade before reviewing it.');
+      throw new ServiceError(
+        'POSITION_ARCHIVED',
+        'Restore this archived trade before reviewing it.',
+      );
+    }
+    if (detail.status !== 'closed') {
+      throw new ServiceError('POSITION_OPEN', 'Close the trade before saving a post-trade review.');
     }
     const payload: TradeReviewInput = parsed.data;
     const transaction = this.deps.db.transaction(() => {

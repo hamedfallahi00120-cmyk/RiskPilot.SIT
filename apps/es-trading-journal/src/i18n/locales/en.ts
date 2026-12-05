@@ -587,6 +587,9 @@ export const en = {
       'Record process quality and one lesson. Fields are optional; blank means unknown, not No.',
     detailNote:
       'Quality class comes from plan adherence. P/L is shown separately and never grades the process.',
+    closeFirst: 'Close the trade before starting a post-trade review.',
+    restoreFirst: 'Restore this archived trade to manage linked psychology or evidence.',
+    demoManagerHint: 'Demo records are excluded from the psychology and evidence managers.',
     processClass: 'Process class',
     financialOutcome: 'Financial outcome',
     processNote:
@@ -604,6 +607,7 @@ export const en = {
     openEvidence: 'Manage evidence',
     openPsychology: 'Open psychology',
     keyboardHint: 'Tip: press Ctrl+Enter to save. Keep notes short and specific.',
+    moreNotes: 'Additional notes (optional)',
     errors: {
       unexpected: 'The review could not be saved.',
     },
@@ -661,6 +665,7 @@ export const en = {
     relativePath: 'Managed path',
     capturedUnknown: 'Capture time not recorded',
     demoNote: 'Preview sample files are synthetic and are not real charts.',
+    previewBadge: 'Preview sample',
     types: {
       chart_context: 'Chart context',
       footprint_before: 'Footprint before entry',

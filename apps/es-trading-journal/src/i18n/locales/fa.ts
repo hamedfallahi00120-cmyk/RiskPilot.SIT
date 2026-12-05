@@ -587,6 +587,9 @@ export const fa: TranslationShape = {
       'کیفیت فرآیند و یک درس را ثبت کنید. فیلدها اختیاری هستند؛ خالی یعنی نامشخص، نه «خیر».',
     detailNote:
       'کلاس کیفیت از انطباق با پلن می‌آید. سود/زیان جدا نمایش داده می‌شود و هرگز معیار نمره‌دهی به فرآیند نیست.',
+    closeFirst: 'پیش از شروع بازبینی پس از معامله، معامله را ببندید.',
+    restoreFirst: 'برای مدیریت روان‌شناسی یا شواهد مرتبط، این معامله آرشیوشده را بازگردانید.',
+    demoManagerHint: 'رکوردهای نمونه از مدیرهای روان‌شناسی و شواهد کنار گذاشته می‌شوند.',
     processClass: 'کلاس فرآیند',
     financialOutcome: 'نتیجه مالی',
     processNote:
@@ -604,6 +607,7 @@ export const fa: TranslationShape = {
     openEvidence: 'مدیریت شواهد',
     openPsychology: 'باز کردن روان‌شناسی',
     keyboardHint: 'نکته: برای ذخیره Ctrl+Enter بزنید. یادداشت‌ها را کوتاه و مشخص نگه دارید.',
+    moreNotes: 'یادداشت‌های بیشتر (اختیاری)',
     errors: {
       unexpected: 'بازبینی ذخیره نشد.',
     },
@@ -661,6 +665,7 @@ export const fa: TranslationShape = {
     relativePath: 'مسیر مدیریت‌شده',
     capturedUnknown: 'زمان ثبت تصویر ثبت نشده',
     demoNote: 'فایل‌های نمونه پیش‌نمایش ساختگی هستند و نمودار واقعی نیستند.',
+    previewBadge: 'نمونه پیش‌نمایش',
     types: {
       chart_context: 'زمینه نمودار',
       footprint_before: 'فوت‌پرینت پیش از ورود',

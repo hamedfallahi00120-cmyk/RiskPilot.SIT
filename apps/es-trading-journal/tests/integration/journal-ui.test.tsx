@@ -213,7 +213,7 @@ describe('Phase 4 review, psychology, and evidence UI', () => {
     expect(screen.getAllByText(/^0 \/ 0 \/ 1$/).length).toBeGreaterThan(0);
   });
 
-  it('opens the evidence screen linked to the selected trade', async () => {
+  it('attaches, previews, checks, archives, and restores evidence', async () => {
     installMatchMedia(false);
     const { user } = await openJournal();
     await logClosedLong();
@@ -221,7 +221,29 @@ describe('Phase 4 review, psychology, and evidence UI', () => {
     await user.click(screen.getByRole('button', { name: 'Chart Evidence' }));
     await screen.findByRole('heading', { level: 1, name: 'Chart Evidence' });
     expect(await screen.findByTestId('evidence-trade-select')).toBeInTheDocument();
-    expect(screen.getByTestId('attach-evidence')).toBeInTheDocument();
     expect(screen.getByText('No evidence attached')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('attach-evidence'));
+    await screen.findByTestId('evidence-grid');
+    expect(screen.getByText('Present')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('dialog');
+    expect(within(preview).getByRole('img')).toBeInTheDocument();
+    await user.click(within(preview).getByRole('button', { name: 'Close' }));
+
+    await user.click(screen.getByRole('button', { name: 'Check file' }));
+    expect(await screen.findByText('Present')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Archive' }));
+    const archive = await screen.findByRole('dialog');
+    await user.click(within(archive).getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(screen.getByText('No evidence attached')).toBeInTheDocument());
+
+    await user.click(screen.getByLabelText('Show archived'));
+    expect(await screen.findByText('Archived')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(screen.queryByText('Archived')).not.toBeInTheDocument());
+    expect(screen.getByText('Present')).toBeInTheDocument();
   });
 });

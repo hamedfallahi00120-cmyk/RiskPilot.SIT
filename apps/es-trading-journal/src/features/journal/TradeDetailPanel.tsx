@@ -61,6 +61,8 @@ export function TradeDetailPanel({
       ? (detail.setupTypeNameFa ?? detail.setupTypeNameEn)
       : (detail.setupTypeNameEn ?? detail.setupTypeNameFa);
   const netUnknown = detail.netPnlMicros === null && detail.grossPnlMicros !== null;
+  const reviewAvailable = detail.status === 'closed';
+  const linkedManagersUnavailable = archived || detail.isDemo;
 
   return (
     <Card
@@ -350,11 +352,17 @@ export function TradeDetailPanel({
       <div className="detail-section">
         <div className="detail-section-head">
           <h3>{t('tradeDetail.reviewTitle')}</h3>
-          <Button size="sm" onClick={onEditReview} disabled={archived} data-testid="edit-review">
+          <Button
+            size="sm"
+            onClick={onEditReview}
+            disabled={archived || !reviewAvailable}
+            data-testid="edit-review"
+          >
             {detail.review ? t('review.edit') : t('review.start')}
           </Button>
         </div>
         <p className="note">{t('review.detailNote')}</p>
+        {!reviewAvailable ? <p className="field-hint">{t('review.closeFirst')}</p> : null}
         {detail.review ? (
           <dl className="detail-grid">
             <div>
@@ -454,13 +462,25 @@ export function TradeDetailPanel({
           </div>
         </dl>
         <div className="detail-actions">
-          <Button size="sm" onClick={onOpenEvidence} data-testid="open-evidence">
+          <Button
+            size="sm"
+            onClick={onOpenEvidence}
+            disabled={linkedManagersUnavailable}
+            data-testid="open-evidence"
+          >
             {t('review.openEvidence')}
           </Button>
-          <Button size="sm" onClick={onOpenPsychology} data-testid="open-psychology">
+          <Button
+            size="sm"
+            onClick={onOpenPsychology}
+            disabled={linkedManagersUnavailable}
+            data-testid="open-psychology"
+          >
             {t('review.openPsychology')}
           </Button>
         </div>
+        {archived ? <p className="field-hint">{t('review.restoreFirst')}</p> : null}
+        {detail.isDemo ? <p className="field-hint">{t('review.demoManagerHint')}</p> : null}
       </div>
 
       {detail.deals.length > 0 ? (

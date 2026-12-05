@@ -11,9 +11,12 @@
 
 ## Implemented work
 
-- Post-trade review linked to the selected position and setup. The review stores thesis
-  evidence, execution score, plan adherence, setup-quality and context-accuracy scores,
-  exit reason, what happened, one lesson for next time, and optional review notes.
+- Post-trade review linked to the selected position and setup, available only after the
+  position is closed. The dialog shows the saved thesis and invalidation read-only, and
+  stores decisive evidence, execution score, plan adherence, setup-quality and
+  context-accuracy scores, exit reason, what happened, and one lesson for next time.
+  Legacy review notes, what-went-well, and what-to-improve fields are collapsed under
+  "Additional notes".
 - Process class is derived from plan adherence only. P/L is shown separately and never
   grades the trader. The dialog explicitly explains a good-process loss and a
   poor-process win.
@@ -65,6 +68,7 @@ Modified:
 - `apps/es-trading-journal/electron/main.ts`
 - `apps/es-trading-journal/electron/preload.ts`
 - `apps/es-trading-journal/src/app/AppShell.tsx`
+- `apps/es-trading-journal/src/components/Modal.tsx`
 - `apps/es-trading-journal/src/features/evidence/EvidenceScreen.tsx`
 - `apps/es-trading-journal/src/features/journal/JournalScreen.tsx`
 - `apps/es-trading-journal/src/features/journal/TradeDetailPanel.tsx`
@@ -127,7 +131,8 @@ Added:
 - Archive is the safe unlink action; purge is a separate confirmed action. A failed file
   removal keeps the metadata row and reports the failure.
 - The preview bridge generates a synthetic SVG for evidence so the UI can be reviewed in
-  a browser. The production path uses the Electron file picker and copies real files.
+  a browser. The UI marks it as a preview sample. The production path uses the Electron
+  file picker, accepts only PNG/JPEG/WebP, and copies real files.
 - Demo evidence is purged together with demo records. Real evidence is never touched by
   demo removal.
 
@@ -138,7 +143,7 @@ Commands and actual results:
 ```console
 cd apps/es-trading-journal
 npm test
-# 17 test files passed, 119 tests passed
+# 17 test files passed, 122 tests passed
 
 npx tsc --noEmit -p tsconfig.json
 # exit 0
@@ -159,14 +164,17 @@ node scripts/capture-phase-04-ui-review.mjs
 Test coverage added or extended:
 
 - `tests/integration/review-service.test.ts` — review save/update linkage, process class
-  independent of P/L, unknown scores, archived-trade rejection, phase-specific psychology
-  records, tri-state flags, summary counts, and removal.
+  independent of P/L, unknown scores, archived-trade rejection (review save and
+  psychology removal), open-trade rejection, phase-specific psychology records, tri-state
+  flags, summary counts, and removal.
 - `tests/integration/evidence-service.test.ts` — managed copy, relative path, SHA-256,
   preview, unsupported/empty/oversized/duplicate files, missing-file integrity, archive,
   restore, purge, trade-archive file retention, demo purge, path traversal rejection,
-  archived-trade rejection, and restart persistence of review, psychology, and evidence.
-- `tests/integration/journal-ui.test.tsx` — review dialog save and detail rendering,
-  psychology check-in and summary, evidence screen rendering.
+  hash/size mismatch detection, archived-trade rejection, and restart persistence of
+  review, psychology, and evidence.
+- `tests/integration/journal-ui.test.tsx` — review dialog thesis context and save,
+  psychology check-in and summary, and the full evidence attach, preview, integrity-check,
+  archive, and restore flow.
 - `tests/integration/database.test.ts` — schema version 4, four migrations, Phase 4
   columns and indexes, and Phase 1 → Phase 4 data preservation.
 

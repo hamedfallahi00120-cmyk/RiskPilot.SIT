@@ -35,9 +35,10 @@ export function Modal({
     if (!open) return undefined;
     restoreFocusRef.current = document.activeElement as HTMLElement | null;
     const dialog = dialogRef.current;
-    const firstField = dialog?.querySelector<HTMLElement>(
-      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
-    );
+    const firstField =
+      dialog?.querySelector<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+      ) ?? dialog?.querySelector<HTMLElement>('button:not([disabled])');
     firstField?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {

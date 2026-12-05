@@ -204,6 +204,12 @@ describe('trade review', () => {
       'POSITION_ARCHIVED',
     );
   });
+
+  it('requires the trade to be closed before a post-trade review', () => {
+    const open = runtime.trades.create(tradeInput({ legs: [leg('buy', 1, 5000, 10)] }));
+    expect(open.status).toBe('open');
+    expectServiceError(() => runtime.review.saveReview(open.id, reviewInput()), 'POSITION_OPEN');
+  });
 });
 
 describe('psychology check-ins', () => {
@@ -267,6 +273,13 @@ describe('psychology check-ins', () => {
     runtime.psychology.remove(trade.id, 'pre_trade');
     expect(runtime.psychology.get(trade.id).records).toHaveLength(0);
     expect(runtime.psychology.summary().positions).toBe(0);
+  });
+
+  it('rejects psychology changes on an archived trade', () => {
+    const trade = runtime.trades.create(tradeInput());
+    runtime.psychology.save(psychologyInput(trade.id));
+    runtime.trades.archive(trade.id);
+    expectServiceError(() => runtime.psychology.remove(trade.id, 'pre_trade'), 'POSITION_ARCHIVED');
   });
 
   it('does not infer mental state from the financial result', () => {

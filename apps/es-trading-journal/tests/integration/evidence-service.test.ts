@@ -178,6 +178,23 @@ describe('managed evidence storage', () => {
     expectServiceError(() => runtime.evidence.preview(record.id), 'EVIDENCE_MISSING');
   });
 
+  it('detects hash and size mismatches during integrity checks', () => {
+    const trade = runtime.trades.create(tradeInput());
+    const record = runtime.evidence.attachOne(meta(trade.id), writeImage('integrity.png'));
+    const target = join(root, record.relativePath);
+
+    const tampered = Buffer.from(PNG);
+    tampered[tampered.length - 2] = tampered[tampered.length - 2]! ^ 0xff;
+    writeFileSync(target, tampered);
+    expect(runtime.evidence.check(record.id).integrity).toBe('hash_mismatch');
+
+    writeFileSync(target, Buffer.concat([PNG, Buffer.from([0])]));
+    expect(runtime.evidence.check(record.id).integrity).toBe('size_mismatch');
+    expect(runtime.evidence.list({ positionId: trade.id }).records[0]?.integrity).toBe(
+      'size_mismatch',
+    );
+  });
+
   it('archives without deleting the file, restores it, and purges only with confirmation', () => {
     const trade = runtime.trades.create(tradeInput());
     const record = runtime.evidence.attachOne(meta(trade.id), writeImage('archive.png'));

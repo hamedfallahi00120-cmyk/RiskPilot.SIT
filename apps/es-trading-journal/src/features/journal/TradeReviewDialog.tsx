@@ -246,45 +246,50 @@ export function TradeReviewDialog({
               onChange={(event) => update('lessonLearned', event.target.value)}
             />
           </Field>
-          <Field
-            label={t('tradeForm.fields.reviewNotes')}
-            htmlFor="review-notes"
-            className="field-full"
-          >
-            <textarea
-              id="review-notes"
-              className="textarea"
-              rows={2}
-              value={form.reviewNotes}
-              onChange={(event) => update('reviewNotes', event.target.value)}
-            />
-          </Field>
-          <Field
-            label={t('tradeForm.fields.whatWentWell')}
-            htmlFor="review-went-well"
-            className="field-full"
-          >
-            <textarea
-              id="review-went-well"
-              className="textarea"
-              rows={2}
-              value={form.whatWentWell}
-              onChange={(event) => update('whatWentWell', event.target.value)}
-            />
-          </Field>
-          <Field
-            label={t('tradeForm.fields.whatToImprove')}
-            htmlFor="review-improve"
-            className="field-full"
-          >
-            <textarea
-              id="review-improve"
-              className="textarea"
-              rows={2}
-              value={form.whatToImprove}
-              onChange={(event) => update('whatToImprove', event.target.value)}
-            />
-          </Field>
+          <details className="advanced-block field-full">
+            <summary>{t('review.moreNotes')}</summary>
+            <div className="form-grid">
+              <Field
+                label={t('tradeForm.fields.reviewNotes')}
+                htmlFor="review-notes"
+                className="field-full"
+              >
+                <textarea
+                  id="review-notes"
+                  className="textarea"
+                  rows={2}
+                  value={form.reviewNotes}
+                  onChange={(event) => update('reviewNotes', event.target.value)}
+                />
+              </Field>
+              <Field
+                label={t('tradeForm.fields.whatWentWell')}
+                htmlFor="review-went-well"
+                className="field-full"
+              >
+                <textarea
+                  id="review-went-well"
+                  className="textarea"
+                  rows={2}
+                  value={form.whatWentWell}
+                  onChange={(event) => update('whatWentWell', event.target.value)}
+                />
+              </Field>
+              <Field
+                label={t('tradeForm.fields.whatToImprove')}
+                htmlFor="review-improve"
+                className="field-full"
+              >
+                <textarea
+                  id="review-improve"
+                  className="textarea"
+                  rows={2}
+                  value={form.whatToImprove}
+                  onChange={(event) => update('whatToImprove', event.target.value)}
+                />
+              </Field>
+            </div>
+          </details>
         </div>
         <p className="field-hint">{t('review.keyboardHint')}</p>
       </form>

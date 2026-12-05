@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EVIDENCE_TYPES, type EvidenceType } from '@domain/review/types';
 import type {
@@ -22,6 +22,10 @@ import { Modal } from '@/components/Modal';
 import { PageHeader } from '@/components/PageHeader';
 
 type PendingAction = { kind: 'archive' | 'purge'; record: EvidenceRecord } | null;
+
+function isPreviewSample(record: EvidenceRecord): boolean {
+  return record.relativePath.startsWith('evidence/preview/');
+}
 
 function integrityTone(record: EvidenceRecord): 'success' | 'warning' | 'danger' | 'muted' {
   if (record.integrity === 'ok') return 'success';
@@ -51,6 +55,7 @@ export function EvidenceScreen({ onNavigate, reviewTargetId, onSetReviewTarget }
     null,
   );
   const [pending, setPending] = useState<PendingAction>(null);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -75,13 +80,24 @@ export function EvidenceScreen({ onNavigate, reviewTargetId, onSetReviewTarget }
     setSelectedId(reviewTargetId ?? rows.rows[0]?.id ?? '');
   }, [rows, selectedId, reviewTargetId]);
 
+  useEffect(() => {
+    setList(null);
+  }, [selectedId]);
+
   const load = useCallback(async () => {
-    if (!selectedId) return;
+    const requestId = ++requestIdRef.current;
+    if (!selectedId) {
+      setList(null);
+      return;
+    }
     setError(null);
     try {
-      setList(await bridge.evidence.list({ positionId: selectedId, includeArchived }));
+      const result = await bridge.evidence.list({ positionId: selectedId, includeArchived });
+      if (requestIdRef.current === requestId) setList(result);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t('evidence.loadError'));
+      if (requestIdRef.current === requestId) {
+        setError(caught instanceof Error ? caught.message : t('evidence.loadError'));
+      }
     }
   }, [bridge, includeArchived, selectedId, t]);
 
@@ -152,6 +168,8 @@ export function EvidenceScreen({ onNavigate, reviewTargetId, onSetReviewTarget }
               }
             : current,
         );
+        setPending(null);
+        return;
       }
       setPending(null);
       await load();
@@ -349,6 +367,9 @@ export function EvidenceScreen({ onNavigate, reviewTargetId, onSetReviewTarget }
                   {record.status === 'archived' ? (
                     <Badge tone="muted">{t('evidence.archived')}</Badge>
                   ) : null}
+                  {isPreviewSample(record) ? (
+                    <Badge tone="warning">{t('evidence.previewBadge')}</Badge>
+                  ) : null}
                   <Badge tone={integrityTone(record)}>
                     {t(`evidence.integrity.${record.integrity}`)}
                   </Badge>
@@ -446,6 +467,9 @@ export function EvidenceScreen({ onNavigate, reviewTargetId, onSetReviewTarget }
             <p className="note" dir="ltr">
               {preview.record.relativePath}
             </p>
+            {isPreviewSample(preview.record) ? (
+              <p className="note">{t('evidence.demoNote')}</p>
+            ) : null}
           </>
         ) : null}
       </Modal>

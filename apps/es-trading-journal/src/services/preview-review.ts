@@ -303,9 +303,12 @@ export function createPreviewReviewStore(tradeStore: PreviewTradeStore): Preview
         fileSizeBytes: base64.length,
         sha256: id.replace(/-/g, '').padEnd(64, '0').slice(0, 64),
         capturedAtUtc: meta.capturedAtUtc ?? now,
-        notes:
-          meta.notes ??
+        notes: [
+          meta.notes,
           'Preview sample. The production app copies the selected image into managed local storage.',
+        ]
+          .filter(Boolean)
+          .join(' · '),
         status: 'active',
         integrity: 'ok',
         createdAtUtc: now,

@@ -95,6 +95,12 @@ export class PsychologyService {
     }
     const detail = this.deps.trades.getTradeDetail(positionId);
     if (!detail) throw new ServiceError('NOT_FOUND', 'The trade was not found.');
+    if (this.deps.trades.isArchived(positionId)) {
+      throw new ServiceError(
+        'POSITION_ARCHIVED',
+        'Restore this archived trade before changing psychology.',
+      );
+    }
     const transaction = this.deps.db.transaction(() => {
       this.deps.psychology.softDelete(positionId, parsedPhase.data as PsychologyPhase);
       this.deps.audit.record({
@@ -122,10 +128,7 @@ export class PsychologyService {
     return {
       positionId,
       records,
-      summary: summarisePsychology(
-        records.map(toObservation),
-        records.length > 0 ? 1 : 0,
-      ),
+      summary: summarisePsychology(records.map(toObservation), records.length > 0 ? 1 : 0),
     };
   }
 }

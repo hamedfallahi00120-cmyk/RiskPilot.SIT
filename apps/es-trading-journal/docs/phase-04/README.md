@@ -8,10 +8,13 @@ performed.
 
 ## Delivered scope
 
-- Post-trade review linked to the selected position and its setup.
+- Post-trade review linked to the selected position and its setup. The review action is
+  available only after the position is closed.
 - Review context shows the trade thesis and invalidation read-only, plus fields for
   decisive evidence, execution score, plan adherence, setup-quality and context-accuracy
-  scores, exit reason, what happened, one lesson for next time, and optional review notes.
+  scores, exit reason, what happened, and one lesson for next time. Legacy review notes,
+  what-went-well, and what-to-improve fields sit under a collapsed "Additional notes"
+  section to keep the primary flow short.
 - Process class derived from plan adherence only. P/L is displayed next to it and never
   used to grade the trade.
 - Psychology check-ins for `pre_trade`, `during_trade`, and `post_trade`, each stored
@@ -123,7 +126,7 @@ Lifecycle:
 
 ## Verification
 
-- `npm test` — 17 files, 119 tests.
+- `npm test` — 17 files, 122 tests.
 - `npx tsc --noEmit -p tsconfig.json` — passes.
 - `npx tsc --noEmit -p tsconfig.electron.json` — passes.
 - `npm run lint` — passes.

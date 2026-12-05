@@ -44,7 +44,8 @@ The manifest with the exact generated file list is
    value is shown next to it, and the dialog states that P/L never grades the process.
 2. A good-process loss and a poor-process win each get an explicit explanatory note.
 3. Review context shows the saved thesis and invalidation read-only. Fields are compact:
-   scores, short evidence, what happened, and one lesson.
+   scores, short evidence, what happened, and one lesson. Extra legacy notes are collapsed
+   under "Additional notes".
 4. Psychology phases are separate tabs. A recorded phase is badged, and switching phases
    loads that phase's own values.
 5. Behaviour flags show four visual states: unknown, yes, no, and the selected radio.
@@ -52,7 +53,9 @@ The manifest with the exact generated file list is
 6. The behaviour summary states that counts are owner-entered observations and do not
    diagnose the trader or prove cause.
 7. Evidence cards show type, integrity badge, original filename, size, capture time,
-   notes, relative managed path, and SHA-256 prefix.
+   notes, relative managed path, and SHA-256 prefix. Browser screenshots use synthetic
+   preview images and mark them with a "Preview sample" badge; production accepts only
+   PNG, JPEG, and WebP.
 8. Missing or moved evidence is surfaced as an integrity state, not a crash.
 9. Persian layouts are RTL while prices, scores, file paths, hashes, and timestamps stay
    LTR. Light and dark themes use the shared design tokens.

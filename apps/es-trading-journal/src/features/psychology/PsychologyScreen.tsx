@@ -115,6 +115,7 @@ export function PsychologyScreen({ onNavigate, reviewTargetId, onSetReviewTarget
   const [form, setForm] = useState<PsychologyFormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [bundleLoading, setBundleLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
@@ -146,10 +147,9 @@ export function PsychologyScreen({ onNavigate, reviewTargetId, onSetReviewTarget
   }, [rows, selectedId, reviewTargetId]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setBundle(null);
-      return;
-    }
+    setBundle(null);
+    setBundleLoading(Boolean(selectedId));
+    if (!selectedId) return;
     let active = true;
     setError(null);
     bridge.psychology
@@ -159,6 +159,9 @@ export function PsychologyScreen({ onNavigate, reviewTargetId, onSetReviewTarget
       })
       .catch((caught: unknown) => {
         if (active) setError(caught instanceof Error ? caught.message : t('psychology.loadError'));
+      })
+      .finally(() => {
+        if (active) setBundleLoading(false);
       });
     return () => {
       active = false;
@@ -503,7 +506,11 @@ export function PsychologyScreen({ onNavigate, reviewTargetId, onSetReviewTarget
               </div>
 
               <div className="form-actions">
-                <Button variant="primary" onClick={() => void save()} disabled={saving}>
+                <Button
+                  variant="primary"
+                  onClick={() => void save()}
+                  disabled={saving || bundleLoading || !selectedId}
+                >
                   {saving ? t('common.loading') : t('psychology.save')}
                 </Button>
                 <Button
