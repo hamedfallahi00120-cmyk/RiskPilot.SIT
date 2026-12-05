@@ -14,6 +14,7 @@ import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { preferencesPatchSchema } from '@shared/preferences-schema';
 import { registerTradeIpcHandlers } from './trade-handlers';
 import { registerPreparationIpcHandlers } from './preparation-handlers';
+import { registerReviewIpcHandlers } from './review-handlers';
 
 let runtime: JournalRuntime | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -128,6 +129,7 @@ async function bootstrap(): Promise<void> {
   registerIpcHandlers(runtime);
   registerTradeIpcHandlers(runtime);
   registerPreparationIpcHandlers(runtime);
+  registerReviewIpcHandlers(runtime);
   createWindow(initialPreferences);
 
   app.on('activate', () => {

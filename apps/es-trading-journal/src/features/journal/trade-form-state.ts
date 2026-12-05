@@ -19,6 +19,7 @@ import type {
   TradeInput,
   TradeLegInput,
   TradeReviewInput,
+  TradeReviewRecord,
 } from '@shared/trade-types';
 
 export type TriState = '' | 'yes' | 'no';
@@ -52,6 +53,9 @@ export interface TradeReviewForm {
   setupQualityScore: string;
   contextAccuracyScore: string;
   exitReason: string;
+  decisiveEvidence: string;
+  whatHappened: string;
+  lessonLearned: string;
   reviewNotes: string;
   whatWentWell: string;
   whatToImprove: string;
@@ -164,16 +168,37 @@ function emptyContext(): TradeContextForm {
   };
 }
 
-function emptyReview(): TradeReviewForm {
+export function emptyReview(): TradeReviewForm {
   return {
     executionScore: '',
     ruleAdherence: 'unknown',
     setupQualityScore: '',
     contextAccuracyScore: '',
     exitReason: '',
+    decisiveEvidence: '',
+    whatHappened: '',
+    lessonLearned: '',
     reviewNotes: '',
     whatWentWell: '',
     whatToImprove: '',
+  };
+}
+
+export function reviewFromRecord(record: TradeReviewRecord | null): TradeReviewForm {
+  if (!record) return emptyReview();
+  return {
+    executionScore: record.executionScore === null ? '' : String(record.executionScore),
+    ruleAdherence: record.ruleAdherence,
+    setupQualityScore: record.setupQualityScore === null ? '' : String(record.setupQualityScore),
+    contextAccuracyScore:
+      record.contextAccuracyScore === null ? '' : String(record.contextAccuracyScore),
+    exitReason: record.exitReason ?? '',
+    decisiveEvidence: record.decisiveEvidence ?? '',
+    whatHappened: record.whatHappened ?? '',
+    lessonLearned: record.lessonLearned ?? '',
+    reviewNotes: record.reviewNotes ?? '',
+    whatWentWell: record.whatWentWell ?? '',
+    whatToImprove: record.whatToImprove ?? '',
   };
 }
 
@@ -274,23 +299,7 @@ export function formFromDetail(detail: TradeDetail): TradeFormState {
           notes: detail.context.notes ?? '',
         }
       : emptyContext(),
-    review: detail.review
-      ? {
-          executionScore:
-            detail.review.executionScore === null ? '' : String(detail.review.executionScore),
-          ruleAdherence: detail.review.ruleAdherence,
-          setupQualityScore:
-            detail.review.setupQualityScore === null ? '' : String(detail.review.setupQualityScore),
-          contextAccuracyScore:
-            detail.review.contextAccuracyScore === null
-              ? ''
-              : String(detail.review.contextAccuracyScore),
-          exitReason: detail.review.exitReason ?? '',
-          reviewNotes: detail.review.reviewNotes ?? '',
-          whatWentWell: detail.review.whatWentWell ?? '',
-          whatToImprove: detail.review.whatToImprove ?? '',
-        }
-      : emptyReview(),
+    review: reviewFromRecord(detail.review),
   };
 }
 
@@ -322,6 +331,29 @@ function parseScore(
   return parsed;
 }
 
+export function reviewFormToInput(review: TradeReviewForm): TradeReviewInput {
+  const fieldErrors: Record<string, string> = {};
+  const input: TradeReviewInput = {
+    executionScore: parseScore(review.executionScore, fieldErrors, 'executionScore'),
+    ruleAdherence: review.ruleAdherence,
+    setupQualityScore: parseScore(review.setupQualityScore, fieldErrors, 'setupQualityScore'),
+    contextAccuracyScore: parseScore(
+      review.contextAccuracyScore,
+      fieldErrors,
+      'contextAccuracyScore',
+    ),
+    exitReason: review.exitReason.trim() || null,
+    decisiveEvidence: review.decisiveEvidence.trim() || null,
+    whatHappened: review.whatHappened.trim() || null,
+    lessonLearned: review.lessonLearned.trim() || null,
+    reviewNotes: review.reviewNotes.trim() || null,
+    whatWentWell: review.whatWentWell.trim() || null,
+    whatToImprove: review.whatToImprove.trim() || null,
+  };
+  if (Object.keys(fieldErrors).length > 0) throw new TradeFormValidationError(fieldErrors);
+  return input;
+}
+
 function isContextEmpty(context: TradeContextForm): boolean {
   return (
     context.absorption === '' &&
@@ -344,6 +376,9 @@ function isReviewEmpty(review: TradeReviewForm): boolean {
     review.setupQualityScore.trim() === '' &&
     review.contextAccuracyScore.trim() === '' &&
     review.exitReason.trim() === '' &&
+    review.decisiveEvidence.trim() === '' &&
+    review.whatHappened.trim() === '' &&
+    review.lessonLearned.trim() === '' &&
     review.reviewNotes.trim() === '' &&
     review.whatWentWell.trim() === '' &&
     review.whatToImprove.trim() === ''
@@ -493,6 +528,9 @@ export function formToInput(state: TradeFormState): TradeInput {
           'review.contextAccuracyScore',
         ),
         exitReason: state.review.exitReason.trim() || null,
+        decisiveEvidence: state.review.decisiveEvidence.trim() || null,
+        whatHappened: state.review.whatHappened.trim() || null,
+        lessonLearned: state.review.lessonLearned.trim() || null,
         reviewNotes: state.review.reviewNotes.trim() || null,
         whatWentWell: state.review.whatWentWell.trim() || null,
         whatToImprove: state.review.whatToImprove.trim() || null,

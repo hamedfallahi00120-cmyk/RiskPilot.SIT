@@ -36,6 +36,8 @@ export interface ScreenProps {
   onNavigate: (screen: ScreenId) => void;
   onOpenJournal?: (filter: TradeListFilter) => void;
   journalIntent?: JournalIntent | null;
+  reviewTargetId?: string | null;
+  onSetReviewTarget?: (positionId: string | null) => void;
 }
 
 export function AppShell() {
@@ -47,6 +49,7 @@ export function AppShell() {
   const formatting = useFormatting();
   const [screen, setScreen] = useState<ScreenId>(preferences.lastScreen);
   const [journalIntent, setJournalIntent] = useState<JournalIntent | null>(null);
+  const [reviewTargetId, setReviewTargetId] = useState<string | null>(null);
   const journalIntentSeq = useRef(0);
   const mainRef = useRef<HTMLElement>(null);
   const active = screenById(screen);
@@ -242,10 +245,26 @@ export function AppShell() {
             <PreparationScreen onNavigate={navigate} onOpenJournal={openJournal} />
           ) : null}
           {screen === 'journal' ? (
-            <JournalScreen onNavigate={navigate} journalIntent={journalIntent} />
+            <JournalScreen
+              onNavigate={navigate}
+              journalIntent={journalIntent}
+              onSetReviewTarget={setReviewTargetId}
+            />
           ) : null}
-          {screen === 'evidence' ? <EvidenceScreen onNavigate={navigate} /> : null}
-          {screen === 'psychology' ? <PsychologyScreen onNavigate={navigate} /> : null}
+          {screen === 'evidence' ? (
+            <EvidenceScreen
+              onNavigate={navigate}
+              reviewTargetId={reviewTargetId}
+              onSetReviewTarget={setReviewTargetId}
+            />
+          ) : null}
+          {screen === 'psychology' ? (
+            <PsychologyScreen
+              onNavigate={navigate}
+              reviewTargetId={reviewTargetId}
+              onSetReviewTarget={setReviewTargetId}
+            />
+          ) : null}
           {screen === 'analytics' ? <AnalyticsScreen onNavigate={navigate} /> : null}
           {screen === 'integration' ? <IntegrationScreen onNavigate={navigate} /> : null}
           {screen === 'settings' ? <SettingsScreen onNavigate={navigate} /> : null}

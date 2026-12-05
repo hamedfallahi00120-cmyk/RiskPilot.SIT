@@ -34,6 +34,19 @@ export const IPC_CHANNELS = {
   catalogueSessions: 'catalogue:sessions',
   catalogueSessionCreate: 'catalogue:session-create',
   catalogueSessionArchive: 'catalogue:session-archive',
+  reviewBundle: 'review:bundle',
+  reviewSave: 'review:save',
+  psychologyGet: 'psychology:get',
+  psychologySave: 'psychology:save',
+  psychologyRemove: 'psychology:remove',
+  psychologySummary: 'psychology:summary',
+  evidenceList: 'evidence:list',
+  evidencePickAttach: 'evidence:pick-attach',
+  evidencePreview: 'evidence:preview',
+  evidenceArchive: 'evidence:archive',
+  evidenceRestore: 'evidence:restore',
+  evidencePurge: 'evidence:purge',
+  evidenceCheck: 'evidence:check',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

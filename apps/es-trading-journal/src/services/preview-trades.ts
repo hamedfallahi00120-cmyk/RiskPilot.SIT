@@ -172,7 +172,7 @@ function manualAccount(): AccountRecord {
   };
 }
 
-interface StoredPosition {
+export interface StoredPosition {
   detail: TradeDetail;
   archived: boolean;
 }
@@ -210,6 +210,7 @@ export interface PreviewTradeStore {
   accounts: AccountBridge;
   instruments: InstrumentBridge;
   setupTypes: SetupTypeBridge;
+  positions: Map<string, StoredPosition>;
 }
 
 export function createPreviewTradeStore(): PreviewTradeStore {
@@ -339,6 +340,9 @@ export function createPreviewTradeStore(): PreviewTradeStore {
           setupQualityScore: input.review.setupQualityScore,
           contextAccuracyScore: input.review.contextAccuracyScore,
           exitReason: input.review.exitReason,
+          decisiveEvidence: input.review.decisiveEvidence,
+          whatHappened: input.review.whatHappened,
+          lessonLearned: input.review.lessonLearned,
           qualityClass: qualityClassFromAdherence(input.review.ruleAdherence),
           reviewNotes: input.review.reviewNotes,
           whatWentWell: input.review.whatWentWell,
@@ -854,5 +858,6 @@ export function createPreviewTradeStore(): PreviewTradeStore {
     accounts: accountsBridge,
     instruments: instrumentsBridge,
     setupTypes: setupTypesBridge,
+    positions,
   };
 }

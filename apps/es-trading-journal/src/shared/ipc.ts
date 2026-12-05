@@ -1,6 +1,7 @@
 import type { AppPreferences, PreferencesPatch } from '@domain/settings/preferences';
 import type { AccountBridge, InstrumentBridge, SetupTypeBridge, TradeBridge } from './trade-ipc';
 import type { CatalogueBridge, PreparationBridge } from './preparation-ipc';
+import type { EvidenceBridge, PsychologyBridge, ReviewBridge } from './review-ipc';
 
 export interface AppInfo {
   appVersion: string;
@@ -32,6 +33,9 @@ export interface EsJournalBridge {
   setupTypes: SetupTypeBridge;
   preparation: PreparationBridge;
   catalogue: CatalogueBridge;
+  review: ReviewBridge;
+  psychology: PsychologyBridge;
+  evidence: EvidenceBridge;
   ping(): Promise<{ ok: true; atUtc: string }>;
 }
 

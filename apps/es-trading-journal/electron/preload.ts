@@ -96,6 +96,25 @@ const bridge: EsJournalBridge = {
     createSession: (input) => invokeResult(IPC_CHANNELS.catalogueSessionCreate, input),
     archiveSession: (id) => invokeResult(IPC_CHANNELS.catalogueSessionArchive, id),
   },
+  review: {
+    bundle: (positionId) => invokeResult(IPC_CHANNELS.reviewBundle, positionId),
+    save: (positionId, input) => invokeResult(IPC_CHANNELS.reviewSave, positionId, input),
+  },
+  psychology: {
+    get: (positionId) => invokeResult(IPC_CHANNELS.psychologyGet, positionId),
+    save: (input) => invokeResult(IPC_CHANNELS.psychologySave, input),
+    remove: (positionId, phase) => invokeResult(IPC_CHANNELS.psychologyRemove, positionId, phase),
+    summary: () => invokeResult(IPC_CHANNELS.psychologySummary),
+  },
+  evidence: {
+    list: (query) => invokeResult(IPC_CHANNELS.evidenceList, query),
+    pickAndAttach: (meta) => invokeResult(IPC_CHANNELS.evidencePickAttach, meta),
+    preview: (id) => invokeResult(IPC_CHANNELS.evidencePreview, id),
+    archive: (id) => invokeResult(IPC_CHANNELS.evidenceArchive, id),
+    restore: (id) => invokeResult(IPC_CHANNELS.evidenceRestore, id),
+    purge: (id) => invokeResult(IPC_CHANNELS.evidencePurge, id),
+    check: (id) => invokeResult(IPC_CHANNELS.evidenceCheck, id),
+  },
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.ping),
 };
 

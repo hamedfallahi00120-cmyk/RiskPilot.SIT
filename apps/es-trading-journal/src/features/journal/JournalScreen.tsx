@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AssetClass, TradeSource } from '@domain/trading/types';
+import type { ReviewBundle } from '@shared/review-types';
 import type {
   TradeCatalogSnapshot,
   TradeDetail,
   TradeInput,
   TradeListFilter,
   TradeListResult,
+  TradeReviewInput,
   TradeSort,
 } from '@shared/trade-types';
 import { TradeBridgeError } from '@shared/trade-ipc';
@@ -24,6 +26,7 @@ import { useToast } from '@/app/providers/ToastProvider';
 import type { ScreenProps } from '@/app/AppShell';
 import { TradeDetailPanel } from './TradeDetailPanel';
 import { TradeFormDialog } from './TradeFormDialog';
+import { TradeReviewDialog } from './TradeReviewDialog';
 import { createEmptyForm, formFromDetail, type TradeFormState } from './trade-form-state';
 import { positionStatusTone, tradeStatusKey } from './trade-status';
 
@@ -36,7 +39,7 @@ const DEFAULT_FILTERS: TradeListFilter = {
 
 const DEFAULT_SORT: TradeSort = { field: 'openedAt', direction: 'desc' };
 
-export function JournalScreen({ journalIntent }: ScreenProps) {
+export function JournalScreen({ journalIntent, onSetReviewTarget, onNavigate }: ScreenProps) {
   const { t } = useTranslation();
   const { bridge, preferences } = usePreferences();
   const { resolvedLanguage } = useLocalization();
@@ -51,6 +54,10 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
   const [sort, setSort] = useState<TradeSort>(DEFAULT_SORT);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<TradeDetail | null>(null);
+  const [reviewBundle, setReviewBundle] = useState<ReviewBundle | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState<TradeBridgeError | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
@@ -151,9 +158,10 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
   const selectTrade = async (id: string): Promise<TradeDetail | null> => {
     setDetailError(null);
     try {
-      const detail = await bridge.trades.get(id);
-      setSelected(detail);
-      return detail;
+      const bundle = await bridge.review.bundle(id);
+      setSelected(bundle.detail);
+      setReviewBundle(bundle);
+      return bundle.detail;
     } catch (error) {
       setDetailError(error instanceof Error ? error.message : t('journal.loadError'));
       return null;
@@ -179,7 +187,7 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
           ? await bridge.trades.create(input)
           : await bridge.trades.update(selected!.id, input);
       setFormOpen(false);
-      setSelected(detail);
+      await selectTrade(detail.id);
       notify({ type: 'success', messageKey: 'journal.toast.saved' });
       refresh();
     } catch (error) {
@@ -199,7 +207,10 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
       const detail = await bridge.trades.archive(archiveTarget.id);
       notify({ type: 'success', messageKey: 'journal.toast.archived' });
       setArchiveTarget(null);
-      if (selected?.id === detail.id) setSelected(null);
+      if (selected?.id === detail.id) {
+        setSelected(null);
+        setReviewBundle(null);
+      }
       refresh();
     } catch (error) {
       notify({
@@ -213,8 +224,8 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
 
   const restore = async (id: string) => {
     try {
-      const detail = await bridge.trades.restore(id);
-      setSelected(detail);
+      await bridge.trades.restore(id);
+      await selectTrade(id);
       notify({ type: 'success', messageKey: 'journal.toast.restored' });
       refresh();
     } catch (error) {
@@ -231,6 +242,7 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
       await bridge.trades.removeDemo();
       setRemoveDemoOpen(false);
       setSelected(null);
+      setReviewBundle(null);
       notify({ type: 'success', messageKey: 'journal.toast.demoRemoved' });
       refresh();
     } catch (error) {
@@ -240,6 +252,40 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
         values: { message: error instanceof Error ? error.message : '' },
       });
     }
+  };
+
+  const openReview = () => {
+    if (!selected) return;
+    setReviewError(null);
+    setReviewOpen(true);
+  };
+
+  const submitReview = async (input: TradeReviewInput) => {
+    if (!selected) return;
+    setReviewSaving(true);
+    setReviewError(null);
+    try {
+      const bundle = await bridge.review.save(selected.id, input);
+      setReviewBundle(bundle);
+      setSelected(bundle.detail);
+      setReviewOpen(false);
+      notify({ type: 'success', messageKey: 'review.saved' });
+      refresh();
+    } catch (error) {
+      setReviewError(
+        error instanceof TradeBridgeError
+          ? error
+          : new TradeBridgeError({ code: 'DATABASE_ERROR', message: t('journal.saveError') }),
+      );
+    } finally {
+      setReviewSaving(false);
+    }
+  };
+
+  const openLinked = (screen: 'evidence' | 'psychology') => {
+    if (!selected) return;
+    onSetReviewTarget?.(selected.id);
+    onNavigate(screen);
   };
 
   const resetFilters = () => {
@@ -724,11 +770,29 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
       {selected ? (
         <TradeDetailPanel
           detail={selected}
+          bundle={reviewBundle}
           archived={selected.archived}
           onEdit={() => openEdit(selected)}
+          onEditReview={openReview}
+          onOpenEvidence={() => openLinked('evidence')}
+          onOpenPsychology={() => openLinked('psychology')}
           onArchive={() => void requestArchive(selected.id)}
           onRestore={() => void restore(selected.id)}
-          onClose={() => setSelected(null)}
+          onClose={() => {
+            setSelected(null);
+            setReviewBundle(null);
+          }}
+        />
+      ) : null}
+
+      {selected ? (
+        <TradeReviewDialog
+          open={reviewOpen}
+          detail={selected}
+          saving={reviewSaving}
+          serverError={reviewError}
+          onClose={() => setReviewOpen(false)}
+          onSubmit={(input) => void submitReview(input)}
         />
       ) : null}
 

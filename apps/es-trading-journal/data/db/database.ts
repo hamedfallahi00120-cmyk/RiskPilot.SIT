@@ -19,6 +19,8 @@ import { TradingDayRepository } from '../repositories/trading-day-repository';
 import { CatalogTermRepository } from '../repositories/catalog-term-repository';
 import { DailyPlanRepository } from '../repositories/daily-plan-repository';
 import { TradeRepository } from '../repositories/trade-repository';
+import { EvidenceRepository } from '../repositories/evidence-repository';
+import { PsychologyRepository } from '../repositories/psychology-repository';
 import { AuditRepository } from '../repositories/audit-repository';
 import { PreferencesService } from '../services/preferences-service';
 import { AccountService } from '../services/account-service';
@@ -27,6 +29,9 @@ import { SetupTypeService } from '../services/setup-type-service';
 import { TradeService } from '../services/trade-service';
 import { CatalogueService } from '../services/catalogue-service';
 import { DailyPlanService } from '../services/daily-plan-service';
+import { EvidenceService } from '../services/evidence-service';
+import { PsychologyService } from '../services/psychology-service';
+import { ReviewService } from '../services/review-service';
 import { ensureReferenceCatalog } from '../services/catalog-bootstrap';
 
 export interface JournalRuntime {
@@ -38,6 +43,9 @@ export interface JournalRuntime {
   trades: TradeService;
   catalogue: CatalogueService;
   preparation: DailyPlanService;
+  review: ReviewService;
+  psychology: PsychologyService;
+  evidence: EvidenceService;
   schemaVersion: number;
   appliedMigrations: number[];
   dataRoot: string;
@@ -73,6 +81,8 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
     const sessions = new SessionRepository(db);
     const tradingDays = new TradingDayRepository(db);
     const tradeRepository = new TradeRepository(db);
+    const evidenceRepository = new EvidenceRepository(db);
+    const psychologyRepository = new PsychologyRepository(db);
     const catalogTerms = new CatalogTermRepository(db);
     const dailyPlans = new DailyPlanRepository(db);
     const audit = new AuditRepository(db);
@@ -84,6 +94,14 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
       setupTypes: setupTypeRepository,
       sessions,
       terms: catalogTerms,
+    });
+
+    const evidenceService = new EvidenceService({
+      db,
+      evidence: evidenceRepository,
+      trades: tradeRepository,
+      audit,
+      dataRoot: options.dataRoot,
     });
 
     return {
@@ -101,6 +119,7 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
         tradingDays,
         trades: tradeRepository,
         audit,
+        evidence: evidenceService,
       }),
       catalogue: new CatalogueService({
         db,
@@ -117,6 +136,20 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
         terms: catalogTerms,
         audit,
       }),
+      review: new ReviewService({
+        db,
+        trades: tradeRepository,
+        psychology: psychologyRepository,
+        evidence: evidenceRepository,
+        audit,
+      }),
+      psychology: new PsychologyService({
+        db,
+        trades: tradeRepository,
+        psychology: psychologyRepository,
+        audit,
+      }),
+      evidence: evidenceService,
       schemaVersion,
       appliedMigrations,
       dataRoot: options.dataRoot,

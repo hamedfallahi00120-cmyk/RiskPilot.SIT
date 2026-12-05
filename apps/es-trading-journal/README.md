@@ -5,8 +5,9 @@ discretionary intraday trader.
 
 ## Current status
 
-Phase 1 foundation and Phase 2 manual trade core are merged on `main`. Phase 3 daily
-preparation is implemented on `feature/es-journal-phase-03-daily-preparation`:
+Phase 1 foundation, Phase 2 manual trade core, and Phase 3 daily preparation are merged
+on `main`. Phase 4 trade review, psychology, and chart evidence is implemented on
+`feature/es-journal-phase-04-review-psychology-evidence`:
 
 - Electron + React + TypeScript desktop shell with stable navigation.
 - English/Persian localization with runtime switching and RTL/LTR layout.
@@ -24,10 +25,19 @@ preparation is implemented on `feature/es-journal-phase-03-daily-preparation`:
   stored once per trading day and linked to its setups and positions.
 - Configurable session and market-context catalogues, plus a tri-state pre-trade
   checklist where "not recorded" stays distinct from No.
+- Post-trade review with thesis evidence, execution quality, plan adherence, what
+  happened, and one lesson for next time. Process class is derived from plan adherence,
+  never from P/L.
+- Self-reported psychology check-ins before, during, and after a trade: mental state,
+  post-trade emotion, confidence, patience, optional pressure/focus, tri-state behaviour
+  flags, and short notes.
+- Managed local chart evidence: file selection, PNG/JPEG/WebP magic-byte validation,
+  20 MB limit, SHA-256, managed relative paths, preview, integrity checks, archive,
+  restore, and confirmed purge.
 - Reusable UI foundation, accessible dialog/focus handling, and toast/error surfaces.
 
-Advanced analytics, evidence storage, backup/restore, import/export, and EA ingestion are
-**not** implemented. No NinjaTrader, Rithmic, NT8 API, or trading-control feature exists.
+Advanced analytics, backup/restore, import/export, and EA ingestion are **not**
+implemented. No NinjaTrader, Rithmic, NT8 API, or trading-control feature exists.
 
 ## Stack
 
@@ -91,9 +101,11 @@ npm run build
 npm run screenshots
 ```
 
-`npm run screenshots` builds the app, starts `vite preview`, and captures the UI review
-package in `docs/phase-02/ui-review/`. Those screenshots use the in-memory preview bridge
-for visual review only; the production SQLite path is verified by the integration tests.
+`npm run screenshots` builds the app, starts `vite preview`, and captures the Phase 2 UI
+review package in `docs/phase-02/ui-review/`. Phase-specific review packages are captured
+by their scripts, for example `node scripts/capture-phase-04-ui-review.mjs` for Phase 4.
+Those screenshots use the in-memory preview bridge for visual review only; the production
+SQLite path is verified by the integration tests.
 
 ## Responsive rules
 
@@ -115,7 +127,7 @@ apps/es-trading-journal/
   electron/              Electron main and preload bridge
   data/
     db/                  SQLite connection, database bootstrap, migration runner
-    migrations/          Versioned SQL migrations (0001_initial, 0002_manual_trade_core)
+    migrations/          Versioned SQL migrations (0001_initial through 0004_review_psychology_evidence)
     repositories/        SQLite repositories
     services/            Application services
   domain/                Pure domain types and invariants

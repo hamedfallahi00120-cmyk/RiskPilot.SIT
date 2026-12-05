@@ -159,3 +159,68 @@ describe('manual trade journal UI', () => {
     await waitFor(() => expect(within(table).queryByText('Demo')).not.toBeInTheDocument());
   });
 });
+
+describe('Phase 4 review, psychology, and evidence UI', () => {
+  it('records a post-trade review without grading the trader by P/L', async () => {
+    installMatchMedia(false);
+    const { user } = await openJournal();
+    await logClosedLong();
+
+    const table = screen.getByTestId('trade-table');
+    await waitFor(() => expect(within(table).getByText('ES')).toBeInTheDocument());
+    const row = within(table).getAllByRole('row')[1]!;
+    await user.click(within(row).getByRole('button', { name: 'View' }));
+    const detail = await screen.findByTestId('trade-detail');
+    await user.click(within(detail).getByRole('button', { name: 'Start review' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('review-process-summary')).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText('Execution score (1–10)'));
+    await user.type(within(dialog).getByLabelText('Execution score (1–10)'), '8');
+    await user.selectOptions(within(dialog).getByLabelText('Rule adherence'), 'followed');
+    await user.type(
+      within(dialog).getByLabelText('One lesson for next time'),
+      'Wait for the second test.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Save review' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const updated = await screen.findByTestId('trade-detail');
+    expect(within(updated).getByText('Good process')).toBeInTheDocument();
+    expect(within(updated).getByText('Wait for the second test.')).toBeInTheDocument();
+    expect(within(updated).getByText('8 / 10')).toBeInTheDocument();
+  });
+
+  it('records a psychology check-in and keeps unknown flags distinct', async () => {
+    installMatchMedia(false);
+    const { user } = await openJournal();
+    await logClosedLong();
+
+    await user.click(screen.getByRole('button', { name: 'Psychology' }));
+    await screen.findByRole('heading', { level: 1, name: 'Psychology & Discipline' });
+    await screen.findByTestId('psychology-trade-select');
+
+    await user.selectOptions(screen.getByLabelText('Mental state'), 'calm_focused');
+    await user.type(screen.getByLabelText('Confidence (1–10)'), '7');
+    await user.type(screen.getByLabelText('Patience (1–10)'), '8');
+    await user.click(screen.getByRole('button', { name: 'Save check-in' }));
+
+    await screen.findByText('Check-in saved.');
+    expect(screen.getAllByText('Recorded').length).toBeGreaterThan(0);
+    expect(screen.getByText('Trades with check-ins')).toBeInTheDocument();
+    expect(screen.getByText('Flags marked yes / no / unknown')).toBeInTheDocument();
+    expect(screen.getAllByText(/^0 \/ 0 \/ 1$/).length).toBeGreaterThan(0);
+  });
+
+  it('opens the evidence screen linked to the selected trade', async () => {
+    installMatchMedia(false);
+    const { user } = await openJournal();
+    await logClosedLong();
+
+    await user.click(screen.getByRole('button', { name: 'Chart Evidence' }));
+    await screen.findByRole('heading', { level: 1, name: 'Chart Evidence' });
+    expect(await screen.findByTestId('evidence-trade-select')).toBeInTheDocument();
+    expect(screen.getByTestId('attach-evidence')).toBeInTheDocument();
+    expect(screen.getByText('No evidence attached')).toBeInTheDocument();
+  });
+});
