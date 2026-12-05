@@ -21,6 +21,7 @@ import { DailyPlanRepository } from '../repositories/daily-plan-repository';
 import { TradeRepository } from '../repositories/trade-repository';
 import { EvidenceRepository } from '../repositories/evidence-repository';
 import { PsychologyRepository } from '../repositories/psychology-repository';
+import { AnalyticsRepository } from '../repositories/analytics-repository';
 import { AuditRepository } from '../repositories/audit-repository';
 import { PreferencesService } from '../services/preferences-service';
 import { AccountService } from '../services/account-service';
@@ -32,6 +33,7 @@ import { DailyPlanService } from '../services/daily-plan-service';
 import { EvidenceService } from '../services/evidence-service';
 import { PsychologyService } from '../services/psychology-service';
 import { ReviewService } from '../services/review-service';
+import { AnalyticsService } from '../services/analytics-service';
 import { ensureReferenceCatalog } from '../services/catalog-bootstrap';
 
 export interface JournalRuntime {
@@ -46,6 +48,7 @@ export interface JournalRuntime {
   review: ReviewService;
   psychology: PsychologyService;
   evidence: EvidenceService;
+  analytics: AnalyticsService;
   schemaVersion: number;
   appliedMigrations: number[];
   dataRoot: string;
@@ -83,6 +86,7 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
     const tradeRepository = new TradeRepository(db);
     const evidenceRepository = new EvidenceRepository(db);
     const psychologyRepository = new PsychologyRepository(db);
+    const analyticsRepository = new AnalyticsRepository(db);
     const catalogTerms = new CatalogTermRepository(db);
     const dailyPlans = new DailyPlanRepository(db);
     const audit = new AuditRepository(db);
@@ -150,6 +154,13 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
         audit,
       }),
       evidence: evidenceService,
+      analytics: new AnalyticsService({
+        analytics: analyticsRepository,
+        accounts,
+        instruments,
+        setupTypes: setupTypeRepository,
+        sessions,
+      }),
       schemaVersion,
       appliedMigrations,
       dataRoot: options.dataRoot,

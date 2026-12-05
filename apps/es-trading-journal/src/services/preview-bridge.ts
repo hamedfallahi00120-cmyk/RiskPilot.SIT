@@ -16,6 +16,7 @@ import { preferencesPatchSchema } from '@shared/preferences-schema';
 import { createPreviewTradeStore } from './preview-trades';
 import { createPreviewPreparationStore } from './preview-preparation';
 import { createPreviewReviewStore } from './preview-review';
+import { createPreviewAnalyticsStore } from './preview-analytics';
 
 const PREVIEW_APP_INFO: AppInfo = {
   appVersion: APP_VERSION,
@@ -45,6 +46,7 @@ export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJourna
     accounts: tradeStore.accounts,
     instruments: tradeStore.instruments,
   });
+  const analyticsStore = createPreviewAnalyticsStore(tradeStore, reviewStore);
 
   return {
     trades: tradeStore.trades,
@@ -56,6 +58,7 @@ export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJourna
     review: reviewStore.review,
     psychology: reviewStore.psychology,
     evidence: reviewStore.evidence,
+    analytics: analyticsStore,
     preferences: {
       get: async () => snapshot(),
       update: async (patch: PreferencesPatch) => {

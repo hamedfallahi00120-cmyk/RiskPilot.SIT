@@ -87,6 +87,7 @@ export interface PreviewReviewStore {
   review: ReviewBridge;
   psychology: PsychologyBridge;
   evidence: EvidenceBridge;
+  psychologyRecordsFor(positionId: string): PsychologyRecord[];
 }
 
 export function createPreviewReviewStore(tradeStore: PreviewTradeStore): PreviewReviewStore {
@@ -370,5 +371,5 @@ export function createPreviewReviewStore(tradeStore: PreviewTradeStore): Preview
     },
   };
 
-  return { review, psychology, evidence };
+  return { review, psychology, evidence, psychologyRecordsFor: recordsFor };
 }

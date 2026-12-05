@@ -106,6 +106,9 @@ const bridge: EsJournalBridge = {
     remove: (positionId, phase) => invokeResult(IPC_CHANNELS.psychologyRemove, positionId, phase),
     summary: () => invokeResult(IPC_CHANNELS.psychologySummary),
   },
+  analytics: {
+    report: (query) => invokeResult(IPC_CHANNELS.analyticsReport, query),
+  },
   evidence: {
     list: (query) => invokeResult(IPC_CHANNELS.evidenceList, query),
     pickAndAttach: (meta) => invokeResult(IPC_CHANNELS.evidencePickAttach, meta),
