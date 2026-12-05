@@ -5,6 +5,7 @@ import {
   instrumentInputSchema,
   instrumentSpecInputSchema,
 } from '@shared/trade-schemas';
+import type { JournalDatabase } from '../db/connection';
 import type { InstrumentRepository } from '../repositories/instrument-repository';
 import type { AuditRepository } from '../repositories/audit-repository';
 import { ServiceError, mapConstraintError } from './service-errors';
@@ -35,6 +36,7 @@ function parseSpec(input: unknown): InstrumentInputPayload['spec'] {
 
 export class InstrumentService {
   constructor(
+    private readonly db: JournalDatabase,
     private readonly instruments: InstrumentRepository,
     private readonly audit: AuditRepository,
   ) {}
@@ -46,18 +48,20 @@ export class InstrumentService {
   create(input: unknown): InstrumentRecord {
     const payload = parseInstrument(input);
     try {
-      const created = this.instruments.insert(payload);
-      this.audit.record({
-        action: 'instrument.create',
-        entityType: 'instrument',
-        entityId: created.id,
-        after: {
-          symbol: created.symbol,
-          assetClass: created.assetClass,
-          marketVenue: created.marketVenue,
-        },
-      });
-      return created;
+      return this.db.transaction(() => {
+        const created = this.instruments.insert(payload);
+        this.audit.record({
+          action: 'instrument.create',
+          entityType: 'instrument',
+          entityId: created.id,
+          after: {
+            symbol: created.symbol,
+            assetClass: created.assetClass,
+            marketVenue: created.marketVenue,
+          },
+        });
+        return created;
+      })();
     } catch (error) {
       throw mapConstraintError(error);
     }
@@ -68,15 +72,17 @@ export class InstrumentService {
     const existing = this.instruments.get(id);
     if (!existing) throw new ServiceError('NOT_FOUND', 'The instrument was not found.');
     try {
-      const updated = this.instruments.update(id, payload);
-      this.audit.record({
-        action: 'instrument.update',
-        entityType: 'instrument',
-        entityId: id,
-        before: { symbol: existing.symbol, displayName: existing.displayName },
-        after: { symbol: updated.symbol, displayName: updated.displayName },
-      });
-      return updated;
+      return this.db.transaction(() => {
+        const updated = this.instruments.update(id, payload);
+        this.audit.record({
+          action: 'instrument.update',
+          entityType: 'instrument',
+          entityId: id,
+          before: { symbol: existing.symbol, displayName: existing.displayName },
+          after: { symbol: updated.symbol, displayName: updated.displayName },
+        });
+        return updated;
+      })();
     } catch (error) {
       throw mapConstraintError(error);
     }
@@ -86,27 +92,39 @@ export class InstrumentService {
     const existing = this.instruments.get(id);
     if (!existing) throw new ServiceError('NOT_FOUND', 'The instrument was not found.');
     const spec = parseSpec(input);
-    const updated = this.instruments.versionSpec(id, spec);
-    this.audit.record({
-      action: 'instrument.spec.version',
-      entityType: 'instrument',
-      entityId: id,
-      before: existing.spec,
-      after: updated.spec,
-    });
-    return updated;
+    try {
+      return this.db.transaction(() => {
+        const updated = this.instruments.versionSpec(id, spec);
+        this.audit.record({
+          action: 'instrument.spec.version',
+          entityType: 'instrument',
+          entityId: id,
+          before: existing.spec,
+          after: updated.spec,
+        });
+        return updated;
+      })();
+    } catch (error) {
+      throw mapConstraintError(error);
+    }
   }
 
   archive(id: string): InstrumentRecord {
     const existing = this.instruments.get(id);
     if (!existing) throw new ServiceError('NOT_FOUND', 'The instrument was not found.');
-    this.instruments.softDelete(id);
-    this.audit.record({
-      action: 'instrument.archive',
-      entityType: 'instrument',
-      entityId: id,
-      before: { symbol: existing.symbol },
-    });
-    return existing;
+    try {
+      return this.db.transaction(() => {
+        this.instruments.softDelete(id);
+        this.audit.record({
+          action: 'instrument.archive',
+          entityType: 'instrument',
+          entityId: id,
+          before: { symbol: existing.symbol },
+        });
+        return existing;
+      })();
+    } catch (error) {
+      throw mapConstraintError(error);
+    }
   }
 }

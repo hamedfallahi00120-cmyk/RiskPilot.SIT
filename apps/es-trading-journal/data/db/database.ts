@@ -80,9 +80,9 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
     return {
       db,
       preferences: new PreferencesService(new PreferencesRepository(db)),
-      accounts: new AccountService(accounts, audit),
-      instruments: new InstrumentService(instruments, audit),
-      setupTypes: new SetupTypeService(setupTypeRepository, audit),
+      accounts: new AccountService(db, accounts, audit),
+      instruments: new InstrumentService(db, instruments, audit),
+      setupTypes: new SetupTypeService(db, setupTypeRepository, audit),
       trades: new TradeService({
         db,
         accounts,

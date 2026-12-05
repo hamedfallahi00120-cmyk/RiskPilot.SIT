@@ -1,6 +1,7 @@
 import type { SetupTypeRecord } from '@shared/trade-types';
 import type { SetupTypeInputPayload } from '@shared/trade-schemas';
 import { formatZodIssues, setupTypeInputSchema } from '@shared/trade-schemas';
+import type { JournalDatabase } from '../db/connection';
 import type { AuditRepository } from '../repositories/audit-repository';
 import type { SetupTypeRepository } from '../repositories/setup-type-repository';
 import { ServiceError, mapConstraintError } from './service-errors';
@@ -19,6 +20,7 @@ function parseInput(input: unknown): SetupTypeInputPayload {
 
 export class SetupTypeService {
   constructor(
+    private readonly db: JournalDatabase,
     private readonly setupTypes: SetupTypeRepository,
     private readonly audit: AuditRepository,
   ) {}
@@ -30,17 +32,19 @@ export class SetupTypeService {
   create(input: unknown): SetupTypeRecord {
     const payload = parseInput(input);
     try {
-      const created = this.setupTypes.insert({
-        ...payload,
-        sortOrder: this.setupTypes.count() + 1,
-      });
-      this.audit.record({
-        action: 'setup_type.create',
-        entityType: 'setup_type',
-        entityId: created.id,
-        after: { nameEn: created.nameEn },
-      });
-      return created;
+      return this.db.transaction(() => {
+        const created = this.setupTypes.insert({
+          ...payload,
+          sortOrder: this.setupTypes.count() + 1,
+        });
+        this.audit.record({
+          action: 'setup_type.create',
+          entityType: 'setup_type',
+          entityId: created.id,
+          after: { nameEn: created.nameEn },
+        });
+        return created;
+      })();
     } catch (error) {
       throw mapConstraintError(error);
     }
