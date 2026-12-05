@@ -33,6 +33,7 @@ neither is production persistence.
 | `SCREEN_INVENTORY_v1.0.md` | Screens, fields, validation, persistence, localization |
 | `ANALYTICS_SPEC_v1.0.md` | Metric formulas, units, prerequisites, worked examples |
 | `TRACEABILITY_MATRIX_v1.0.md` | Handoff requirement to screen/entity/phase/test mapping |
+| `PHASE_00_COMPLETION_REPORT.md` | Baseline, checks actually run, limitations, and Phase 1 handoff |
 | `schema/0001_initial_part1.proposed.sql` and `schema/0001_initial_part2.proposed.sql` | Proposed initial SQLite DDL; not applied by this phase |
 
 ## Reading order
