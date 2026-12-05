@@ -1,0 +1,61 @@
+{
+  "generatedAtUtc": "2026-12-05T10:28:09.342Z",
+  "viewport": {
+    "width": 1480,
+    "height": 980
+  },
+  "previewUrl": "http://127.0.0.1:4173",
+  "persistence": "in-memory preview bridge (no localStorage, no SQLite writes)",
+  "combinations": [
+    {
+      "name": "en-light",
+      "language": "en",
+      "theme": "light",
+      "colorScheme": "light"
+    },
+    {
+      "name": "en-dark",
+      "language": "en",
+      "theme": "dark",
+      "colorScheme": "dark"
+    },
+    {
+      "name": "fa-rtl-light",
+      "language": "fa",
+      "theme": "light",
+      "colorScheme": "light"
+    },
+    {
+      "name": "fa-rtl-dark",
+      "language": "fa",
+      "theme": "dark",
+      "colorScheme": "dark"
+    },
+    {
+      "name": "system-light",
+      "language": "en",
+      "theme": "system",
+      "colorScheme": "light"
+    },
+    {
+      "name": "system-dark",
+      "language": "en",
+      "theme": "system",
+      "colorScheme": "dark"
+    }
+  ],
+  "files": [
+    "dashboard-en-light.png",
+    "settings-en-light.png",
+    "dashboard-en-dark.png",
+    "settings-en-dark.png",
+    "dashboard-fa-rtl-light.png",
+    "settings-fa-rtl-light.png",
+    "dashboard-fa-rtl-dark.png",
+    "settings-fa-rtl-dark.png",
+    "dashboard-system-light.png",
+    "settings-system-light.png",
+    "dashboard-system-dark.png",
+    "settings-system-dark.png"
+  ]
+}

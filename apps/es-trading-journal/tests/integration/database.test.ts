@@ -1,0 +1,145 @@
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { initializeDatabase, type JournalRuntime } from '@data/db/database';
+import { MigrationError } from '@data/db/migration-runner';
+import { PreferencesValidationError } from '@data/services/preferences-service';
+
+const migrationsDir = join(process.cwd(), 'data', 'migrations');
+const tempRoots: string[] = [];
+
+function tempRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'es-journal-'));
+  tempRoots.push(root);
+  return root;
+}
+
+function open(root = tempRoot()): JournalRuntime {
+  return initializeDatabase({ dataRoot: root, migrationsDir, appVersion: 'test' });
+}
+
+afterEach(() => {
+  while (tempRoots.length > 0) {
+    const root = tempRoots.pop();
+    if (root) rmSync(root, { recursive: true, force: true });
+  }
+});
+
+describe('SQLite bootstrap and migrations', () => {
+  it('applies the initial migration once and records its checksum', () => {
+    const runtime = open();
+    expect(runtime.schemaVersion).toBe(1);
+    expect(runtime.appliedMigrations).toEqual([1]);
+    const rows = runtime.db
+      .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
+      .all() as { version: number; name: string; checksum: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.name).toBe('initial');
+    expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+
+    const second = initializeDatabase({
+      dataRoot: runtime.dataRoot,
+      migrationsDir,
+      appVersion: 'test',
+    });
+    expect(second.appliedMigrations).toEqual([]);
+    expect(second.schemaVersion).toBe(1);
+    second.db.close();
+    runtime.db.close();
+  });
+
+  it('rejects a changed migration file after it was applied', () => {
+    const root = tempRoot();
+    const customMigrations = join(root, 'migrations');
+    mkdirSync(customMigrations, { recursive: true });
+    copyFileSync(
+      join(migrationsDir, '0001_initial.up.sql'),
+      join(customMigrations, '0001_initial.up.sql'),
+    );
+
+    const first = initializeDatabase({
+      dataRoot: join(root, 'data'),
+      migrationsDir: customMigrations,
+    });
+    first.db.close();
+
+    const migrationPath = join(customMigrations, '0001_initial.up.sql');
+    writeFileSync(migrationPath, `${readFileSync(migrationPath, 'utf8')}\n-- changed\n`, 'utf8');
+
+    expect(() =>
+      initializeDatabase({ dataRoot: join(root, 'data'), migrationsDir: customMigrations }),
+    ).toThrow(MigrationError);
+  });
+});
+
+describe('preferences persistence', () => {
+  it('persists preferences across database reopen', () => {
+    const root = tempRoot();
+    const first = open(root);
+    expect(first.preferences.get().preferences.language).toBe('system');
+    first.preferences.update({
+      language: 'fa',
+      theme: 'dark',
+      timezone: 'Asia/Tehran',
+      calendar: 'jalali',
+      baseCurrency: 'EUR',
+      lastScreen: 'journal',
+    });
+    first.db.close();
+
+    const second = open(root);
+    expect(second.preferences.get().preferences).toMatchObject({
+      language: 'fa',
+      theme: 'dark',
+      timezone: 'Asia/Tehran',
+      calendar: 'jalali',
+      baseCurrency: 'EUR',
+      lastScreen: 'journal',
+    });
+    expect(second.preferences.get().invalidKeys).toEqual([]);
+    second.db.close();
+  });
+
+  it('reports invalid stored values and falls back without crashing', () => {
+    const runtime = open();
+    runtime.db
+      .prepare(
+        `INSERT INTO app_settings (key, value_json, updated_at_utc)
+         VALUES ('language', '"de"', '2026-12-05T00:00:00.000Z')
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run();
+    const loaded = runtime.preferences.get();
+    expect(loaded.preferences.language).toBe('system');
+    expect(loaded.invalidKeys).toContain('language');
+    runtime.db.close();
+  });
+
+  it('validates update payloads and leaves existing values unchanged on failure', () => {
+    const runtime = open();
+    runtime.preferences.update({ theme: 'dark' });
+    expect(() => runtime.preferences.update({ theme: 'sepia' as never })).toThrow(
+      PreferencesValidationError,
+    );
+    expect(runtime.preferences.get().preferences.theme).toBe('dark');
+    runtime.db.close();
+  });
+
+  it('resets preferences to canonical defaults', () => {
+    const runtime = open();
+    runtime.preferences.update({ language: 'fa', theme: 'light', lastScreen: 'analytics' });
+    const reset = runtime.preferences.reset();
+    expect(reset).toMatchObject({
+      language: 'system',
+      theme: 'system',
+      lastScreen: 'dashboard',
+    });
+    expect(runtime.preferences.get().preferences).toMatchObject({
+      language: 'system',
+      theme: 'system',
+      lastScreen: 'dashboard',
+    });
+    runtime.db.close();
+  });
+});

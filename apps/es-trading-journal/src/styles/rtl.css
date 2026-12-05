@@ -1,0 +1,13 @@
+[dir='rtl'] .info-tip-bubble {
+  transform: translateX(50%) translateY(3px);
+}
+
+[dir='rtl'] .info-tip:hover .info-tip-bubble,
+[dir='rtl'] .info-tip:focus-within .info-tip-bubble {
+  transform: translateX(50%) translateY(0);
+}
+
+[dir='rtl'] .directional-arrow {
+  display: inline-block;
+  transform: scaleX(-1);
+}
