@@ -6,7 +6,7 @@
 - Baseline branch: `main`
 - Baseline HEAD: `bdb281a1e13bd8c79f28191ff25375372f103d8e` (merge of Phase 2, PR #10)
 - Phase branch: `feature/es-journal-phase-03-daily-preparation`
-- Pull request: pending creation (this report is updated with the link after the PR opens)
+- Pull request: https://github.com/hamedfallahi00120-cmyk/RiskPilot.SIT/pull/11
 - Merge status: not merged. Awaiting owner review.
 
 ## Implemented work
