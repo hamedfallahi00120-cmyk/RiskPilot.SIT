@@ -121,9 +121,9 @@ export const CATALOG_TERM_SEEDS: CatalogTermSeed[] = [
   },
   {
     catalogKey: 'news_risk',
-    code: 'uncertain_reduce_activity',
-    labelEn: 'Uncertain — reduce activity',
-    labelFa: 'نامشخص — کاهش فعالیت',
+    code: 'uncertain_event_risk',
+    labelEn: 'Uncertain event risk',
+    labelFa: 'ریسک خبری نامشخص',
     sortOrder: 4,
   },
   {
