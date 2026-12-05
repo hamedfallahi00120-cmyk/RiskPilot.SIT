@@ -13,10 +13,11 @@ import {
 } from '@shared/constants';
 import type { AppInfo, EsJournalBridge, PreferencesSnapshot } from '@shared/ipc';
 import { preferencesPatchSchema } from '@shared/preferences-schema';
+import { createPreviewTradeStore } from './preview-trades';
 
 const PREVIEW_APP_INFO: AppInfo = {
   appVersion: APP_VERSION,
-  dbSchemaVersion: 1,
+  dbSchemaVersion: 2,
   exportVersion: EXPORT_VERSION,
   metricDefinitionVersion: METRIC_DEFINITION_VERSION,
   eaAdapterVersion: EA_ADAPTER_VERSION,
@@ -36,7 +37,13 @@ export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJourna
     invalidKeys,
   });
 
+  const tradeStore = createPreviewTradeStore();
+
   return {
+    trades: tradeStore.trades,
+    accounts: tradeStore.accounts,
+    instruments: tradeStore.instruments,
+    setupTypes: tradeStore.setupTypes,
     preferences: {
       get: async () => snapshot(),
       update: async (patch: PreferencesPatch) => {

@@ -211,9 +211,9 @@ export function AppShell() {
             <div className="status-chip">● {t('shell.localChip')}</div>
             <Button
               variant="primary"
-              disabled
-              title={t('shell.logTradeUnavailable')}
-              aria-label={t('shell.logTradeUnavailable')}
+              onClick={() => navigate('journal')}
+              title={t('shell.logTradeOpen')}
+              aria-label={t('shell.logTradeOpen')}
             >
               ＋ {t('shell.logTrade')}
             </Button>

@@ -5,18 +5,24 @@ discretionary intraday trader.
 
 ## Current status
 
-Phase 1 foundation is implemented on branch `feature/es-journal-phase-01-foundation`:
+Phase 1 foundation and Phase 2 manual trade core are implemented on
+`feature/es-journal-phase-02-trade-core`:
 
 - Electron + React + TypeScript desktop shell with stable navigation.
 - English/Persian localization with runtime switching and RTL/LTR layout.
 - Light, dark, and system themes with live OS appearance reaction.
-- SQLite-backed preferences using a versioned, checksummed migration.
+- SQLite-backed preferences using versioned, checksummed migrations.
+- Manual trade journal: accounts, instruments with versioned contract specifications,
+  setup types, sessions, trading days, setups, positions, executions, contexts, and
+  reviews.
+- Multi-fill entries, partial exits, open and partially closed positions, costs, unknown
+  values, archive/restore, search, filters, and sorting.
+- Clearly labelled demo data that is hidden by default and removable without deleting
+  real records.
 - Reusable UI foundation, accessible dialog/focus handling, and toast/error surfaces.
-- Preload appearance bootstrap and native-theme synchronization to avoid a wrong-theme flash.
-- Placeholder screens for Phase 2+ features that explicitly state what is not implemented.
 
-Trade CRUD, evidence storage, analytics, backup/restore, and EA ingestion are **not**
-implemented. No NinjaTrader, Rithmic, NT8 API, or trading-control feature exists.
+Advanced analytics, evidence storage, backup/restore, import/export, and EA ingestion are
+**not** implemented. No NinjaTrader, Rithmic, NT8 API, or trading-control feature exists.
 
 ## Stack
 
@@ -81,9 +87,8 @@ npm run screenshots
 ```
 
 `npm run screenshots` builds the app, starts `vite preview`, and captures the UI review
-package in `docs/phase-01/ui-review/`. Those screenshots use the in-memory preview bridge
-for visual review only; the production SQLite path is verified separately by the
-packaged Linux headless launch.
+package in `docs/phase-02/ui-review/`. Those screenshots use the in-memory preview bridge
+for visual review only; the production SQLite path is verified by the integration tests.
 
 ## Responsive rules
 
@@ -105,7 +110,7 @@ apps/es-trading-journal/
   electron/              Electron main and preload bridge
   data/
     db/                  SQLite connection, database bootstrap, migration runner
-    migrations/          Versioned SQL migrations (0001_initial)
+    migrations/          Versioned SQL migrations (0001_initial, 0002_manual_trade_core)
     repositories/        SQLite repositories
     services/            Application services
   domain/                Pure domain types and invariants
@@ -120,6 +125,7 @@ apps/es-trading-journal/
   public/                Static assets (local favicon)
   tests/                 Unit and integration tests
   docs/phase-01/         Phase 1 documentation and UI review
+  docs/phase-02/         Phase 2 documentation and UI review
 ```
 
 Boundaries:
@@ -133,19 +139,24 @@ Boundaries:
 
 - Database: `%LOCALAPPDATA%/ES-Trading-Journal/journal.db` on Windows.
 - Migration: `0001_initial` creates the approved Phase 0 schema, including
-  `app_settings` for preferences.
+  `app_settings` for preferences. `0002_manual_trade_core` adds the demo account flag and
+  journal query indexes without removing existing data.
 - Preferences are stored as JSON values under stable keys (`language`, `theme`,
   `timezone`, `calendar`, `base_currency`, `default_instrument_id`,
   `default_session`, `last_screen`).
-- `base_currency` is a display default until accounts exist; Phase 2 account records
-  own the authoritative base currency. Default instrument and session remain blank
-  until Phase 2 instrument/session records exist.
+- `base_currency` is a display default; account records own the authoritative base
+  currency. Default instrument and session are chosen from the Phase 2 catalogue and may
+  remain blank.
 - Invalid stored values are reported through `invalidKeys` and normalized to
   documented defaults in memory; they are not silently guessed or overwritten until the
   user saves preferences.
 - Browser `localStorage` and `sessionStorage` are not used in production code.
 - The SQLite file is not encrypted at rest; it relies on the Windows user account and
   filesystem permissions. No broker credentials are stored.
+- Demo records are marked with `is_demo` and source `demo`; they are excluded from the
+  default journal list and can be removed as a set without deleting real records.
+- Archive is a soft delete on the position and setup; executions and reviews are retained
+  and restored with the position.
 
 ## Localization
 
@@ -178,18 +189,21 @@ Boundaries:
 
 - [Phase 1 implementation notes](docs/phase-01/README.md)
 - [Phase 1 completion report](docs/phase-01/COMPLETION_REPORT.md)
-- [UI review package](docs/phase-01/UI_REVIEW.md)
+- [Phase 1 UI review package](docs/phase-01/UI_REVIEW.md)
 - [Localization conventions](docs/phase-01/I18N_KEY_CONVENTIONS.md)
+- [Phase 2 implementation notes](docs/phase-02/README.md)
+- [Phase 2 completion report](docs/phase-02/COMPLETION_REPORT.md)
+- [Phase 2 UI review package](docs/phase-02/UI_REVIEW.md)
 - [Phase 0 package](../../docs/ES_Trading_Journal/phase-00/README.md)
 
 ## Exclusions
 
-This phase does not implement:
+The current implementation does not include:
 
-- Trade create/read/update/delete.
-- Full analytics or chart rendering from real data.
+- Advanced analytics, equity curves, or performance dashboards from trade data.
 - Evidence file storage or hashing.
 - Backup, restore, import, or export.
+- Psychology or daily preparation workflows.
 - MetaTrader 5 / RiskPilot ingestion.
 - NinjaTrader, Rithmic, NT8 APIs, or any NinjaTrader connector.
 - Order routing, signal generation, copy trading, or live-trading control.

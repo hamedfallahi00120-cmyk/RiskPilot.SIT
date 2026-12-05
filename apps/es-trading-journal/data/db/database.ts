@@ -11,11 +11,27 @@ import { openDatabase, type JournalDatabase } from './connection';
 import { MigrationRunner } from './migration-runner';
 import { MetaRepository } from '../repositories/meta-repository';
 import { PreferencesRepository } from '../repositories/preferences-repository';
+import { AccountRepository } from '../repositories/account-repository';
+import { InstrumentRepository } from '../repositories/instrument-repository';
+import { SetupTypeRepository } from '../repositories/setup-type-repository';
+import { SessionRepository } from '../repositories/session-repository';
+import { TradingDayRepository } from '../repositories/trading-day-repository';
+import { TradeRepository } from '../repositories/trade-repository';
+import { AuditRepository } from '../repositories/audit-repository';
 import { PreferencesService } from '../services/preferences-service';
+import { AccountService } from '../services/account-service';
+import { InstrumentService } from '../services/instrument-service';
+import { SetupTypeService } from '../services/setup-type-service';
+import { TradeService } from '../services/trade-service';
+import { ensureReferenceCatalog } from '../services/catalog-bootstrap';
 
 export interface JournalRuntime {
   db: JournalDatabase;
   preferences: PreferencesService;
+  accounts: AccountService;
+  instruments: InstrumentService;
+  setupTypes: SetupTypeService;
+  trades: TradeService;
   schemaVersion: number;
   appliedMigrations: number[];
   dataRoot: string;
@@ -44,9 +60,39 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
       metric_definition_version: METRIC_DEFINITION_VERSION,
       ea_adapter_version: EA_ADAPTER_VERSION ?? 'not_installed',
     });
+
+    const accounts = new AccountRepository(db);
+    const instruments = new InstrumentRepository(db);
+    const setupTypeRepository = new SetupTypeRepository(db);
+    const sessions = new SessionRepository(db);
+    const tradingDays = new TradingDayRepository(db);
+    const tradeRepository = new TradeRepository(db);
+    const audit = new AuditRepository(db);
+
+    ensureReferenceCatalog({
+      db,
+      meta,
+      instruments,
+      setupTypes: setupTypeRepository,
+      sessions,
+    });
+
     return {
       db,
       preferences: new PreferencesService(new PreferencesRepository(db)),
+      accounts: new AccountService(db, accounts, audit),
+      instruments: new InstrumentService(db, instruments, audit),
+      setupTypes: new SetupTypeService(db, setupTypeRepository, audit),
+      trades: new TradeService({
+        db,
+        accounts,
+        instruments,
+        setupTypes: setupTypeRepository,
+        sessions,
+        tradingDays,
+        trades: tradeRepository,
+        audit,
+      }),
       schemaVersion,
       appliedMigrations,
       dataRoot: options.dataRoot,

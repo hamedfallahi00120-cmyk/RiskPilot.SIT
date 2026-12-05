@@ -129,6 +129,19 @@ export function formatDateOnly(
   return formatWithLocale(value, dateLocale(context.language, context.calendar), context, options);
 }
 
+export function formatTradingDateOnly(
+  value: string,
+  context: FormatContext,
+  options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' },
+): string {
+  const date = new Date(`${value}T12:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(dateLocale(context.language, context.calendar), {
+    ...options,
+    timeZone: 'UTC',
+  }).format(date);
+}
+
 export function formatTimeOnly(
   value: Date | string,
   context: FormatContext,

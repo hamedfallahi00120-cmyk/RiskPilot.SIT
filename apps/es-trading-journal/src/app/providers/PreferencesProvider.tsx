@@ -16,6 +16,7 @@ import type { AppInfo, EsJournalBridge } from '@shared/ipc';
 import { getBridge } from '@/services/bridge';
 
 interface PreferencesContextValue {
+  bridge: EsJournalBridge;
   preferences: AppPreferences;
   appInfo: AppInfo | null;
   loading: boolean;
@@ -90,6 +91,7 @@ export function PreferencesProvider({
 
   const value = useMemo(
     () => ({
+      bridge,
       preferences,
       appInfo,
       loading,
@@ -102,6 +104,7 @@ export function PreferencesProvider({
     }),
     [
       appInfo,
+      bridge,
       error,
       invalidKeys,
       loading,

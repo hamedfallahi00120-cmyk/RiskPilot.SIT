@@ -96,7 +96,7 @@ describe('application shell localization', () => {
     const { bridge, unmount } = renderApp({ language: 'en', theme: 'light' });
     await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
 
-    await user.click(screen.getByRole('button', { name: /Trade Journal/ }));
+    await user.click(screen.getByRole('button', { name: 'Trade Journal' }));
     await screen.findByRole('heading', { level: 1, name: 'Trade Journal' });
     await waitFor(async () => {
       expect((await bridge.preferences.get()).preferences.lastScreen).toBe('journal');
@@ -107,7 +107,7 @@ describe('application shell localization', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Trade Journal' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Trade Journal/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Trade Journal' })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -125,10 +125,15 @@ describe('settings and data management', () => {
     await screen.findByRole('heading', { name: 'Settings & Data Management' });
 
     const form = screen.getByRole('form', { name: 'Application preferences' });
-    expect(within(form).getByLabelText('Default instrument')).toBeDisabled();
-    expect(within(form).getByLabelText('Default session')).toBeDisabled();
+    expect(within(form).getByLabelText('Default instrument')).not.toBeDisabled();
+    expect(within(form).getByLabelText('Default session')).not.toBeDisabled();
     expect(within(form).getByLabelText('Default instrument')).toHaveValue('');
     expect(within(form).getByLabelText('Default session')).toHaveValue('');
+    expect(
+      within(within(form).getByLabelText('Default instrument')).getByRole('option', {
+        name: /ES · E-mini S&P 500 Futures/,
+      }),
+    ).toBeInTheDocument();
     await user.selectOptions(within(form).getByLabelText('Language'), 'fa');
     await user.selectOptions(within(form).getByLabelText('Theme'), 'dark');
     await user.selectOptions(within(form).getByLabelText('Calendar'), 'jalali');
@@ -167,21 +172,6 @@ describe('settings and data management', () => {
       });
     });
     await waitFor(() => expect(document.documentElement.dir).toBe('ltr'));
-  });
-
-  it('keeps Phase 2 journal filters disabled instead of simulating trade data', async () => {
-    installMatchMedia(false);
-    const user = userEvent.setup();
-    renderApp({ language: 'en', theme: 'light' });
-    await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
-    await user.click(screen.getByRole('button', { name: /Trade Journal/ }));
-    await screen.findByRole('heading', { level: 1, name: 'Trade Journal' });
-
-    expect(screen.getByRole('searchbox')).toBeDisabled();
-    for (const name of ['Result', 'Instrument', 'Account', 'Source']) {
-      expect(screen.getByLabelText(name)).toBeDisabled();
-    }
-    expect(screen.getByText(/disabled until Phase 2 records exist/)).toBeInTheDocument();
   });
 
   it('keeps destructive data actions disabled and clearly labelled', async () => {
