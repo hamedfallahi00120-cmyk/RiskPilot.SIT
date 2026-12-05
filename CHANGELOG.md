@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* ES Trading Journal Phase 00 package under `docs/ES_Trading_Journal/phase-00/`:
+  PRD, technical design, data dictionary, analytics specification, screen/field
+  inventory, open decisions, traceability matrix, and a proposed SQLite schema review
+  copy. No application code, migration, or integration adapter is included.
+
 ## [0.1.0] - 2026-11-19
 
 ### Added

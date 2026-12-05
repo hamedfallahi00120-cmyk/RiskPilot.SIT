@@ -1,9 +1,7 @@
 # ES Trading Journal — Developer Handoff & Product Foundation
 
-**Document version:** 0.1  
-**UI blueprint:** `ES_Trading_Journal_Blueprint.html`  
-**Product intent:** Local-first desktop trading journal and personal trading-performance system  
-**Primary market:** ES Futures (CME)  
+**Document version:** 0.1 **UI blueprint:** `ES_Trading_Journal_Blueprint.html`
+**Product intent:** Local-first desktop trading journal and personal trading-performance system **Primary market:** ES Futures (CME)
 **Potential integrations:** NinjaTrader 8 / Rithmic and MetaTrader 5 / RiskPilot EA
 
 ---
@@ -211,34 +209,20 @@ Do not let journal connectivity block or alter RiskPilot's trading/risk-manageme
 ### Event envelope example
 
 ```json
-{
-  "schema_version": "1.0",
-  "event_id": "uuid-generated-at-source",
-  "event_type": "position.closed",
-  "source": "MetaTrader5",
-  "ea_name": "RiskPilot",
-  "ea_version": "2.x",
-  "account": {
-    "broker": "BrokerName",
-    "server": "DemoServer",
-    "account_alias": "My-MT5-Demo"
-  },
-  "instrument": {
-    "symbol": "US500.i",
-    "asset_class": "index_cfd",
-    "currency": "USD"
-  },
-  "position": {
-    "position_id": "external-position-id",
-    "deal_id": "external-deal-id",
-    "side": "BUY",
-    "volume": 0.10,
-    "entry_price": 6000.0,
-    "exit_price": 6008.0,
-    "sl": 5995.0,
-    "tp": 6010.0,
-    "realized_pnl": 8.00,
-    "commission": 0.0,
+{ "schema_version": "1.0",
+  "event_id": "uuid-generated-at-source", "event_type": "position.closed",
+  "source": "MetaTrader5", "ea_name": "RiskPilot",
+  "ea_version": "2.x", "account": {
+    "broker": "BrokerName", "server": "DemoServer",
+    "account_alias": "My-MT5-Demo" },
+  "instrument": { "symbol": "US500.i",
+    "asset_class": "index_cfd", "currency": "USD"
+  }, "position": {
+    "position_id": "external-position-id", "deal_id": "external-deal-id",
+    "side": "BUY", "volume": 0.10,
+    "entry_price": 6000.0, "exit_price": 6008.0,
+    "sl": 5995.0, "tp": 6010.0,
+    "realized_pnl": 8.00, "commission": 0.0,
     "swap": 0.0
   },
   "occurred_at": "2026-12-05T08:30:00Z",
