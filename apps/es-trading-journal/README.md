@@ -1,29 +1,195 @@
-# ES Trading Journal — Application Workspace
+# ES Trading Journal — Desktop Application
 
-This directory is reserved for the standalone Windows desktop journal application.
+Local-first Windows desktop journal and performance-analysis workspace for an ES CME
+discretionary intraday trader.
 
 ## Current status
 
-Phase 00 specification is complete and awaiting owner approval. No application code,
-desktop shell, database migration, or integration adapter has been implemented.
+Phase 1 foundation is implemented on branch `feature/es-journal-phase-01-foundation`:
 
-The approved design package is in
-`docs/ES_Trading_Journal/phase-00/README.md`. It defines the stack, repository layout,
-domain model, proposed SQLite schema, analytics definitions, screen/field behaviour,
-open decisions, and acceptance tests. Phase 1 must not start until the owner approves
-the package or records different decisions in
-`docs/ES_Trading_Journal/phase-00/OPEN_DECISIONS.md`.
+- Electron + React + TypeScript desktop shell with stable navigation.
+- English/Persian localization with runtime switching and RTL/LTR layout.
+- Light, dark, and system themes with live OS appearance reaction.
+- SQLite-backed preferences using a versioned, checksummed migration.
+- Reusable UI foundation, accessible dialog/focus handling, and toast/error surfaces.
+- Preload appearance bootstrap and native-theme synchronization to avoid a wrong-theme flash.
+- Placeholder screens for Phase 2+ features that explicitly state what is not implemented.
 
-## Mandatory product requirements
+Trade CRUD, evidence storage, analytics, backup/restore, and EA ingestion are **not**
+implemented. No NinjaTrader, Rithmic, NT8 API, or trading-control feature exists.
 
-- Bilingual UI: English and Persian with proper LTR/RTL behavior.
-- Themes: System (OS-following), Light, Dark.
-- User language/theme choices persist across restarts.
-- Local-first app; production persistence must not use browser LocalStorage.
-- SQLite with versioned migrations; managed local filesystem storage for screenshot/evidence files.
-- Manual trade management is the initial workflow.
-- Future RiskPilot/MT5 integration is read-only at first.
-- NinjaTrader/Rithmic is out of current scope; keep only a source-agnostic adapter seam for possible future addition.
-- Do not introduce trading signals, order routing, or invented trading rules.
+## Stack
 
-See repository-root `ES_TRADING_JOURNAL_START_HERE.md` for the execution protocol and handoff requirements.
+| Concern         | Choice                             |
+| --------------- | ---------------------------------- |
+| Desktop runtime | Electron 45                        |
+| UI              | React 19 + TypeScript 5.9 + Vite 8 |
+| Local database  | SQLite via `better-sqlite3`        |
+| Validation      | Zod                                |
+| Localization    | i18next + react-i18next            |
+| Tests           | Vitest + Testing Library + jsdom   |
+| Packaging       | electron-builder (Windows NSIS)    |
+
+Kysely, `decimal.js`, property-based tests, and Playwright Electron E2E are approved
+for the phases that introduce typed financial queries and metric calculations. They
+are not used by Phase 1 because this phase has no financial calculations and only one
+small preference repository. Raw SQL remains confined to the data layer.
+
+## Run locally
+
+```console
+npm install
+npm run rebuild:native
+npm run dev
+```
+
+`npm run dev` starts Vite and Electron together. The renderer can also be previewed in
+a browser with `npm run preview`; the browser preview uses an in-memory bridge and does
+not persist anything.
+
+Production build and desktop launch:
+
+```console
+npm run build
+npm run start
+```
+
+The packaged Linux unpacked build was launched headlessly in this container and
+inspected through the Chrome DevTools Protocol. Windows desktop launch remains an
+owner acceptance step.
+
+Windows installer:
+
+```console
+npm run rebuild:native
+npm run dist
+```
+
+The NSIS target is configured. An unpacked Linux package was produced with
+`npx electron-builder --dir --linux`; the Windows installer has not been produced or
+tested in this Linux development container.
+
+## Verification commands
+
+```console
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npm run build
+npm run screenshots
+```
+
+`npm run screenshots` builds the app, starts `vite preview`, and captures the UI review
+package in `docs/phase-01/ui-review/`. Those screenshots use the in-memory preview bridge
+for visual review only; the production SQLite path is verified separately by the
+packaged Linux headless launch.
+
+## Responsive rules
+
+- Desktop-first layout; minimum supported window is `1024x700`.
+- Above `1100 px`: persistent sidebar (`260 px`, reduced to `226 px` at `1180 px` and
+  below).
+- At `1100 px` and below: the sidebar becomes a compact top navigation with four
+  columns and two rows; the local-storage card and profile card are hidden.
+- At `820 px` and below: top bar stacks, the date chip is hidden, metrics use two
+  columns, and dashboard/settings/integration grids become single-column.
+- At `720 px` and below: forms become single-column.
+- At `520 px` and below: metrics become single-column. At `512 CSS px` (1024 px window
+  at 200% scaling), the shell has no horizontal overflow.
+
+## Project layout
+
+```text
+apps/es-trading-journal/
+  electron/              Electron main and preload bridge
+  data/
+    db/                  SQLite connection, database bootstrap, migration runner
+    migrations/          Versioned SQL migrations (0001_initial)
+    repositories/        SQLite repositories
+    services/            Application services
+  domain/                Pure domain types and invariants
+  src/
+    app/                 App shell, routes, providers
+    components/          Reusable presentation components
+    features/            Screen-level features
+    i18n/                Catalogs, i18next setup, formatters
+    services/            Renderer bridge and theme service
+    shared/              IPC contracts, Zod schemas, constants
+    styles/              Design tokens and global styles
+  public/                Static assets (local favicon)
+  tests/                 Unit and integration tests
+  docs/phase-01/         Phase 1 documentation and UI review
+```
+
+Boundaries:
+
+- Renderer code never imports `better-sqlite3`, Node `fs`, or Electron.
+- Domain code imports neither Electron nor React.
+- SQLite access stays in the Electron main process and the data layer.
+- The preload bridge is a typed, allow-listed IPC surface.
+
+## Persistence
+
+- Database: `%LOCALAPPDATA%/ES-Trading-Journal/journal.db` on Windows.
+- Migration: `0001_initial` creates the approved Phase 0 schema, including
+  `app_settings` for preferences.
+- Preferences are stored as JSON values under stable keys (`language`, `theme`,
+  `timezone`, `calendar`, `base_currency`, `default_instrument_id`,
+  `default_session`, `last_screen`).
+- `base_currency` is a display default until accounts exist; Phase 2 account records
+  own the authoritative base currency. Default instrument and session remain blank
+  until Phase 2 instrument/session records exist.
+- Invalid stored values are reported through `invalidKeys` and normalized to
+  documented defaults in memory; they are not silently guessed or overwritten until the
+  user saves preferences.
+- Browser `localStorage` and `sessionStorage` are not used in production code.
+- The SQLite file is not encrypted at rest; it relies on the Windows user account and
+  filesystem permissions. No broker credentials are stored.
+
+## Localization
+
+- English and Persian catalogs live in `src/i18n/locales/`.
+- The key contract is `TranslationShape`, derived from the English catalog; the
+  Persian catalog must match it.
+- Runtime language switching updates `document.lang`, `document.dir`, and all
+  presentation labels without a restart.
+- Technical values (UUIDs, timestamps, prices, quantities, platform IDs, enum codes)
+  stay LTR through the `Ltr` component and locale-independent formatters. Display
+  dates may use Persian digits; timestamp fields keep Latin digits even in Persian.
+- Key naming and translation rules are documented in
+  [`docs/phase-01/I18N_KEY_CONVENTIONS.md`](docs/phase-01/I18N_KEY_CONVENTIONS.md).
+
+## Theme
+
+- Preferences: `system`, `light`, `dark`.
+- Default: `system`.
+- `ThemeProvider` always subscribes to `prefers-color-scheme`; the resolved theme uses
+  the OS value only when the preference is `system`, so switching back to `system` is
+  immediate and explicit themes remain stable.
+- The resolved theme is written to `<html data-theme="...">` and
+  `color-scheme`.
+- The preload script applies the persisted language and theme to `<html>` before the
+  React tree paints. The main process sets `nativeTheme.themeSource` before window
+  creation. Neither path uses `localStorage`.
+- Light theme is designed separately, not generated by inverting dark colors.
+
+## Documentation
+
+- [Phase 1 implementation notes](docs/phase-01/README.md)
+- [Phase 1 completion report](docs/phase-01/COMPLETION_REPORT.md)
+- [UI review package](docs/phase-01/UI_REVIEW.md)
+- [Localization conventions](docs/phase-01/I18N_KEY_CONVENTIONS.md)
+- [Phase 0 package](../../docs/ES_Trading_Journal/phase-00/README.md)
+
+## Exclusions
+
+This phase does not implement:
+
+- Trade create/read/update/delete.
+- Full analytics or chart rendering from real data.
+- Evidence file storage or hashing.
+- Backup, restore, import, or export.
+- MetaTrader 5 / RiskPilot ingestion.
+- NinjaTrader, Rithmic, NT8 APIs, or any NinjaTrader connector.
+- Order routing, signal generation, copy trading, or live-trading control.

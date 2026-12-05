@@ -1,0 +1,4 @@
+[dir='rtl'] .directional-arrow {
+  display: inline-block;
+  transform: scaleX(-1);
+}
