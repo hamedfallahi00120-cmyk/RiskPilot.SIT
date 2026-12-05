@@ -4,7 +4,15 @@ This directory is reserved for the standalone Windows desktop journal applicatio
 
 ## Current status
 
-Workspace prepared; implementation has not started. The Phase 00 Product Specification & Technical Design must define the concrete stack, directory layout, domain model, SQLite schema, build pipeline, and acceptance criteria before implementation begins.
+Phase 00 specification is complete and awaiting owner approval. No application code,
+desktop shell, database migration, or integration adapter has been implemented.
+
+The approved design package is in
+`docs/ES_Trading_Journal/phase-00/README.md`. It defines the stack, repository layout,
+domain model, proposed SQLite schema, analytics definitions, screen/field behaviour,
+open decisions, and acceptance tests. Phase 1 must not start until the owner approves
+the package or records different decisions in
+`docs/ES_Trading_Journal/phase-00/OPEN_DECISIONS.md`.
 
 ## Mandatory product requirements
 

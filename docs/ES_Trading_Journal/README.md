@@ -1,7 +1,18 @@
-# ES Trading Journal — Reference Documents
+# ES Trading Journal — Documentation Index
 
-Upload the product/architecture handoff file into this directory:
+This directory holds the product handoff, the visual reference, and the Phase 00
+specification package.
 
-- `ES_Trading_Journal_Developer_Handoff_FA.md`
+| Path | Purpose |
+|------|---------|
+| `ES_Trading_Journal_Developer_Handoff_FA.md` | Product and architecture handoff |
+| `references/ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html` | Authoritative visual/interaction prototype |
+| `phase-00/` | PRD, technical design, data dictionary, analytics, screens, decisions, traceability |
+| `phase-00/schema/` | Proposed SQLite DDL review files |
 
-The visual HTML blueprint belongs in the `references/` subdirectory.
+The legacy `ES_Trading_Journal_Blueprint.html` in this directory is not a specification
+for the current phases. The v0.2 HTML is a prototype only: it uses `localStorage` and demo
+records and is not production persistence.
+
+Start with `phase-00/README.md`. Phase 1 must not start until the owner approves the
+package or records different decisions in `phase-00/OPEN_DECISIONS.md`.
