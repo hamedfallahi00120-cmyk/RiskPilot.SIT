@@ -20,7 +20,7 @@ performed.
   per-item note.
 - Configurable session catalogue and market-context terminology catalogue in Settings.
 - Linked setups/positions for the trading day, with a jump to the trade journal filtered
-  to that date.
+  to that date and a per-position link that opens the journal on that trade.
 - English and Persian UI with RTL/LTR, and light/dark/system themes.
 
 ## Persistence
@@ -57,10 +57,12 @@ Migration `0003_daily_preparation` is additive only. It creates `catalog_terms`:
   `news_risk`, and `checklist`.
 - Unique `(catalog_key, code)` where not deleted, and an index on
   `(catalog_key, sort_order)`.
-- Seeded once through `meta` flags. Existing installations receive the seed after the
-  migration; no existing row is modified.
+- Seeded through `meta` flags. Seeding checks each `(catalog_key, code)` independently,
+  so a later reference term (for example `vwap_context.not_relevant`) is added without
+  touching owner-created or archived terms.
 - Archive sets `is_active = 0`. Archived terms remain resolvable for historical plans and
-  remain visible in Settings. Nothing is hard-deleted.
+  remain visible in Settings. Historical plans display the archived label, not a blank
+  select. Nothing is hard-deleted.
 
 No table, column, index, or row is removed. No destructive migration is performed.
 
@@ -85,8 +87,13 @@ No table, column, index, or row is removed. No destructive migration is performe
 - Changing identity detaches the form from the loaded plan; saving then creates a
   separate plan. The service rejects an identity change on an existing plan.
 - A dirty form prompts before New plan, Load plan, or opening a recent plan.
-- The linked-trades card lists setups/positions for the trading day and opens the trade
-  journal filtered to that date.
+- The linked-trades card lists setups/positions for the trading day, opens the trade
+  journal filtered to that date, and offers a per-position link that searches the journal
+  for that position. Demo and archived positions remain visible when linked.
+- A loaded demo plan is marked with a demo badge and a warning banner. Demo records are
+  excluded from the recent-plan list and are never silently presented as real plans.
+- Archived accounts/instruments still display their saved label on historical plans even
+  though they are no longer offered for new plan identities.
 - Settings gains a Session catalogue and a Market context catalogue. Terms and sessions
   can be added and archived without affecting historical plan text.
 - The preview build uses an in-memory bridge; it does not use `localStorage` and does not

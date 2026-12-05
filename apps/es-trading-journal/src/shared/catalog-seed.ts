@@ -99,6 +99,13 @@ export const CATALOG_TERM_SEEDS: CatalogTermSeed[] = [
     sortOrder: 4,
   },
   {
+    catalogKey: 'vwap_context',
+    code: 'not_relevant',
+    labelEn: 'Not relevant',
+    labelFa: 'مرتبط نیست',
+    sortOrder: 5,
+  },
+  {
     catalogKey: 'news_risk',
     code: 'no_major_event',
     labelEn: 'No major event noted',

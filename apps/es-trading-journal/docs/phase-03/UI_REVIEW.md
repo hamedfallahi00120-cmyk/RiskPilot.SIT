@@ -54,6 +54,8 @@ The manifest with the exact generated file list is
    “No”.
 5. The risk card is visually marked as recorded-only, not enforced.
 6. Linked setups/trades show an empty state until a trade exists for the day.
-7. Persian layouts are RTL, while prices, codes, and numeric inputs stay LTR.
-8. Light and dark themes use the shared design tokens; no plan data changes when the
+7. Recent plans show a localized “Updated” timestamp using the selected calendar and
+   timezone.
+8. Persian layouts are RTL, while prices, codes, and numeric inputs stay LTR.
+9. Light and dark themes use the shared design tokens; no plan data changes when the
    language or theme changes.

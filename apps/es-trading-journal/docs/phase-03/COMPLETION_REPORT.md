@@ -26,7 +26,8 @@
   items stay unknown and are not persisted as No.
 - Configurable session catalogue and market-context terminology catalogue in Settings.
   Seeded bilingual terms, add/archive workflows, and stable codes.
-- Linked setups/positions for the trading day, plus a journal jump filtered to that date.
+- Linked setups/positions for the trading day, plus a date-filtered journal jump and a
+  per-position link that opens the journal on that trade.
 - English/Persian localization, RTL/LTR, and light/dark/system theme coverage.
 - Audit history for plan create/update and catalogue create/archive.
 
@@ -38,7 +39,9 @@
   the existing Phase 0 `trading_days` columns.
 - Existing Phase 1/Phase 2 databases upgrade in place; the migration test covers
   Phase 1 → Phase 2 → Phase 3 and verifies preference data survives.
-- `catalog_terms` is seeded once through `meta` flags. Seeding is skipped when the table
+- `catalog_terms` is seeded through `meta` flags. Seeding checks each
+  `(catalog_key, code)` independently, so a newly added reference term is inserted
+  without overwriting owner-created or archived terms. Seeding is skipped when the table
   is not present yet (historical/partial migration fixtures) and runs after migration
   0003 in normal startup.
 
@@ -56,7 +59,6 @@ Modified:
 - `apps/es-trading-journal/electron/preload.ts`
 - `apps/es-trading-journal/src/app/AppShell.tsx`
 - `apps/es-trading-journal/src/features/journal/JournalScreen.tsx`
-- `apps/es-trading-journal/src/features/preparation/PreparationScreen.tsx`
 - `apps/es-trading-journal/src/features/settings/SettingsScreen.tsx`
 - `apps/es-trading-journal/src/i18n/locales/en.ts`
 - `apps/es-trading-journal/src/i18n/locales/fa.ts`
@@ -108,8 +110,13 @@ Added:
 - Checklist entries with `unknown` and no note are omitted from persistence. `unknown`
   with a note is preserved.
 - Catalogue archive sets `is_active = 0` instead of deleting. Historical plans keep their
-  codes and archived terms remain visible in Settings. No reactivation UI yet.
+  codes, display the archived label, and archived terms remain visible in Settings. No
+  reactivation UI yet.
 - Session archive follows the same active-flag convention.
+- Archived accounts/instruments are no longer offered for new identities, but a reopened
+  plan keeps and displays its saved account/instrument label.
+- A demo plan is loaded with a demo badge and warning banner; demo/archived linked trades
+  are badged. Demo plans remain out of the recent-plan list.
 - Plan updates preserve `created_at_utc` and write before/after audit snapshots.
 - The renderer never touches SQLite, Electron, or `localStorage`; preview mode uses an
   in-memory bridge.
@@ -132,13 +139,16 @@ New test coverage:
   validation, planned-trade validation.
 - `tests/unit/preparation-plan-json.test.ts` — malformed JSON, null handling, checklist
   state preservation, inverted zones.
-- `tests/integration/daily-plan-service.test.ts` — create/reopen by identity, linked
-  trades without duplicate context, exact values and timestamps, audit history, duplicate
-  and immutable identity errors, blank/unknown persistence, validation, configurable
-  catalogues/sessions, demo exclusion.
+- `tests/integration/daily-plan-service.test.ts` — create/reopen by identity, separate
+  plans for different instruments and sessions, linked trades without duplicate context,
+  exact values and timestamps, audit history, duplicate and immutable identity errors,
+  blank/unknown persistence, validation, configurable catalogues/sessions including the
+  `not_relevant` VWAP term, archived account/instrument label preservation, demo
+  exclusion, and demo-account rejection for real plans.
 - `tests/integration/preparation-ui.test.tsx` — save/reopen, language and theme switches
-  preserve values, untouched checklist stays unknown, Persian RTL labels and LTR numeric
-  inputs.
+  preserve values, the `not_relevant` VWAP state, a `not_applicable` checklist item, the
+  localized recent-plan updated timestamp, untouched checklist stays unknown, Persian RTL
+  labels and LTR numeric inputs.
 
 ## Screenshots
 
@@ -156,6 +166,7 @@ Implemented and tested:
 - Blank/unknown semantics and checklist tri-state.
 - Audit before/after snapshots.
 - Catalogue and session configuration services and UI.
+- Archived account/instrument labels remain visible and editable plans can still be saved.
 - Localization and theme switching without plan data loss.
 - Additive migration and Phase 1 → Phase 3 upgrade.
 
@@ -181,9 +192,11 @@ Not implemented (explicit exclusions):
 - Session start/end times are stored for future use but do not drive validation or
   analytics in this phase.
 - Linked setups/trades are read-only. “Open trade journal for this date” applies a date
-  filter; it does not prefill a new trade.
+  filter, and the per-position link searches for that position; neither prefills a new
+  trade.
 - Plan status is manually selected. There is no automatic transition based on trades.
-- Preview mode does not compute linked trades; the SQLite-backed service does.
+- Preview mode does not compute linked trades; the SQLite-backed service does. The
+  screenshot set therefore shows the empty linked-trades state.
 - The app was built and tested on Linux. The Windows installer/package path was not run
   in this environment.
 

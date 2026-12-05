@@ -64,6 +64,11 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
   const [form, setForm] = useState<PlanFormState | null>(null);
   const [linkedTrades, setLinkedTrades] = useState<DailyPlanRecord['linkedTrades']>([]);
   const [recent, setRecent] = useState<DailyPlanSummary[]>([]);
+  const [isDemo, setIsDemo] = useState(false);
+  const [identityLabels, setIdentityLabels] = useState<{
+    account: string | null;
+    instrument: string | null;
+  }>({ account: null, instrument: null });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -80,6 +85,36 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
       (options?.terms ?? []).filter((term) => term.catalogKey === key && term.isActive),
     [options],
   );
+
+  const catalogLabel = useCallback(
+    (key: CatalogKey, code: string) => {
+      const term = (options?.terms ?? []).find(
+        (item) => item.catalogKey === key && item.code === code,
+      );
+      return term ? termLabel(term.labelEn, term.labelFa) : code;
+    },
+    [options, termLabel],
+  );
+
+  const accountOptions = useMemo(() => {
+    const active = (options?.accounts ?? []).filter(
+      (account) => account.isActive && !account.isDemo,
+    );
+    const current = (options?.accounts ?? []).find((account) => account.id === form?.accountId);
+    return current && !active.some((account) => account.id === current.id)
+      ? [...active, current]
+      : active;
+  }, [options, form?.accountId]);
+
+  const instrumentOptions = useMemo(() => {
+    const active = (options?.instruments ?? []).filter((instrument) => instrument.isActive);
+    const current = (options?.instruments ?? []).find(
+      (instrument) => instrument.id === form?.instrumentId,
+    );
+    return current && !active.some((instrument) => instrument.id === current.id)
+      ? [...active, current]
+      : active;
+  }, [options, form?.instrumentId]);
 
   const refreshRecent = useCallback(async () => {
     try {
@@ -105,6 +140,14 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
       if (plan) {
         setForm(planToForm(plan));
         setLinkedTrades(plan.linkedTrades);
+        setIsDemo(plan.isDemo);
+        setIdentityLabels({
+          account: plan.accountAlias ?? plan.accountId,
+          instrument: `${plan.instrumentSymbol} · ${plan.instrumentDisplayName}`,
+        });
+      } else {
+        setIsDemo(false);
+        setIdentityLabels({ account: null, instrument: null });
       }
       return plan;
     },
@@ -119,7 +162,7 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
         if (!active) return;
         setOptions(loaded);
         const preferredInstrument = loaded.instruments.some(
-          (instrument) => instrument.id === preferences.defaultInstrumentId,
+          (instrument) => instrument.id === preferences.defaultInstrumentId && instrument.isActive,
         )
           ? preferences.defaultInstrumentId
           : loaded.defaults.instrumentId;
@@ -178,6 +221,8 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
         : current,
     );
     setLinkedTrades([]);
+    setIsDemo(false);
+    setIdentityLabels({ account: null, instrument: null });
     setDirty(true);
   };
 
@@ -189,15 +234,30 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
   const handleNew = () => {
     if (!options || !form) return;
     guard(() => {
+      const activeAccount = options.accounts.some(
+        (account) => account.id === form.accountId && account.isActive && !account.isDemo,
+      )
+        ? form.accountId
+        : (options.defaults.accountId ?? null);
+      const activeInstrument = options.instruments.some(
+        (instrument) => instrument.id === form.instrumentId && instrument.isActive,
+      )
+        ? form.instrumentId
+        : options.defaults.instrumentId;
+      const activeSession = options.sessions.some((session) => session.name === form.sessionName)
+        ? form.sessionName
+        : options.defaults.sessionName;
       setForm(
         createEmptyPlanForm({
           tradingDate: localDateString(),
-          sessionName: form.sessionName,
-          instrumentId: form.instrumentId,
-          accountId: form.accountId === '' ? null : form.accountId,
+          sessionName: activeSession,
+          instrumentId: activeInstrument,
+          accountId: activeAccount === '' ? null : activeAccount,
         }),
       );
       setLinkedTrades([]);
+      setIsDemo(false);
+      setIdentityLabels({ account: null, instrument: null });
       setDirty(false);
     });
   };
@@ -234,6 +294,11 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
           const plan = await bridge.preparation.get(summary.id);
           setForm(planToForm(plan));
           setLinkedTrades(plan.linkedTrades);
+          setIsDemo(plan.isDemo);
+          setIdentityLabels({
+            account: plan.accountAlias ?? plan.accountId,
+            instrument: `${plan.instrumentSymbol} · ${plan.instrumentDisplayName}`,
+          });
           setDirty(false);
         } catch (error) {
           notify({
@@ -253,6 +318,11 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
       const saved = await bridge.preparation.save(formToInput(form));
       setForm(planToForm(saved));
       setLinkedTrades(saved.linkedTrades);
+      setIsDemo(saved.isDemo);
+      setIdentityLabels({
+        account: saved.accountAlias ?? saved.accountId,
+        instrument: `${saved.instrumentSymbol} · ${saved.instrumentDisplayName}`,
+      });
       setDirty(false);
       notify({ type: 'success', messageKey: 'preparation.saved' });
       await refreshRecent();
@@ -445,6 +515,7 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
         description={t('preparation.description')}
         actions={
           <div className="page-actions">
+            {isDemo ? <Badge tone="warning">{t('common.demo')}</Badge> : null}
             <Button onClick={handleNew}>{t('preparation.newPlan')}</Button>
             <Button onClick={handleLoad}>{t('preparation.loadPlan')}</Button>
             <Button variant="primary" onClick={() => void handleSave()} disabled={saving}>
@@ -453,6 +524,12 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
           </div>
         }
       />
+
+      {isDemo ? (
+        <div className="callout warning" role="status">
+          {t('preparation.demoNotice')}
+        </div>
+      ) : null}
 
       {dirty ? (
         <div className="callout warning" role="status">
@@ -509,11 +586,17 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                   value={form.instrumentId}
                   onChange={(event) => changeIdentity({ instrumentId: event.target.value })}
                 >
-                  {options.instruments.map((instrument) => (
+                  {instrumentOptions.map((instrument) => (
                     <option key={instrument.id} value={instrument.id}>
                       {instrument.symbol} · {instrument.displayName}
                     </option>
                   ))}
+                  {form.instrumentId &&
+                  !instrumentOptions.some((instrument) => instrument.id === form.instrumentId) ? (
+                    <option value={form.instrumentId}>
+                      {identityLabels.instrument ?? form.instrumentId}
+                    </option>
+                  ) : null}
                 </select>
               </Field>
               <Field label={t('preparation.identity.account')} htmlFor="plan-account">
@@ -524,11 +607,17 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                   onChange={(event) => changeIdentity({ accountId: event.target.value })}
                 >
                   <option value="">{t('preparation.identity.noAccount')}</option>
-                  {options.accounts.map((account) => (
+                  {accountOptions.map((account) => (
                     <option key={account.id} value={account.id}>
                       {account.accountAlias} · {account.displayName}
                     </option>
                   ))}
+                  {form.accountId &&
+                  !accountOptions.some((account) => account.id === form.accountId) ? (
+                    <option value={form.accountId}>
+                      {identityLabels.account ?? form.accountId}
+                    </option>
+                  ) : null}
                 </select>
               </Field>
               <Field label={t('preparation.identity.status')} htmlFor="plan-status">
@@ -585,7 +674,7 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                     (term) => term.code === form.marketCondition,
                   ) ? (
                     <option value={form.marketCondition} dir="ltr">
-                      {form.marketCondition}
+                      {catalogLabel('market_condition', form.marketCondition)}
                     </option>
                   ) : null}
                 </select>
@@ -606,7 +695,7 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                   {form.dailyStructure &&
                   !termsFor('daily_structure').some((term) => term.code === form.dailyStructure) ? (
                     <option value={form.dailyStructure} dir="ltr">
-                      {form.dailyStructure}
+                      {catalogLabel('daily_structure', form.dailyStructure)}
                     </option>
                   ) : null}
                 </select>
@@ -627,7 +716,7 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                   {form.dailyVwapContext &&
                   !termsFor('vwap_context').some((term) => term.code === form.dailyVwapContext) ? (
                     <option value={form.dailyVwapContext} dir="ltr">
-                      {form.dailyVwapContext}
+                      {catalogLabel('vwap_context', form.dailyVwapContext)}
                     </option>
                   ) : null}
                 </select>
@@ -650,7 +739,7 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                     (term) => term.code === form.previousWeekVwapContext,
                   ) ? (
                     <option value={form.previousWeekVwapContext} dir="ltr">
-                      {form.previousWeekVwapContext}
+                      {catalogLabel('vwap_context', form.previousWeekVwapContext)}
                     </option>
                   ) : null}
                 </select>
@@ -671,7 +760,7 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                   {form.newsRisk &&
                   !termsFor('news_risk').some((term) => term.code === form.newsRisk) ? (
                     <option value={form.newsRisk} dir="ltr">
-                      {form.newsRisk}
+                      {catalogLabel('news_risk', form.newsRisk)}
                     </option>
                   ) : null}
                 </select>
@@ -844,9 +933,26 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                         ? t('common.notAvailable')
                         : formatting.moneyMicros(trade.netPnlMicros)}
                     </span>
+                    {trade.isDemo ? <Badge tone="warning">{t('common.demo')}</Badge> : null}
                     {trade.archived ? (
                       <Badge tone="muted">{t('journal.filters.archived')}</Badge>
                     ) : null}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${t('preparation.linked.openTrade')} ${trade.positionId}`}
+                      onClick={() =>
+                        onOpenJournal?.({
+                          fromDate: form.tradingDate,
+                          toDate: form.tradingDate,
+                          search: trade.positionId,
+                          demo: trade.isDemo ? 'include' : undefined,
+                          archived: trade.archived ? 'include' : undefined,
+                        })
+                      }
+                    >
+                      {t('preparation.linked.openTrade')}
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -925,6 +1031,11 @@ export function PreparationScreen({ onOpenJournal }: ScreenProps) {
                       <span className="muted">
                         {statusLabel(summary.status)} ·{' '}
                         {t('preparation.recent.trades', { count: summary.linkedTradeCount })}
+                      </span>
+                      <span className="muted">
+                        {t('preparation.recent.updated', {
+                          time: formatting.dateTime(summary.updatedAtUtc),
+                        })}
                       </span>
                     </button>
                   </li>

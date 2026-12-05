@@ -21,6 +21,7 @@ describe('daily preparation UI', () => {
     await user.selectOptions(screen.getByLabelText('Market condition / regime'), 'trend');
     await user.selectOptions(screen.getByLabelText('Daily structure'), 'balanced');
     await user.selectOptions(screen.getByLabelText('News / event risk'), 'high_impact');
+    await user.selectOptions(screen.getByLabelText('Previous week VWAP'), 'not_relevant');
     await user.type(screen.getByTestId('plan-scenarios'), 'Acceptance above ONH');
 
     await user.click(screen.getAllByRole('button', { name: /Add level/ })[0]!);
@@ -29,9 +30,11 @@ describe('daily preparation UI', () => {
 
     await user.selectOptions(screen.getByTestId('checklist-state-key_levels'), 'yes');
     await user.type(screen.getByTestId('checklist-note-key_levels'), 'Levels marked');
+    await user.selectOptions(screen.getByTestId('checklist-state-news_checked'), 'not_applicable');
 
     await user.click(screen.getByRole('button', { name: 'Save plan' }));
     await screen.findByText('Daily plan saved.');
+    await screen.findByText(/Updated /);
 
     await user.click(screen.getByRole('button', { name: 'Dashboard' }));
     await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
@@ -41,10 +44,12 @@ describe('daily preparation UI', () => {
     await waitFor(() => expect(screen.getByTestId('plan-p2p3')).toHaveValue('P3 overhead'));
     expect(screen.getByLabelText('Market condition / regime')).toHaveValue('trend');
     expect(screen.getByLabelText('Daily structure')).toHaveValue('balanced');
+    expect(screen.getByLabelText('Previous week VWAP')).toHaveValue('not_relevant');
     expect(screen.getByLabelText('Important highs / lows Label 1')).toHaveValue('ONH');
     expect(screen.getByLabelText('Important highs / lows Price 1')).toHaveValue('5010');
     expect(screen.getByTestId('checklist-state-key_levels')).toHaveValue('yes');
     expect(screen.getByTestId('checklist-note-key_levels')).toHaveValue('Levels marked');
+    expect(screen.getByTestId('checklist-state-news_checked')).toHaveValue('not_applicable');
 
     await user.selectOptions(screen.getByTestId('language-select'), 'fa');
     await waitFor(() => expect(document.documentElement.dir).toBe('rtl'));
@@ -64,6 +69,7 @@ describe('daily preparation UI', () => {
     expect(screen.getByTestId('checklist-state-key_levels')).toHaveValue('unknown');
     await user.click(screen.getByRole('button', { name: 'Save plan' }));
     await screen.findByText('Daily plan saved.');
+    await screen.findByText(/Updated /);
 
     await user.click(screen.getByRole('button', { name: 'Dashboard' }));
     await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });

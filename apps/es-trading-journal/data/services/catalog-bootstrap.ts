@@ -9,7 +9,7 @@ import type { SetupTypeRepository } from '../repositories/setup-type-repository'
 const REFERENCE_CATALOG_FLAG = 'reference_catalog_seeded_v1';
 const SETUP_TYPES_FLAG = 'setup_types_seeded_v1';
 const SESSIONS_FLAG = 'sessions_seeded_v1';
-const CATALOG_TERMS_FLAG = 'catalog_terms_seeded_v1';
+const CATALOG_TERMS_FLAG = 'catalog_terms_seeded_v2';
 
 const ES_SPEC = {
   tickSizeMicros: 250_000,
@@ -118,7 +118,7 @@ export function ensureReferenceCatalog(deps: ReferenceCatalogDeps): void {
 
     if (!meta.get(CATALOG_TERMS_FLAG) && tableExists(db, 'catalog_terms')) {
       for (const seed of CATALOG_TERM_SEEDS) {
-        if (terms.count(seed.catalogKey) === 0) {
+        if (!terms.findByCode(seed.catalogKey, seed.code)) {
           terms.insert(
             {
               catalogKey: seed.catalogKey,

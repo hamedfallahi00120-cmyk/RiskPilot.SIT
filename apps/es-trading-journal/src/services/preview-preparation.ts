@@ -157,13 +157,14 @@ export function createPreviewPreparationStore(
         reference.instruments.list(),
       ]);
       const activeAccounts = accounts.filter((account) => !account.isDemo && account.isActive);
+      const activeInstruments = instruments.filter((instrument) => instrument.isActive);
       return {
-        accounts: activeAccounts,
-        instruments: instruments.filter((instrument) => instrument.isActive),
+        accounts,
+        instruments,
         sessions,
         terms,
         defaults: {
-          instrumentId: instruments[0]?.id ?? '',
+          instrumentId: activeInstruments[0]?.id ?? '',
           sessionName:
             sessions.find((session) => session.name === 'New York Open')?.name ??
             sessions[0]?.name ??

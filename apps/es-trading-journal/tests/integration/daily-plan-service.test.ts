@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initializeDatabase, type JournalRuntime } from '@data/db/database';
+import { AccountRepository } from '@data/repositories/account-repository';
 import { ServiceError } from '@data/services/service-errors';
 import type { DailyPlanInputPayload } from '@shared/preparation-schemas';
 import type { TradeInputPayload } from '@shared/trade-schemas';
@@ -158,6 +159,29 @@ describe('daily preparation service', () => {
     expect(reopened!.p2P3Context).toBe('P3 overhead');
     expect(reopened!.newsRisk).toBe('high_impact');
     expect(reopened!.maxPlannedTrades).toBe(3);
+
+    const mesId = runtime.instruments.list().find((instrument) => instrument.symbol === 'MES')!.id;
+    const mesPlan = runtime.preparation.save(planInput({ instrumentId: mesId }));
+    expect(mesPlan.id).not.toBe(created.id);
+    expect(
+      runtime.preparation.find({
+        tradingDate: '2026-12-02',
+        sessionName: 'New York Open',
+        accountId: null,
+        instrumentId: mesId,
+      })!.id,
+    ).toBe(mesPlan.id);
+
+    const londonPlan = runtime.preparation.save(planInput({ sessionName: 'London' }));
+    expect(londonPlan.id).not.toBe(created.id);
+    expect(
+      runtime.preparation.find({
+        tradingDate: '2026-12-02',
+        sessionName: 'London',
+        accountId: null,
+        instrumentId: esId,
+      })!.id,
+    ).toBe(londonPlan.id);
   });
 
   it('keeps one trading-day record and links multiple setups/positions without duplicating context', () => {
@@ -236,6 +260,9 @@ describe('daily preparation service', () => {
 
     expect(updated.id).toBe(created.id);
     expect(updated.createdAtUtc).toBe(first.createdAtUtc);
+    expect(Date.parse(updated.updatedAtUtc)).toBeGreaterThanOrEqual(
+      Date.parse(updated.createdAtUtc),
+    );
     expect(updated.scenarioNotes).toBe('Acceptance above ONH, then hold');
     expect(updated.checklist).toEqual([
       { itemId: null, code: 'key_levels', state: 'yes', note: 'Levels marked' },
@@ -369,6 +396,50 @@ describe('daily preparation service', () => {
     expect(runtime.catalogue.sessions()).toContainEqual(
       expect.objectContaining({ id: session.id, isActive: false }),
     );
+    expect(runtime.catalogue.terms({ includeInactive: true })).toContainEqual(
+      expect.objectContaining({ catalogKey: 'vwap_context', code: 'not_relevant' }),
+    );
+
+    const archivedAccount = runtime.accounts.create({
+      displayName: 'Archived Account',
+      accountAlias: 'ARCH-01',
+      baseCurrency: 'USD',
+    });
+    const accountPlan = runtime.preparation.save(
+      planInput({ tradingDate: '2026-12-07', accountId: archivedAccount.id }),
+    );
+    runtime.accounts.archive(archivedAccount.id);
+    const reopenedAccountPlan = runtime.preparation.get(accountPlan.id);
+    expect(reopenedAccountPlan.accountId).toBe(archivedAccount.id);
+    expect(reopenedAccountPlan.accountAlias).toBe('ARCH-01');
+    const updatedAccountPlan = runtime.preparation.save(
+      planInput({
+        id: accountPlan.id,
+        tradingDate: '2026-12-07',
+        accountId: archivedAccount.id,
+        planNotes: 'Edited after account archive',
+      }),
+    );
+    expect(updatedAccountPlan.accountId).toBe(archivedAccount.id);
+    expect(updatedAccountPlan.planNotes).toBe('Edited after account archive');
+
+    const mes = runtime.instruments.list().find((instrument) => instrument.symbol === 'MES');
+    expect(mes).toBeDefined();
+    const mesPlan = runtime.preparation.save(
+      planInput({ tradingDate: '2026-12-08', instrumentId: mes!.id }),
+    );
+    runtime.instruments.archive(mes!.id);
+    const reopenedMesPlan = runtime.preparation.get(mesPlan.id);
+    expect(reopenedMesPlan.instrumentSymbol).toBe('MES');
+    const updatedMesPlan = runtime.preparation.save(
+      planInput({
+        id: mesPlan.id,
+        tradingDate: '2026-12-08',
+        instrumentId: mes!.id,
+        planNotes: 'Edited after instrument archive',
+      }),
+    );
+    expect(updatedMesPlan.instrumentId).toBe(mes!.id);
   });
 
   it('lists plans by date and keeps demo-flagged days out by default', () => {
@@ -389,5 +460,21 @@ describe('daily preparation service', () => {
       includeDemo: true,
     });
     expect(withDemo.map((summary) => summary.tradingDate)).toEqual(['2026-12-06', '2026-12-02']);
+
+    const demoPlan = runtime.preparation.find({
+      tradingDate: '2026-12-06',
+      sessionName: 'New York Open',
+      accountId: null,
+      instrumentId: esId,
+    });
+    expect(demoPlan?.isDemo).toBe(true);
+
+    const demoAccount = new AccountRepository(runtime.db).insert(
+      { displayName: 'Demo account', accountAlias: 'DEMO-01', baseCurrency: 'USD' },
+      { isDemo: true },
+    );
+    expect(() =>
+      runtime.preparation.save(planInput({ tradingDate: '2026-12-09', accountId: demoAccount.id })),
+    ).toThrowError('Select a non-demo account.');
   });
 });

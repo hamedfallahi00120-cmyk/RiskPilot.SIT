@@ -44,6 +44,12 @@ describe('daily plan JSON persistence helpers', () => {
         state: 'no' as const,
         note: null,
       },
+      {
+        itemId: null,
+        code: 'not_applicable_item',
+        state: 'not_applicable' as const,
+        note: null,
+      },
     ];
     expect(parseChecklistJson(serializeChecklist(entries))).toEqual(entries);
     expect(serializeChecklist([])).toBeNull();

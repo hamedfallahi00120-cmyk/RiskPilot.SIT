@@ -81,10 +81,12 @@ export class DailyPlanService {
   constructor(private readonly deps: DailyPlanServiceDeps) {}
 
   options(): PreparationOptions {
-    const accounts = this.deps.accounts.list({ includeDemo: false, includeInactive: false });
-    const instruments = this.deps.instruments.list({ includeInactive: false });
+    const accounts = this.deps.accounts.list({ includeDemo: true, includeInactive: true });
+    const instruments = this.deps.instruments.list({ includeInactive: true });
     const sessions = this.deps.sessions.list();
     const terms = this.deps.terms.list({ includeInactive: true });
+    const activeAccounts = accounts.filter((account) => account.isActive && !account.isDemo);
+    const activeInstruments = instruments.filter((instrument) => instrument.isActive);
     const preferredSession =
       sessions.find((session) => session.name === 'New York Open') ?? sessions[0] ?? null;
     return {
@@ -93,9 +95,9 @@ export class DailyPlanService {
       sessions,
       terms,
       defaults: {
-        instrumentId: instruments[0]?.id ?? '',
+        instrumentId: activeInstruments[0]?.id ?? '',
         sessionName: preferredSession?.name ?? 'New York Open',
-        accountId: accounts[0]?.id ?? null,
+        accountId: activeAccounts[0]?.id ?? null,
       },
     };
   }
@@ -123,17 +125,28 @@ export class DailyPlanService {
         importantHighLow: zoneError,
       });
     }
+    const existingPlan = payload.id ? this.deps.plans.getById(payload.id) : null;
+    if (payload.id && !existingPlan) {
+      throw new ServiceError('NOT_FOUND', 'The daily plan was not found.');
+    }
+    const keepsInstrument = existingPlan?.instrumentId === payload.instrumentId;
     const instrument = this.deps.instruments.get(payload.instrumentId);
-    if (!instrument) {
+    if (!instrument && !keepsInstrument) {
       throw new ServiceError('NOT_FOUND', 'The selected instrument was not found.', {
         instrumentId: 'Select an active instrument.',
       });
     }
     if (payload.accountId) {
       const account = this.deps.accounts.get(payload.accountId);
-      if (!account) {
+      const keepsAccount = existingPlan?.accountId === payload.accountId;
+      if (!account && !keepsAccount) {
         throw new ServiceError('NOT_FOUND', 'The selected account was not found.', {
           accountId: 'Select an active account.',
+        });
+      }
+      if (account?.isDemo && !keepsAccount) {
+        throw new ServiceError('VALIDATION_FAILED', 'Select a non-demo account.', {
+          accountId: 'Demo accounts cannot be used for a real daily plan.',
         });
       }
     }

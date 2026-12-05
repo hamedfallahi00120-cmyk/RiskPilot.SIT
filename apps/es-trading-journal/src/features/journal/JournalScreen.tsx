@@ -65,8 +65,9 @@ export function JournalScreen({ journalIntent }: ScreenProps) {
 
   useEffect(() => {
     if (!journalIntent) return;
-    setFilters({ ...DEFAULT_FILTERS, ...journalIntent.filter });
-    setSearch('');
+    const { search: intentSearch, ...intentFilters } = journalIntent.filter;
+    setFilters({ ...DEFAULT_FILTERS, ...intentFilters });
+    setSearch(intentSearch ?? '');
     setSelected(null);
   }, [journalIntent]);
 

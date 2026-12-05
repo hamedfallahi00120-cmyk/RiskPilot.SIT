@@ -159,6 +159,8 @@ export const en = {
     planLoaded: 'Existing plan loaded.',
     noPlanFound: 'No saved plan for this date, session, instrument, and account.',
     unsaved: 'You have unsaved changes. Save them or use New plan to discard them.',
+    demoNotice:
+      'This is a synthetic demo plan. Demo records are marked and are never included in real performance statistics. Remove demo data in Settings to clear it.',
     noteTitle: 'Planning note',
     note: 'The daily plan records your preparation. It is not a market prediction and the application does not enforce risk limits or entry rules.',
     identity: {
@@ -254,6 +256,7 @@ export const en = {
       emptyTitle: 'No setups linked yet',
       emptyBody: 'Log a trade for this date, session, and instrument and it will appear here.',
       noSetup: 'Unclassified setup',
+      openTrade: 'Open trade',
       openJournal: 'Open trade journal for this date',
     },
     recent: {
@@ -261,6 +264,7 @@ export const en = {
       body: 'Reopen a saved daily plan.',
       empty: 'No saved daily plans yet.',
       trades: '{{count}} linked trades',
+      updated: 'Updated {{time}}',
     },
     discardTitle: 'Discard unsaved changes?',
     discardBody: 'The unsaved plan edits will be discarded. Saved plans are not affected.',
