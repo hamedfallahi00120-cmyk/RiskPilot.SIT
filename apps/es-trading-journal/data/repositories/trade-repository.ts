@@ -172,6 +172,9 @@ interface ReviewRow {
   setup_quality_score: number | null;
   context_accuracy_score: number | null;
   exit_reason: string | null;
+  decisive_evidence: string | null;
+  what_happened: string | null;
+  lesson_learned: string | null;
   quality_class: QualityClass;
   review_notes: string | null;
   what_went_well: string | null;
@@ -302,6 +305,9 @@ function mapReview(row: ReviewRow): TradeReviewRecord {
     setupQualityScore: row.setup_quality_score,
     contextAccuracyScore: row.context_accuracy_score,
     exitReason: row.exit_reason,
+    decisiveEvidence: row.decisive_evidence,
+    whatHappened: row.what_happened,
+    lessonLearned: row.lesson_learned,
     qualityClass: row.quality_class,
     reviewNotes: row.review_notes,
     whatWentWell: row.what_went_well,
@@ -782,8 +788,9 @@ export class TradeRepository {
     const row = this.db
       .prepare(
         `SELECT id, setup_id, position_id, reviewed_at_utc, execution_score, rule_adherence,
-                setup_quality_score, context_accuracy_score, exit_reason, quality_class,
-                review_notes, what_went_well, what_to_improve
+                setup_quality_score, context_accuracy_score, exit_reason, decisive_evidence,
+                what_happened, lesson_learned, quality_class, review_notes, what_went_well,
+                what_to_improve
          FROM trade_reviews WHERE position_id = ? AND deleted_at_utc IS NULL`,
       )
       .get(positionId) as ReviewRow | undefined;
@@ -801,7 +808,8 @@ export class TradeRepository {
           `UPDATE trade_reviews SET
              reviewed_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now'), execution_score = ?,
              rule_adherence = ?, setup_quality_score = ?, context_accuracy_score = ?,
-             exit_reason = ?, quality_class = ?, review_notes = ?, what_went_well = ?,
+             exit_reason = ?, decisive_evidence = ?, what_happened = ?, lesson_learned = ?,
+             quality_class = ?, review_notes = ?, what_went_well = ?,
              what_to_improve = ?, updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ?`,
         )
@@ -811,6 +819,9 @@ export class TradeRepository {
           input.setupQualityScore,
           input.contextAccuracyScore,
           input.exitReason,
+          input.decisiveEvidence,
+          input.whatHappened,
+          input.lessonLearned,
           qualityClass,
           input.reviewNotes,
           input.whatWentWell,
@@ -823,9 +834,10 @@ export class TradeRepository {
       .prepare(
         `INSERT INTO trade_reviews
           (id, setup_id, position_id, reviewed_at_utc, execution_score, rule_adherence,
-           setup_quality_score, context_accuracy_score, exit_reason, quality_class,
-           review_notes, what_went_well, what_to_improve)
-         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           setup_quality_score, context_accuracy_score, exit_reason, decisive_evidence,
+           what_happened, lesson_learned, quality_class, review_notes, what_went_well,
+           what_to_improve)
+         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         uuidv7(),
@@ -836,6 +848,9 @@ export class TradeRepository {
         input.setupQualityScore,
         input.contextAccuracyScore,
         input.exitReason,
+        input.decisiveEvidence,
+        input.whatHappened,
+        input.lessonLearned,
         qualityClass,
         input.reviewNotes,
         input.whatWentWell,
@@ -850,6 +865,26 @@ export class TradeRepository {
          WHERE position_id = ? AND deleted_at_utc IS NULL`,
       )
       .run(positionId);
+  }
+
+  markSetupReviewed(setupId: string): void {
+    this.db
+      .prepare(
+        `UPDATE setups SET status = 'reviewed',
+           updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND status IN ('planned','active')`,
+      )
+      .run(setupId);
+  }
+
+  markSetupActive(setupId: string): void {
+    this.db
+      .prepare(
+        `UPDATE setups SET status = 'active',
+           updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND status = 'reviewed'`,
+      )
+      .run(setupId);
   }
 
   listTrades(filter: TradeListFilter = {}, sort: TradeSort = { field: 'openedAt', direction: 'desc' }): TradeListResult {

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import type { ReviewBundle } from '@shared/review-types';
 import type { TradeDetail } from '@shared/trade-types';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
@@ -10,8 +11,12 @@ import { positionStatusTone, tradeStatusKey } from './trade-status';
 
 interface TradeDetailPanelProps {
   detail: TradeDetail;
+  bundle: ReviewBundle | null;
   archived: boolean;
   onEdit: () => void;
+  onEditReview: () => void;
+  onOpenEvidence: () => void;
+  onOpenPsychology: () => void;
   onArchive: () => void;
   onRestore: () => void;
   onClose: () => void;
@@ -38,8 +43,12 @@ function TriStateValue({ value }: { value: boolean | null }) {
 
 export function TradeDetailPanel({
   detail,
+  bundle,
   archived,
   onEdit,
+  onEditReview,
+  onOpenEvidence,
+  onOpenPsychology,
   onArchive,
   onRestore,
   onClose,
@@ -52,6 +61,8 @@ export function TradeDetailPanel({
       ? (detail.setupTypeNameFa ?? detail.setupTypeNameEn)
       : (detail.setupTypeNameEn ?? detail.setupTypeNameFa);
   const netUnknown = detail.netPnlMicros === null && detail.grossPnlMicros !== null;
+  const reviewAvailable = detail.status === 'closed';
+  const linkedManagersUnavailable = archived || detail.isDemo;
 
   return (
     <Card
@@ -339,7 +350,19 @@ export function TradeDetailPanel({
       </div>
 
       <div className="detail-section">
-        <h3>{t('tradeDetail.reviewTitle')}</h3>
+        <div className="detail-section-head">
+          <h3>{t('tradeDetail.reviewTitle')}</h3>
+          <Button
+            size="sm"
+            onClick={onEditReview}
+            disabled={archived || !reviewAvailable}
+            data-testid="edit-review"
+          >
+            {detail.review ? t('review.edit') : t('review.start')}
+          </Button>
+        </div>
+        <p className="note">{t('review.detailNote')}</p>
+        {!reviewAvailable ? <p className="field-hint">{t('review.closeFirst')}</p> : null}
         {detail.review ? (
           <dl className="detail-grid">
             <div>
@@ -385,6 +408,18 @@ export function TradeDetailPanel({
               </dd>
             </div>
             <div className="field-full">
+              <dt>{t('tradeForm.fields.decisiveEvidence')}</dt>
+              <dd>{detail.review.decisiveEvidence ?? t('common.notRecorded')}</dd>
+            </div>
+            <div className="field-full">
+              <dt>{t('tradeForm.fields.whatHappened')}</dt>
+              <dd>{detail.review.whatHappened ?? t('common.notRecorded')}</dd>
+            </div>
+            <div className="field-full">
+              <dt>{t('tradeForm.fields.lessonLearned')}</dt>
+              <dd>{detail.review.lessonLearned ?? t('common.notRecorded')}</dd>
+            </div>
+            <div className="field-full">
               <dt>{t('tradeForm.fields.reviewNotes')}</dt>
               <dd>{detail.review.reviewNotes ?? t('common.notRecorded')}</dd>
             </div>
@@ -400,6 +435,52 @@ export function TradeDetailPanel({
         ) : (
           <p className="note">{t('tradeDetail.noReview')}</p>
         )}
+      </div>
+
+      <div className="detail-section" data-testid="review-linked">
+        <h3>{t('review.linkedTitle')}</h3>
+        <dl className="detail-grid">
+          <div>
+            <dt>{t('review.evidenceCount')}</dt>
+            <dd>
+              <Ltr>{bundle?.evidence.length ?? 0}</Ltr>
+            </dd>
+          </div>
+          <div>
+            <dt>{t('review.psychologyRecorded')}</dt>
+            <dd className="inline-badges">
+              {bundle && bundle.psychology.length > 0 ? (
+                bundle.psychology.map((record) => (
+                  <Badge key={record.phase} tone="accent">
+                    {t(`psychology.phase.${record.phase}` as never)}
+                  </Badge>
+                ))
+              ) : (
+                <Badge tone="muted">{t('common.notRecorded')}</Badge>
+              )}
+            </dd>
+          </div>
+        </dl>
+        <div className="detail-actions">
+          <Button
+            size="sm"
+            onClick={onOpenEvidence}
+            disabled={linkedManagersUnavailable}
+            data-testid="open-evidence"
+          >
+            {t('review.openEvidence')}
+          </Button>
+          <Button
+            size="sm"
+            onClick={onOpenPsychology}
+            disabled={linkedManagersUnavailable}
+            data-testid="open-psychology"
+          >
+            {t('review.openPsychology')}
+          </Button>
+        </div>
+        {archived ? <p className="field-hint">{t('review.restoreFirst')}</p> : null}
+        {detail.isDemo ? <p className="field-hint">{t('review.demoManagerHint')}</p> : null}
       </div>
 
       {detail.deals.length > 0 ? (

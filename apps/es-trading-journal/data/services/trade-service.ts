@@ -30,6 +30,7 @@ import type { SetupTypeRepository } from '../repositories/setup-type-repository'
 import type { TradeRepository } from '../repositories/trade-repository';
 import type { TradingDayRepository } from '../repositories/trading-day-repository';
 import { ensureDemoInstrument } from './catalog-bootstrap';
+import type { EvidenceService } from './evidence-service';
 import { ServiceError, mapConstraintError } from './service-errors';
 
 export interface TradeServiceDeps {
@@ -41,6 +42,7 @@ export interface TradeServiceDeps {
   tradingDays: TradingDayRepository;
   trades: TradeRepository;
   audit: AuditRepository;
+  evidence: EvidenceService;
 }
 
 interface CreateOptions {
@@ -225,13 +227,7 @@ export class TradeService {
     const transaction = this.deps.db.transaction(() => {
       const demoPositions = 'SELECT id FROM positions WHERE is_demo = 1';
       const demoSetups = 'SELECT id FROM setups WHERE is_demo = 1';
-      const demoReviews = `SELECT id FROM trade_reviews WHERE position_id IN (${demoPositions}) OR setup_id IN (${demoSetups})`;
-      this.deps.db
-        .prepare(
-          `DELETE FROM evidence_files WHERE position_id IN (${demoPositions})
-             OR setup_id IN (${demoSetups}) OR trade_review_id IN (${demoReviews})`,
-        )
-        .run();
+      this.deps.evidence.purgeDemoEvidence();
       this.deps.db
         .prepare(
           `DELETE FROM psychology_reviews WHERE position_id IN (${demoPositions}) OR setup_id IN (${demoSetups})`,

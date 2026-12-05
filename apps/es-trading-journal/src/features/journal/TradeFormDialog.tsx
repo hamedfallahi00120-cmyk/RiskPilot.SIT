@@ -762,6 +762,45 @@ export function TradeFormDialog({
             />
           </Field>
           <Field
+            label={t('tradeForm.fields.decisiveEvidence')}
+            htmlFor="trade-decisive-evidence"
+            className="field-full"
+          >
+            <textarea
+              id="trade-decisive-evidence"
+              className="textarea"
+              rows={2}
+              value={state.review.decisiveEvidence}
+              onChange={(event) => updateReview('decisiveEvidence', event.target.value)}
+            />
+          </Field>
+          <Field
+            label={t('tradeForm.fields.whatHappened')}
+            htmlFor="trade-what-happened"
+            className="field-full"
+          >
+            <textarea
+              id="trade-what-happened"
+              className="textarea"
+              rows={2}
+              value={state.review.whatHappened}
+              onChange={(event) => updateReview('whatHappened', event.target.value)}
+            />
+          </Field>
+          <Field
+            label={t('tradeForm.fields.lessonLearned')}
+            htmlFor="trade-lesson-learned"
+            className="field-full"
+          >
+            <textarea
+              id="trade-lesson-learned"
+              className="textarea"
+              rows={2}
+              value={state.review.lessonLearned}
+              onChange={(event) => updateReview('lessonLearned', event.target.value)}
+            />
+          </Field>
+          <Field
             label={t('tradeForm.fields.setupQualityScore')}
             htmlFor="trade-setup-score"
             error={errors['review.setupQualityScore']}

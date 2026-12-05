@@ -146,6 +146,9 @@ export interface TradeReviewInput {
   setupQualityScore: number | null;
   contextAccuracyScore: number | null;
   exitReason: string | null;
+  decisiveEvidence: string | null;
+  whatHappened: string | null;
+  lessonLearned: string | null;
   reviewNotes: string | null;
   whatWentWell: string | null;
   whatToImprove: string | null;
@@ -236,6 +239,9 @@ export interface TradeReviewRecord {
   setupQualityScore: number | null;
   contextAccuracyScore: number | null;
   exitReason: string | null;
+  decisiveEvidence: string | null;
+  whatHappened: string | null;
+  lessonLearned: string | null;
   qualityClass: QualityClass;
   reviewNotes: string | null;
   whatWentWell: string | null;

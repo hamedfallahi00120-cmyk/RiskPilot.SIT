@@ -1,0 +1,70 @@
+{
+  "phase": 4,
+  "generatedAtUtc": "2026-12-05T20:42:22.332Z",
+  "viewport": {
+    "width": 1480,
+    "height": 1100
+  },
+  "previewUrl": "http://127.0.0.1:4173",
+  "persistence": "in-memory preview bridge (no localStorage, no SQLite writes)",
+  "demoData": "none: the trade, review, psychology check-in, and evidence are entered through the UI",
+  "combinations": [
+    {
+      "name": "en-light",
+      "language": "en",
+      "theme": "light",
+      "colorScheme": "light",
+      "direction": "ltr"
+    },
+    {
+      "name": "en-dark",
+      "language": "en",
+      "theme": "dark",
+      "colorScheme": "dark",
+      "direction": "ltr"
+    },
+    {
+      "name": "fa-rtl-light",
+      "language": "fa",
+      "theme": "light",
+      "colorScheme": "light",
+      "direction": "rtl"
+    },
+    {
+      "name": "fa-rtl-dark",
+      "language": "fa",
+      "theme": "dark",
+      "colorScheme": "dark",
+      "direction": "rtl"
+    }
+  ],
+  "screens": {
+    "trade-review": "Journal trade detail after saving a post-trade review.",
+    "review-dialog": "Post-trade review dialog with process class and financial outcome separated.",
+    "psychology": "Psychology check-in for the before-entry phase with tri-state behaviour flags.",
+    "evidence": "Managed evidence list for the trade with metadata and integrity state.",
+    "evidence-preview": "Evidence preview modal."
+  },
+  "files": [
+    "trade-review-en-light.png",
+    "review-dialog-en-light.png",
+    "psychology-en-light.png",
+    "evidence-en-light.png",
+    "evidence-preview-en-light.png",
+    "trade-review-en-dark.png",
+    "review-dialog-en-dark.png",
+    "psychology-en-dark.png",
+    "evidence-en-dark.png",
+    "evidence-preview-en-dark.png",
+    "trade-review-fa-rtl-light.png",
+    "review-dialog-fa-rtl-light.png",
+    "psychology-fa-rtl-light.png",
+    "evidence-fa-rtl-light.png",
+    "evidence-preview-fa-rtl-light.png",
+    "trade-review-fa-rtl-dark.png",
+    "review-dialog-fa-rtl-dark.png",
+    "psychology-fa-rtl-dark.png",
+    "evidence-fa-rtl-dark.png",
+    "evidence-preview-fa-rtl-dark.png"
+  ]
+}

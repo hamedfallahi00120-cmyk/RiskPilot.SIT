@@ -29,19 +29,21 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(3);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3]);
+    expect(runtime.schemaVersion).toBe(4);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
+    expect(rows[3]?.name).toBe('review_psychology_evidence');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(3);
+    expect(rows[3]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(4);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -49,7 +51,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '3' },
+        { key: 'db_schema_version', value: '4' },
         { key: 'ea_adapter_version', value: 'not_installed' },
       ]),
     );
@@ -60,12 +62,12 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(3);
+    expect(second.schemaVersion).toBe(4);
     second.db.close();
     runtime.db.close();
   });
 
-  it('upgrades a Phase 1 database through Phase 3 without losing data', () => {
+  it('upgrades a Phase 1 database through Phase 4 without losing data', () => {
     const root = tempRoot();
     const phaseOneMigrations = join(root, 'phase-one-migrations');
     mkdirSync(phaseOneMigrations, { recursive: true });
@@ -121,6 +123,44 @@ describe('SQLite bootstrap and migrations', () => {
       .get() as { count: number };
     expect(termCount.count).toBeGreaterThan(0);
     phaseThree.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0004_review_psychology_evidence.up.sql'),
+      join(phaseOneMigrations, '0004_review_psychology_evidence.up.sql'),
+    );
+    const phaseFour = initializeDatabase({
+      dataRoot: join(root, 'data'),
+      migrationsDir: phaseOneMigrations,
+    });
+    expect(phaseFour.schemaVersion).toBe(4);
+    expect(phaseFour.appliedMigrations).toEqual([4]);
+    expect(phaseFour.preferences.get().preferences).toMatchObject({
+      language: 'fa',
+      lastScreen: 'journal',
+    });
+    const evidenceColumns = phaseFour.db.prepare('PRAGMA table_info(evidence_files)').all() as {
+      name: string;
+    }[];
+    expect(evidenceColumns.map((column) => column.name)).toEqual(
+      expect.arrayContaining(['archived_at_utc', 'purged_at_utc']),
+    );
+    const reviewColumns = phaseFour.db.prepare('PRAGMA table_info(trade_reviews)').all() as {
+      name: string;
+    }[];
+    expect(reviewColumns.map((column) => column.name)).toEqual(
+      expect.arrayContaining(['decisive_evidence', 'what_happened', 'lesson_learned']),
+    );
+    const phaseFourIndexes = phaseFour.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all() as { name: string }[];
+    expect(phaseFourIndexes.map((row) => row.name)).toEqual(
+      expect.arrayContaining([
+        'ix_evidence_live',
+        'ix_evidence_hash',
+        'ix_psychology_position_phase',
+      ]),
+    );
+    phaseFour.db.close();
   });
 
   it('rejects a changed migration file after it was applied', () => {
