@@ -9,18 +9,16 @@ import type {
   TradeListResult,
   TradeOptions,
 } from '@shared/trade-types';
-import type {
-  TradeInputPayload,
-  TradeListQueryPayload,
-} from '@shared/trade-schemas';
+import type { TradeInputPayload, TradeListQueryPayload } from '@shared/trade-schemas';
 import { buildDemoTrades } from '@shared/demo-fixtures';
-import {
-  formatZodIssues,
-  tradeInputSchema,
-  tradeListQuerySchema,
-} from '@shared/trade-schemas';
+import { formatZodIssues, tradeInputSchema, tradeListQuerySchema } from '@shared/trade-schemas';
 import { computePositionAggregate } from '@domain/trading/aggregate';
-import type { AggregateExecution, InstrumentSpec, PositionAggregate, TradeSource } from '@domain/trading/types';
+import type {
+  AggregateExecution,
+  InstrumentSpec,
+  PositionAggregate,
+  TradeSource,
+} from '@domain/trading/types';
 import { divRoundHalfUp } from '@domain/trading/units';
 import { uuidv7 } from '@domain/trading/uuid';
 import type { JournalDatabase } from '../db/connection';
@@ -269,7 +267,7 @@ export class TradeService {
     const instrument = this.resolveInstrument(payload.instrumentId);
     this.resolveAccount(payload.accountId);
     this.resolveSetupType(payload.setupTypeId);
-    const spec = toInstrumentSpec(instrument.spec);
+    const spec = this.resolveSpec(instrument, payload);
     const aggregate = this.aggregate(payload, spec);
     this.assertAggregate(payload, aggregate, spec);
 
@@ -352,7 +350,8 @@ export class TradeService {
         this.deps.trades.upsertReview(setupId, positionId, payload.review);
       }
       const detail = this.deps.trades.getTradeDetail(positionId);
-      if (!detail) throw new ServiceError('DATABASE_ERROR', 'The trade could not be read after saving.');
+      if (!detail)
+        throw new ServiceError('DATABASE_ERROR', 'The trade could not be read after saving.');
       this.deps.audit.record({
         action: options.isDemo ? 'trade.create.demo' : 'trade.create',
         entityType: 'position',
@@ -433,12 +432,7 @@ export class TradeService {
         plannedEntryPriceMicros: payload.plannedEntryPriceMicros,
         plannedStopPriceMicros: payload.plannedStopPriceMicros,
         plannedRiskMicros: this.plannedRisk(payload, spec),
-        status:
-          aggregate.status === 'closed'
-            ? payload.review
-              ? 'reviewed'
-              : 'active'
-            : 'active',
+        status: aggregate.status === 'closed' ? (payload.review ? 'reviewed' : 'active') : 'active',
         source: detail.source,
         isDemo: detail.isDemo,
       });
@@ -480,7 +474,8 @@ export class TradeService {
         this.deps.trades.softDeleteReview(id);
       }
       const updated = this.deps.trades.getTradeDetail(id);
-      if (!updated) throw new ServiceError('DATABASE_ERROR', 'The trade could not be read after saving.');
+      if (!updated)
+        throw new ServiceError('DATABASE_ERROR', 'The trade could not be read after saving.');
       this.deps.audit.record({
         action: 'trade.update',
         entityType: 'position',
@@ -602,7 +597,11 @@ export class TradeService {
   }
 
   private plannedRisk(payload: TradeInputPayload, spec: InstrumentSpec | null): number | null {
-    if (!spec || payload.plannedEntryPriceMicros === null || payload.plannedStopPriceMicros === null) {
+    if (
+      !spec ||
+      payload.plannedEntryPriceMicros === null ||
+      payload.plannedStopPriceMicros === null
+    ) {
       return null;
     }
     const distance = Math.abs(payload.plannedEntryPriceMicros - payload.plannedStopPriceMicros);
@@ -618,6 +617,18 @@ export class TradeService {
       ),
     );
     return risk > 0 ? risk : null;
+  }
+
+  private resolveSpec(
+    instrument: InstrumentRecord,
+    payload: TradeInputPayload,
+  ): InstrumentSpec | null {
+    const firstLeg = [...payload.legs].sort(
+      (left, right) => Date.parse(left.occurredAtUtc) - Date.parse(right.occurredAtUtc),
+    )[0];
+    const atUtc = firstLeg?.occurredAtUtc ?? new Date().toISOString();
+    const historical = this.deps.instruments.getSpecAt(instrument.id, atUtc);
+    return toInstrumentSpec(historical ?? instrument.spec);
   }
 
   private resolveInstrument(id: string): InstrumentRecord {

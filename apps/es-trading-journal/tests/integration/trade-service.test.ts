@@ -196,6 +196,37 @@ describe('manual trade lifecycle', () => {
     expect(runtime.trades.list({ filter: {} }).total).toBe(1);
   });
 
+  it('uses the contract specification that was effective at the trade time', () => {
+    const oldTrade = runtime.trades.create(input());
+    expect(oldTrade.initialRiskMicros).toBe(100_000_000);
+
+    const instrument = runtime.instruments.list().find((item) => item.id === esId);
+    expect(instrument?.spec).not.toBeNull();
+    runtime.instruments.versionSpec(esId, {
+      tickSizeMicros: instrument!.spec!.tickSizeMicros,
+      tickValueMicros: 25_000_000,
+      pointValueMicros: 100_000_000,
+      contractMultiplierMicros: instrument!.spec!.contractMultiplierMicros,
+      minQuantityMicros: instrument!.spec!.minQuantityMicros,
+      quantityStepMicros: instrument!.spec!.quantityStepMicros,
+      maxQuantityMicros: instrument!.spec!.maxQuantityMicros,
+      notes: 'Test contract specification revision.',
+    });
+
+    const futureLeg = (side: 'buy' | 'sell', dollars: number, executionType: 'entry' | 'exit') => ({
+      ...leg(side, 1, dollars, 10, executionType),
+      occurredAtUtc: '2027-01-04T14:10:00.000Z',
+    });
+    const revisedTrade = runtime.trades.create(
+      input({
+        tradingDate: '2027-01-04',
+        legs: [futureLeg('buy', 5000, 'entry'), futureLeg('sell', 5001, 'exit')],
+      }),
+    );
+    expect(revisedTrade.initialRiskMicros).toBe(200_000_000);
+    expect(runtime.trades.get(oldTrade.id).initialRiskMicros).toBe(100_000_000);
+  });
+
   it('keeps external order and deal identifiers separate and rejects duplicate deal IDs', () => {
     const firstLeg = leg('buy', 1, 5000, 10);
     const detail = runtime.trades.create(

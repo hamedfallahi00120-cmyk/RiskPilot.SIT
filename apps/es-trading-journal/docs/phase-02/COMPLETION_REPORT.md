@@ -39,6 +39,8 @@
 - Missing commission or fees produce `null` net P/L, never an assumed zero. Missing
   contract specifications produce `null` gross P/L with a warning.
 - Initial risk and R are calculated only when a stop and a contract specification exist.
+  The specification is selected by the earliest execution time, preserving historical
+  results across later spec revisions.
 - Partial exits change status to `partially_closed`; the position closes only when the
   remaining quantity reaches zero.
 - Archive is a soft delete of the position and setup. Executions and reviews are retained
@@ -141,7 +143,7 @@ Commands were run from `apps/es-trading-journal`.
 | `npm run lint`         | Passed (exit 0).                                                  |
 | `npm run typecheck`    | Passed (exit 0) for renderer and Electron configs.                |
 | `npm run format:check` | Passed; all matched files use Prettier style.                     |
-| `npm test -- --run`    | Passed: 11 test files, 74 tests.                                  |
+| `npm test -- --run`    | Passed: 11 test files, 75 tests.                                  |
 | `npm run build`        | Passed; Vite renderer and Electron main/preload bundles produced. |
 | `npm run screenshots`  | Passed; 36 screenshots captured in `docs/phase-02/ui-review/`.    |
 
@@ -154,6 +156,7 @@ Test coverage includes:
 - Corrections as scale-ins.
 - Over-closing and exit-before-entry rejection.
 - Off-tick prices and missing contract specifications.
+- Historical contract-specification selection after a spec revision.
 - Duplicate external position and external deal identifiers.
 - Archive/restore and archived-only filtering.
 - Demo seed, visibility, and removal without deleting real records.

@@ -53,6 +53,8 @@ the instrument contract specification.
 - Realized entry cost is pro-rated to the closed quantity when a position is only
   partially closed.
 - Gross P/L = direction sign × (exit proceeds − realized entry cost).
+- The contract specification is selected by the earliest execution time, so a later
+  specification revision does not rewrite historical results.
 - Gross P/L is `null` when the contract specification is missing. It is never guessed.
 - Net P/L = gross P/L − commission − fees + swap, but only when both commission and fees
   are recorded. A missing value produces `null`, not zero.

@@ -98,9 +98,7 @@ export class InstrumentRepository {
       .all() as SpecRow[];
     const now = new Date();
     return rows.map((row) => {
-      const specs = specRows
-        .filter((spec) => spec.instrument_id === row.id)
-        .map(mapSpec);
+      const specs = specRows.filter((spec) => spec.instrument_id === row.id).map(mapSpec);
       return {
         id: row.id,
         symbol: row.symbol,
@@ -142,6 +140,15 @@ export class InstrumentRepository {
       createdAtUtc: row.created_at_utc,
       updatedAtUtc: row.updated_at_utc,
     };
+  }
+
+  getSpecAt(id: string, atUtc: string): InstrumentSpecRecord | null {
+    const specs = this.db
+      .prepare(
+        `SELECT ${SPEC_COLUMNS} FROM instrument_specs WHERE instrument_id = ? ORDER BY valid_from_utc DESC`,
+      )
+      .all(id) as SpecRow[];
+    return pickCurrentSpec(specs.map(mapSpec), new Date(atUtc));
   }
 
   findBySymbol(symbol: string): InstrumentRecord | null {
