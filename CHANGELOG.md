@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   benchmark. Release QA, security, performance, user, packaging, and deferred-work
   documents are under `apps/es-trading-journal/docs/phase-08/`. A Windows x64 NSIS
   installer was cross-built from the `better-sqlite3` Node-API prebuild; Windows
-  install/first-launch remains an owner/CI gate. No schema migration and no
+  install/first-launch remains an owner gate, and this repository has no GitHub CI for the
+  Phase 8 branch. See `docs/phase-08/RELEASE_GATE.md`. No schema migration and no
   NinjaTrader/Rithmic integration were added.
 - ES Trading Journal Phase 00 package under `docs/ES_Trading_Journal/phase-00/`:
   PRD, technical design, data dictionary, analytics specification, screen/field

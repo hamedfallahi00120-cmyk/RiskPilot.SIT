@@ -47,9 +47,10 @@ to make the suite pass.
 
 ## 3. Release test matrix
 
-Legend: **Pass** = exercised automatically and observed; **Pass (manual smoke)** = exercised
-by launching the packaged app; **Partial** = code path covered but not fault-injected;
-**Not verified** = environment or hardware unavailable.
+Legend: **Pass** = exercised automatically and observed; **Pass (manual smoke)** = the
+**Linux** packaged app was launched and observed (never Windows); **Partial** = code path
+covered but not fault-injected; **Not verified** = environment or hardware unavailable. No
+row in this matrix is a native Windows result.
 
 | Area                       | Scenario                                                                                                               | Result              | Evidence                                                                  |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------- |
