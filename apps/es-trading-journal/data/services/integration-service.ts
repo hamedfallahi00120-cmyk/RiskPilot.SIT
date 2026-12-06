@@ -133,6 +133,16 @@ function issueError(issues: ReconciliationIssue[]): string | null {
   return issues.length > 0 ? issues.map((issue) => issue.message).join(' ') : null;
 }
 
+/**
+ * The journal stores commission and fee as non-negative expenses. A raw MT5 rebate (positive
+ * on the wire) normalizes to a negative internal cost, which the current non-negative cost
+ * schema cannot persist. Detect that case explicitly so the event is rejected with a clear
+ * reason instead of failing a database CHECK constraint.
+ */
+function hasRebateCost(values: Array<number | null | undefined>): boolean {
+  return values.some((value) => value !== null && value !== undefined && value < 0);
+}
+
 export interface IntegrationServiceDeps {
   db: JournalDatabase;
   dataRoot: string;
@@ -927,13 +937,10 @@ export class IntegrationService {
     if (deal.volumeMicros <= 0 || deal.priceMicros <= 0) {
       return rejected('INVALID_DEAL', 'Deal volume and price must be positive.');
     }
-    if (
-      (deal.commissionMicros !== null && deal.commissionMicros < 0) ||
-      (deal.feeMicros !== null && deal.feeMicros < 0)
-    ) {
+    if (hasRebateCost([deal.commissionMicros, deal.feeMicros])) {
       return rejected(
-        'UNSUPPORTED_NEGATIVE_COST',
-        'Negative commission or fee values are not supported by the current cost model.',
+        'UNSUPPORTED_REBATE_COST',
+        'A commission or fee rebate (a positive raw MT5 value) normalizes to a negative journal cost, which the current non-negative cost schema cannot store.',
       );
     }
     const position = this.ensureImportedPosition(
@@ -1124,6 +1131,12 @@ export class IntegrationService {
           'The position snapshot does not contain enough information to create a position.',
         );
       }
+      if (hasRebateCost([snapshot.commissionMicros, snapshot.feeMicros])) {
+        return rejected(
+          'UNSUPPORTED_REBATE_COST',
+          'A position snapshot commission or fee rebate (a positive raw MT5 value) normalizes to a negative journal cost, which the current non-negative cost schema cannot store.',
+        );
+      }
       position = this.ensureImportedPosition(
         source,
         event,
@@ -1199,6 +1212,12 @@ export class IntegrationService {
         entityId: position.id,
         result: { stopsUpdated: Boolean(snapshot.stopLossPriceMicros), snapshotIncomplete: true },
       };
+    }
+    if (hasRebateCost([snapshot.commissionMicros, snapshot.feeMicros])) {
+      return rejected(
+        'UNSUPPORTED_REBATE_COST',
+        'A position snapshot commission or fee rebate (a positive raw MT5 value) normalizes to a negative journal cost, which the current non-negative cost schema cannot store.',
+      );
     }
     this.updatePositionFromSnapshot(
       position,

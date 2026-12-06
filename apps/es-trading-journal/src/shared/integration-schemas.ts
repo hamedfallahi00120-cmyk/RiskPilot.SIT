@@ -43,18 +43,33 @@ function optionalMicros(
   label: string,
   options: { allowNegative?: boolean; allowZero?: boolean } = {},
 ) {
-  return z.union([z.string(), z.number(), z.null(), z.undefined()]).transform((value, ctx) => {
-    if (value === null || value === undefined || value === '') return null;
-    try {
-      return microsValue(value, { label, ...options });
-    } catch (error) {
-      ctx.addIssue({
-        code: 'custom',
-        message: error instanceof Error ? error.message : `${label} is invalid.`,
-      });
-      return z.NEVER;
-    }
-  });
+  return z
+    .union([z.string(), z.number(), z.null(), z.undefined()])
+    .optional()
+    .transform((value, ctx) => {
+      if (value === null || value === undefined || value === '') return null;
+      try {
+        return microsValue(value, { label, ...options });
+      } catch (error) {
+        ctx.addIssue({
+          code: 'custom',
+          message: error instanceof Error ? error.message : `${label} is invalid.`,
+        });
+        return z.NEVER;
+      }
+    });
+}
+
+/**
+ * MT5 reports commission and fee with the broker sign convention: a charge is negative and a
+ * rebate or credit is positive. The journal stores costs with the opposite convention:
+ * positive is an expense and negative is a rebate or credit. Negating exactly once at this
+ * wire boundary maps one convention to the other and keeps a rebate a rebate; Math.abs would
+ * silently turn a credit into an expense. Swap and profit are already signed the same way
+ * internally, so they pass through unchanged.
+ */
+function normalizeMt5Cost(value: number | null): number | null {
+  return value === null ? null : -value;
 }
 
 const isoUtc = z.string().transform((value, ctx) => {
@@ -98,8 +113,8 @@ const dealSchema = z.object({
   entry: z.enum(DEAL_ENTRY_TYPES),
   volume: requiredMicros('Deal volume', { allowZero: false }),
   price: requiredMicros('Deal price', { allowZero: false }),
-  commission: optionalMicros('Deal commission'),
-  fee: optionalMicros('Deal fee'),
+  commission: optionalMicros('Deal commission', { allowNegative: true }),
+  fee: optionalMicros('Deal fee', { allowNegative: true }),
   swap: optionalMicros('Deal swap', { allowNegative: true }),
   profit: optionalMicros('Deal profit', { allowNegative: true }),
   occurred_at: optionalIsoUtc,
@@ -118,8 +133,8 @@ const positionSchema = z.object({
   sl: optionalMicros('Position stop loss', { allowZero: false }),
   tp: optionalMicros('Position take profit', { allowZero: false }),
   realized_pnl: optionalMicros('Position realized P/L', { allowNegative: true }),
-  commission: optionalMicros('Position commission'),
-  fee: optionalMicros('Position fee'),
+  commission: optionalMicros('Position commission', { allowNegative: true }),
+  fee: optionalMicros('Position fee', { allowNegative: true }),
   swap: optionalMicros('Position swap', { allowNegative: true }),
   occurred_at: optionalIsoUtc,
 });
@@ -294,8 +309,8 @@ export function parseIntegrationEventLine(
           entry: value.deal.entry,
           volumeMicros: value.deal.volume,
           priceMicros: value.deal.price,
-          commissionMicros: value.deal.commission,
-          feeMicros: value.deal.fee,
+          commissionMicros: normalizeMt5Cost(value.deal.commission),
+          feeMicros: normalizeMt5Cost(value.deal.fee),
           swapMicros: value.deal.swap,
           profitMicros: value.deal.profit,
           occurredAtUtc: value.deal.occurred_at ?? value.occurred_at,
@@ -318,8 +333,8 @@ export function parseIntegrationEventLine(
           stopLossPriceMicros: value.position.sl,
           takeProfitPriceMicros: value.position.tp,
           realizedPnlMicros: value.position.realized_pnl,
-          commissionMicros: value.position.commission,
-          feeMicros: value.position.fee,
+          commissionMicros: normalizeMt5Cost(value.position.commission),
+          feeMicros: normalizeMt5Cost(value.position.fee),
           swapMicros: value.position.swap,
           occurredAtUtc: value.position.occurred_at ?? value.occurred_at,
         }

@@ -92,6 +92,18 @@ describe('MT5 read-only integration service', () => {
     writeFileSync(join(outboxPath, fileName), `${lines.join('\n')}\n`, 'utf8');
   }
 
+  interface RawWire {
+    deal?: Record<string, unknown> | null;
+    position?: Record<string, unknown> | null;
+  }
+
+  // Rewrites the wire form of an event so a test can set raw MT5 cost signs directly.
+  function rawLine(event: ReturnType<typeof dealEvent>, patch: (wire: RawWire) => void): string {
+    const wire = JSON.parse(eventLine(event)) as RawWire;
+    patch(wire);
+    return JSON.stringify(wire);
+  }
+
   function position(externalId = '7001'): PositionRow {
     return runtime.db
       .prepare('SELECT * FROM positions WHERE external_position_id = ?')
@@ -183,6 +195,217 @@ describe('MT5 read-only integration service', () => {
     expect(row.net_pnl_micros).toBe(1_594_000_000);
     expect(row.initial_stop_price_micros).toBe(5_990_000_000);
     expect(row.initial_risk_micros).toBe(1_000_000_000);
+  });
+
+  it('normalizes negative raw costs across multiple partial closes and computes net P/L once', () => {
+    const entry = dealEvent({
+      occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      deal: dealPayload({
+        ticket: '1001',
+        orderTicket: '9001',
+        positionTicket: '7001',
+        side: 'buy',
+        entry: 'in',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_000_000_000,
+        profitMicros: 0,
+        occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      }),
+      position: positionPayload({
+        stopLossPriceMicros: 5_990_000_000,
+        occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      }),
+    });
+    const partial = dealEvent({
+      occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      deal: dealPayload({
+        ticket: '1002',
+        orderTicket: '9002',
+        positionTicket: '7001',
+        side: 'sell',
+        entry: 'out',
+        volumeMicros: 400_000,
+        priceMicros: 6_010_000_000,
+        profitMicros: 400_000_000,
+        occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      }),
+      position: positionPayload({
+        status: 'partially_closed',
+        volumeClosedMicros: 400_000,
+        occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      }),
+    });
+    const final = dealEvent({
+      occurredAtUtc: '2026-12-05T09:30:00.000Z',
+      deal: dealPayload({
+        ticket: '1003',
+        orderTicket: '9003',
+        positionTicket: '7001',
+        side: 'sell',
+        entry: 'out',
+        volumeMicros: 600_000,
+        priceMicros: 6_020_000_000,
+        profitMicros: 1_200_000_000,
+        occurredAtUtc: '2026-12-05T09:30:00.000Z',
+      }),
+      position: positionPayload({
+        status: 'closed',
+        volumeClosedMicros: 1_000_000,
+        occurredAtUtc: '2026-12-05T09:30:00.000Z',
+      }),
+    });
+    const lines = [
+      rawLine(entry, (wire) =>
+        Object.assign(wire.deal!, { commission: '-2.0', fee: '-1.0', swap: '0.0' }),
+      ),
+      rawLine(partial, (wire) =>
+        Object.assign(wire.deal!, { commission: '-1.0', fee: '0.0', swap: '0.0' }),
+      ),
+      rawLine(final, (wire) =>
+        Object.assign(wire.deal!, { commission: '-1.0', fee: '0.0', swap: '-2.0' }),
+      ),
+    ];
+    const firstWire = JSON.parse(lines[0]!) as { deal: { commission: string; fee: string } };
+    expect(firstWire.deal.commission).toBe('-2.0');
+    expect(firstWire.deal.fee).toBe('-1.0');
+    writeEvents('events.jsonl', lines);
+
+    const result = runtime.integration.scan();
+    expect(result.run.status).toBe('completed');
+    expect(result.run.eventsApplied).toBe(3);
+
+    const row = position();
+    expect(row.status).toBe('closed');
+    expect(row.quantity_opened_micros).toBe(1_000_000);
+    expect(row.quantity_closed_micros).toBe(1_000_000);
+    expect(row.gross_pnl_micros).toBe(1_600_000_000);
+    expect(row.commission_micros).toBe(4_000_000);
+    expect(row.fee_micros).toBe(1_000_000);
+    expect(row.swap_micros).toBe(-2_000_000);
+    expect(row.net_pnl_micros).toBe(1_593_000_000);
+  });
+
+  it('keeps missing raw commission and fee unknown instead of zero', () => {
+    const entry = dealEvent({
+      deal: dealPayload({ ticket: '1001', volumeMicros: 1_000_000, priceMicros: 6_000_000_000 }),
+      position: positionPayload({ stopLossPriceMicros: 5_990_000_000 }),
+    });
+    const line = rawLine(entry, (wire) => {
+      delete wire.deal!.commission;
+      delete wire.deal!.fee;
+    });
+    writeEvents('events.jsonl', [line]);
+
+    const result = runtime.integration.scan();
+    expect(result.run.status).toBe('completed');
+    const row = position();
+    expect(row.commission_micros).toBeNull();
+    expect(row.fee_micros).toBeNull();
+    expect(row.net_pnl_micros).toBeNull();
+  });
+
+  it('normalizes raw negative costs on a snapshot-only position', () => {
+    const snapshot = positionEvent({
+      eventType: 'position.closed',
+      occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      position: positionPayload({
+        status: 'closed',
+        volumeInitialMicros: 1_000_000,
+        volumeCurrentMicros: 0,
+        volumeClosedMicros: 1_000_000,
+        entryPriceMicros: 6_000_000_000,
+        exitPriceMicros: 6_010_000_000,
+        realizedPnlMicros: 500_000_000,
+        stopLossPriceMicros: null,
+        occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      }),
+    });
+    const line = rawLine(snapshot, (wire) =>
+      Object.assign(wire.position!, {
+        commission: '-2.0',
+        fee: '-1.0',
+        swap: '-0.5',
+        realized_pnl: '500.0',
+      }),
+    );
+    writeEvents('events.jsonl', [line]);
+
+    const result = runtime.integration.scan();
+    expect(result.run.status).toBe('completed');
+    const row = position();
+    expect(row.status).toBe('closed');
+    expect(row.gross_pnl_micros).toBe(500_000_000);
+    expect(row.commission_micros).toBe(2_000_000);
+    expect(row.fee_micros).toBe(1_000_000);
+    expect(row.swap_micros).toBe(-500_000);
+    expect(row.net_pnl_micros).toBe(496_500_000);
+  });
+
+  it('reconciles deal-level and snapshot-level costs after the same normalization', () => {
+    const entry = dealEvent({
+      occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      deal: dealPayload({
+        ticket: '1001',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_000_000_000,
+        occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      }),
+      position: positionPayload({
+        stopLossPriceMicros: 5_990_000_000,
+        occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      }),
+    });
+    const snapshot = positionEvent({
+      eventType: 'position.modified',
+      occurredAtUtc: '2026-12-05T08:35:00.000Z',
+      position: positionPayload({
+        status: 'open',
+        volumeInitialMicros: 1_000_000,
+        volumeCurrentMicros: 1_000_000,
+        volumeClosedMicros: 0,
+        entryPriceMicros: 6_000_000_000,
+        occurredAtUtc: '2026-12-05T08:35:00.000Z',
+      }),
+    });
+    const entryLine = rawLine(entry, (wire) =>
+      Object.assign(wire.deal!, { commission: '-2.0', fee: '-1.0', swap: '0.0' }),
+    );
+    const snapshotLine = rawLine(snapshot, (wire) =>
+      Object.assign(wire.position!, { commission: '-2.0', fee: '-1.0', swap: '0.0' }),
+    );
+    writeEvents('events.jsonl', [entryLine, snapshotLine]);
+
+    const scan = runtime.integration.scan();
+    expect(scan.run.status).toBe('completed');
+    const result = runtime.integration.reconcile();
+    expect(result.positionsWithIssues).toBe(0);
+    expect(result.issues.join(' ')).not.toContain('Commission differs');
+    expect(result.issues.join(' ')).not.toContain('Fee differs');
+  });
+
+  it('rejects a raw positive commission rebate that the non-negative cost schema cannot store', () => {
+    const entry = dealEvent({
+      deal: dealPayload({ ticket: '1001', volumeMicros: 1_000_000, priceMicros: 6_000_000_000 }),
+    });
+    const line = rawLine(entry, (wire) =>
+      Object.assign(wire.deal!, { commission: '0.5', fee: '0.0' }),
+    );
+    writeEvents('events.jsonl', [line]);
+
+    const result = runtime.integration.scan();
+    expect(result.run.eventsRejected).toBe(1);
+    const processing = runtime.db
+      .prepare(
+        `SELECT p.status, p.last_error FROM ea_event_processing p
+         JOIN ea_events e ON e.id = p.event_id
+         WHERE e.event_type = 'deal.executed'`,
+      )
+      .get() as { status: string; last_error: string };
+    expect(processing.status).toBe('rejected');
+    expect(processing.last_error).toContain('UNSUPPORTED_REBATE_COST');
+    expect(
+      runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
+    ).toEqual({ count: 0 });
   });
 
   it('does not double count a duplicate event or a repeated file scan', () => {
