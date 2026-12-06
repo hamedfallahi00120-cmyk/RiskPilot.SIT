@@ -211,6 +211,10 @@ export interface PreviewTradeStore {
   instruments: InstrumentBridge;
   setupTypes: SetupTypeBridge;
   positions: Map<string, StoredPosition>;
+  accountRecords: AccountRecord[];
+  instrumentRecords: InstrumentRecord[];
+  setupTypeRecords: SetupTypeRecord[];
+  sessionRecords: SessionDefinitionRecord[];
 }
 
 export function createPreviewTradeStore(): PreviewTradeStore {
@@ -859,5 +863,9 @@ export function createPreviewTradeStore(): PreviewTradeStore {
     instruments: instrumentsBridge,
     setupTypes: setupTypesBridge,
     positions,
+    accountRecords: accounts,
+    instrumentRecords: instruments,
+    setupTypeRecords: setupTypes,
+    sessionRecords: sessions,
   };
 }

@@ -5,6 +5,7 @@ import type {
   InstrumentSpecRecord,
 } from '@shared/trade-types';
 import type { AssetClass, QuantityUnit } from '@domain/trading/types';
+import { pickSpecAt } from '@domain/trading/spec-selection';
 import { divRoundHalfUp, MICROS_PER_UNIT_BIG } from '@domain/trading/units';
 import { uuidv7 } from '@domain/trading/uuid';
 import type { JournalDatabase } from '../db/connection';
@@ -63,20 +64,7 @@ function mapSpec(row: SpecRow): InstrumentSpecRecord {
 }
 
 function pickCurrentSpec(specs: InstrumentSpecRecord[], at: Date): InstrumentSpecRecord | null {
-  if (specs.length === 0) return null;
-  const active = specs
-    .filter((spec) => {
-      const from = Date.parse(spec.validFromUtc);
-      const to = spec.validToUtc ? Date.parse(spec.validToUtc) : Number.POSITIVE_INFINITY;
-      return from <= at.getTime() && to > at.getTime();
-    })
-    .sort((left, right) => Date.parse(right.validFromUtc) - Date.parse(left.validFromUtc));
-  if (active[0]) return active[0];
-  const ascending = [...specs].sort(
-    (left, right) => Date.parse(left.validFromUtc) - Date.parse(right.validFromUtc),
-  );
-  if (at.getTime() < Date.parse(ascending[0]!.validFromUtc)) return ascending[0]!;
-  return ascending[ascending.length - 1]!;
+  return pickSpecAt(specs, at.toISOString());
 }
 
 export interface InsertInstrumentOptions {

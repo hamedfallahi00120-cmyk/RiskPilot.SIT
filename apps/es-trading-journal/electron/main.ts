@@ -15,6 +15,7 @@ import { preferencesPatchSchema } from '@shared/preferences-schema';
 import { registerTradeIpcHandlers } from './trade-handlers';
 import { registerPreparationIpcHandlers } from './preparation-handlers';
 import { registerReviewIpcHandlers } from './review-handlers';
+import { registerAnalyticsIpcHandlers } from './analytics-handlers';
 
 let runtime: JournalRuntime | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -130,6 +131,7 @@ async function bootstrap(): Promise<void> {
   registerTradeIpcHandlers(runtime);
   registerPreparationIpcHandlers(runtime);
   registerReviewIpcHandlers(runtime);
+  registerAnalyticsIpcHandlers(runtime);
   createWindow(initialPreferences);
 
   app.on('activate', () => {

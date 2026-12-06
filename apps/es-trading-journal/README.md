@@ -5,9 +5,9 @@ discretionary intraday trader.
 
 ## Current status
 
-Phase 1 foundation, Phase 2 manual trade core, and Phase 3 daily preparation are merged
-on `main`. Phase 4 trade review, psychology, and chart evidence is implemented on
-`feature/es-journal-phase-04-review-psychology-evidence`:
+Phase 1 foundation, Phase 2 manual trade core, Phase 3 daily preparation, and Phase 4
+trade review, psychology, and chart evidence are merged on `main`. Phase 5 performance
+analytics is implemented on `feature/es-journal-phase-05-performance-analytics`:
 
 - Electron + React + TypeScript desktop shell with stable navigation.
 - English/Persian localization with runtime switching and RTL/LTR layout.
@@ -35,9 +35,20 @@ on `main`. Phase 4 trade review, psychology, and chart evidence is implemented o
   20 MB limit, SHA-256, managed relative paths, preview, integrity checks, archive,
   restore, and confirmed purge.
 - Reusable UI foundation, accessible dialog/focus handling, and toast/error surfaces.
+- Phase 5 performance analytics: documented metric catalogue, closed-position
+  aggregation, net/gross P/L, win rate, profit factor, average win/loss, expectancy in
+  currency and R, realized R, deterministic equity and drawdown, rule-adherence and
+  execution measures, N/coverage, data issues, breakdowns, quality matrix, psychology
+  frequency, and a source-record trace.
+- Dashboard and Performance Analytics filters for date range, account, instrument,
+  source, session, setup, entry location, market condition, context quality, rule
+  adherence, psychology flag, demo data, and small-sample threshold.
+- ES futures and index CFDs stay in separate datasets by default. Money metrics are
+  blocked when a dataset mixes currencies.
 
-Advanced analytics, backup/restore, import/export, and EA ingestion are **not**
-implemented. No NinjaTrader, Rithmic, NT8 API, or trading-control feature exists.
+Backup/restore, import/export, and EA ingestion are **not** implemented. MAE/MFE remain
+unavailable because no price-path data exists. No NinjaTrader, Rithmic, NT8 API, or
+trading-control feature exists.
 
 ## Stack
 
@@ -51,10 +62,9 @@ implemented. No NinjaTrader, Rithmic, NT8 API, or trading-control feature exists
 | Tests           | Vitest + Testing Library + jsdom   |
 | Packaging       | electron-builder (Windows NSIS)    |
 
-Kysely, `decimal.js`, property-based tests, and Playwright Electron E2E are approved
-for the phases that introduce typed financial queries and metric calculations. They
-are not used by Phase 1 because this phase has no financial calculations and only one
-small preference repository. Raw SQL remains confined to the data layer.
+Analytics uses integer micro-unit arithmetic in a tested domain layer. Raw SQL remains
+confined to the data layer. Kysely, `decimal.js`, property-based tests, and Playwright
+Electron E2E remain approved for later phases where their cost is justified.
 
 ## Run locally
 

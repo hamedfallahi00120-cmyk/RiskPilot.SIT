@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Phase 1 foundation, Phase 2 manual trade core, and Phase 3 daily preparation are merged on `main`. Phase 4 trade review, psychology, and chart evidence is implemented on `feature/es-journal-phase-04-review-psychology-evidence` and awaiting owner review.
+**Status:** Phase 1 foundation, Phase 2 manual trade core, Phase 3 daily preparation, and Phase 4 trade review, psychology, and chart evidence are merged on `main`. Phase 5 performance analytics is implemented on `feature/es-journal-phase-05-performance-analytics` and awaiting owner review.
 
 ## Purpose
 

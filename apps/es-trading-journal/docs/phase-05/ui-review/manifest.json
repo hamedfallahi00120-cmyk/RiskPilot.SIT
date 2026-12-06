@@ -1,0 +1,62 @@
+{
+  "phase": 5,
+  "generatedAtUtc": "2026-12-05T22:21:59.332Z",
+  "viewport": {
+    "width": 1480,
+    "height": 1100
+  },
+  "previewUrl": "http://127.0.0.1:4173",
+  "persistence": "in-memory preview bridge (no localStorage, no SQLite writes)",
+  "demoData": "Dashboard uses one real closed trade; analytics screens use synthetic demo records filtered to Demo only",
+  "combinations": [
+    {
+      "name": "en-light",
+      "language": "en",
+      "theme": "light",
+      "colorScheme": "light",
+      "direction": "ltr"
+    },
+    {
+      "name": "en-dark",
+      "language": "en",
+      "theme": "dark",
+      "colorScheme": "dark",
+      "direction": "ltr"
+    },
+    {
+      "name": "fa-rtl-light",
+      "language": "fa",
+      "theme": "light",
+      "colorScheme": "light",
+      "direction": "rtl"
+    },
+    {
+      "name": "fa-rtl-dark",
+      "language": "fa",
+      "theme": "dark",
+      "colorScheme": "dark",
+      "direction": "rtl"
+    }
+  ],
+  "screens": {
+    "dashboard": "Dashboard summary for one real closed trade. Demo records are excluded by default.",
+    "analytics-empty": "Analytics empty state with demo data excluded by default.",
+    "analytics": "Performance Analytics with demo-only data, metric cards, N/coverage, equity curve, breakdowns, quality matrix, psychology, and trace.",
+    "analytics-definitions": "Expanded metric definitions table with formula, unit, required fields, counting unit, and missing-data treatment."
+  },
+  "files": [
+    "dashboard-en-light.png",
+    "analytics-empty-en-light.png",
+    "analytics-en-light.png",
+    "analytics-definitions-en-light.png",
+    "dashboard-en-dark.png",
+    "analytics-en-dark.png",
+    "analytics-definitions-en-dark.png",
+    "dashboard-fa-rtl-light.png",
+    "analytics-fa-rtl-light.png",
+    "analytics-definitions-fa-rtl-light.png",
+    "dashboard-fa-rtl-dark.png",
+    "analytics-fa-rtl-dark.png",
+    "analytics-definitions-fa-rtl-dark.png"
+  ]
+}
