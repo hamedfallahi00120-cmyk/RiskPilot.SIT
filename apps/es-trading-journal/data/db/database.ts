@@ -34,6 +34,7 @@ import { EvidenceService } from '../services/evidence-service';
 import { PsychologyService } from '../services/psychology-service';
 import { ReviewService } from '../services/review-service';
 import { AnalyticsService } from '../services/analytics-service';
+import { DataManagementService } from '../services/data-management-service';
 import { ensureReferenceCatalog } from '../services/catalog-bootstrap';
 
 export interface JournalRuntime {
@@ -49,6 +50,8 @@ export interface JournalRuntime {
   psychology: PsychologyService;
   evidence: EvidenceService;
   analytics: AnalyticsService;
+  data: DataManagementService;
+  audit: AuditRepository;
   schemaVersion: number;
   appliedMigrations: number[];
   dataRoot: string;
@@ -161,6 +164,14 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
         setupTypes: setupTypeRepository,
         sessions,
       }),
+      data: new DataManagementService({
+        db,
+        dataRoot: options.dataRoot,
+        appVersion,
+        schemaVersion,
+        audit,
+      }),
+      audit,
       schemaVersion,
       appliedMigrations,
       dataRoot: options.dataRoot,

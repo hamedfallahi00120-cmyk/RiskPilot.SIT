@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Phase 1 foundation, Phase 2 manual trade core, Phase 3 daily preparation, and Phase 4 trade review, psychology, and chart evidence are merged on `main`. Phase 5 performance analytics is implemented on `feature/es-journal-phase-05-performance-analytics` and awaiting owner review.
+**Status:** Phases 1–5 are merged on `main`. Phase 6 data management, backup, restore, and recovery is implemented on `feature/es-journal-phase-06-data-management` and awaits owner review.
 
 ## Purpose
 
@@ -24,6 +24,7 @@ The exact application layout and technology choice are for Phase 00 to assess an
 ## Source references (owner-provided)
 
 Use these as product/design inputs when present:
+
 - `docs/ES_Trading_Journal/ES_Trading_Journal_Developer_Handoff_FA.md` — product and architecture handoff.
 - `docs/ES_Trading_Journal/references/ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html` — visual/interaction blueprint.
 - `PHASE_00_PRODUCT_SPECIFICATION_TECHNICAL_DESIGN.md` through the approved phase prompt set — execution contracts.
@@ -58,6 +59,7 @@ HTML is a prototype and UI reference only. Its LocalStorage implementation is no
 ## Required phase handoff
 
 For each implementation phase (not Phase 00), provide:
+
 - Updated source code and a runnable/testable Windows build when technically achievable at that phase.
 - A UI preview (HTML or app preview) only when that phase changes UI; it must not replace the real app.
 - Tests and a test report, including failures and unrun tests.

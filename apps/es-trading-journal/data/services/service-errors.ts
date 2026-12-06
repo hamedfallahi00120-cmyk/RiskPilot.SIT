@@ -18,17 +18,24 @@ export type ServiceErrorCode =
   | 'EVIDENCE_DELETE_FAILED'
   | 'EVIDENCE_WRITE_FAILED'
   | 'INVALID_PATH'
+  | 'EXPORT_SECRET_DETECTED'
+  | 'BACKUP_FAILED'
+  | 'IMPORT_INVALID'
+  | 'IMPORT_FORMAT_UNSUPPORTED'
+  | 'IMPORT_CONFLICTS'
+  | 'IMPORT_FAILED'
+  | 'RESTORE_INVALID'
+  | 'RESTORE_NOT_CONFIRMED'
+  | 'RESTORE_NO_SPACE'
+  | 'RESTORE_ALREADY_PENDING'
+  | 'STAGING_MISSING'
   | 'DATABASE_ERROR';
 
 export class ServiceError extends Error {
   readonly code: ServiceErrorCode;
   readonly fieldErrors: Record<string, string>;
 
-  constructor(
-    code: ServiceErrorCode,
-    message: string,
-    fieldErrors: Record<string, string> = {},
-  ) {
+  constructor(code: ServiceErrorCode, message: string, fieldErrors: Record<string, string> = {}) {
     super(message);
     this.name = 'ServiceError';
     this.code = code;

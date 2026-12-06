@@ -118,6 +118,28 @@ const bridge: EsJournalBridge = {
     purge: (id) => invokeResult(IPC_CHANNELS.evidencePurge, id),
     check: (id) => invokeResult(IPC_CHANNELS.evidenceCheck, id),
   },
+  dataManagement: {
+    exportJson: () => invokeResult(IPC_CHANNELS.dataExportJson),
+    exportCsv: () => invokeResult(IPC_CHANNELS.dataExportCsv),
+    createBackup: () => invokeResult(IPC_CHANNELS.dataBackupCreate),
+    listBackups: () => invokeResult(IPC_CHANNELS.dataBackupHistory),
+    copyBackup: (fileName) => invokeResult(IPC_CHANNELS.dataBackupCopy, { fileName }),
+    validateBackup: (fileName) => invokeResult(IPC_CHANNELS.dataBackupValidate, { fileName }),
+    pickAndValidateBackup: () => invokeResult(IPC_CHANNELS.dataBackupPickValidate),
+    stageRestore: (fileName) => invokeResult(IPC_CHANNELS.dataRestoreStage, { fileName }),
+    stageRestoreFromPath: (archivePath) =>
+      invokeResult(IPC_CHANNELS.dataRestoreStagePath, { archivePath }),
+    pickAndStageRestore: () => invokeResult(IPC_CHANNELS.dataRestorePickStage),
+    scheduleRestore: (stagingId) =>
+      invokeResult(IPC_CHANNELS.dataRestoreSchedule, { stagingId, confirmation: true }),
+    cancelStaging: (stagingId) => invokeResult(IPC_CHANNELS.dataRestoreCancel, { stagingId }),
+    pickAndPreviewImport: () => invokeResult(IPC_CHANNELS.dataImportPick),
+    applyImport: (sessionId, confirmConflicts = false) =>
+      invokeResult(IPC_CHANNELS.dataImportApply, { sessionId, confirmConflicts }),
+    cancelImport: (sessionId) => invokeResult(IPC_CHANNELS.dataImportCancel, { sessionId }),
+    openBackupFolder: () => invokeResult(IPC_CHANNELS.dataOpenBackupFolder),
+    recoveryStatus: () => invokeResult(IPC_CHANNELS.dataRecoveryStatus),
+  },
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.ping),
 };
 

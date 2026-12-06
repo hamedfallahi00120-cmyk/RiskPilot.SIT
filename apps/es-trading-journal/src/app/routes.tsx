@@ -15,6 +15,7 @@ export const SCREENS: ScreenDefinition[] = [
   { id: 'psychology', labelKey: 'nav.psychology', icon: '◉', group: 'workspace' },
   { id: 'analytics', labelKey: 'nav.analytics', icon: '⌁', group: 'workspace' },
   { id: 'integration', labelKey: 'nav.integration', icon: '⌘', group: 'system' },
+  { id: 'data', labelKey: 'nav.data', icon: '⇅', group: 'system' },
   { id: 'settings', labelKey: 'nav.settings', icon: '⚙', group: 'system' },
 ];
 

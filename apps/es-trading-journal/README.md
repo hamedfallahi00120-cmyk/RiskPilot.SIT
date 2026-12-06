@@ -5,9 +5,9 @@ discretionary intraday trader.
 
 ## Current status
 
-Phase 1 foundation, Phase 2 manual trade core, Phase 3 daily preparation, and Phase 4
-trade review, psychology, and chart evidence are merged on `main`. Phase 5 performance
-analytics is implemented on `feature/es-journal-phase-05-performance-analytics`:
+Phases 1–5 are merged on `main`: foundation, manual trade core, daily preparation, trade
+review, psychology, chart evidence, and performance analytics. Phase 6 data management is
+implemented on `feature/es-journal-phase-06-data-management` and awaits owner review:
 
 - Electron + React + TypeScript desktop shell with stable navigation.
 - English/Persian localization with runtime switching and RTL/LTR layout.
@@ -45,10 +45,15 @@ analytics is implemented on `feature/es-journal-phase-05-performance-analytics`:
   adherence, psychology flag, demo data, and small-sample threshold.
 - ES futures and index CFDs stay in separate datasets by default. Money metrics are
   blocked when a dataset mixes currencies.
+- Phase 6 data management: versioned archival JSON export, flat analytical CSV export,
+  full backup of SQLite plus managed evidence with a hashed manifest, validation before
+  restore, staging and rollback safety, restart-applied restore, safe import with preview,
+  duplicate detection, conflict reporting, incomplete-record handling, and local backup
+  history.
 
-Backup/restore, import/export, and EA ingestion are **not** implemented. MAE/MFE remain
-unavailable because no price-path data exists. No NinjaTrader, Rithmic, NT8 API, or
-trading-control feature exists.
+EA ingestion, cloud backup, remote sync, and account login are **not** implemented.
+MAE/MFE remain unavailable because no price-path data exists. No NinjaTrader, Rithmic,
+NT8 API, or trading-control feature exists.
 
 ## Stack
 
@@ -113,7 +118,7 @@ npm run screenshots
 
 `npm run screenshots` builds the app, starts `vite preview`, and captures the Phase 2 UI
 review package in `docs/phase-02/ui-review/`. Phase-specific review packages are captured
-by their scripts, for example `node scripts/capture-phase-04-ui-review.mjs` for Phase 4.
+by their scripts, for example `node scripts/capture-phase-06-ui-review.mjs` for Phase 6.
 Those screenshots use the in-memory preview bridge for visual review only; the production
 SQLite path is verified by the integration tests.
 
@@ -154,6 +159,9 @@ apps/es-trading-journal/
   docs/phase-01/         Phase 1 documentation and UI review
   docs/phase-02/         Phase 2 documentation and UI review
   docs/phase-03/         Phase 3 documentation and UI review
+  docs/phase-04/         Phase 4 documentation and UI review
+  docs/phase-05/         Phase 5 documentation and UI review
+  docs/phase-06/         Phase 6 data management, backup format, recovery guide, UI review
 ```
 
 Boundaries:
@@ -181,6 +189,12 @@ Boundaries:
 - Browser `localStorage` and `sessionStorage` are not used in production code.
 - The SQLite file is not encrypted at rest; it relies on the Windows user account and
   filesystem permissions. No broker credentials are stored.
+- Managed backups live in `%LOCALAPPDATA%/ES-Trading-Journal/backups/` as
+  `.esjournal-backup.tar.gz` archives. Restore staging and recovery state live under
+  `%LOCALAPPDATA%/ES-Trading-Journal/restore/` and are removed after success.
+- Backup and export files never contain account passwords, broker secrets, API keys, or
+  raw authentication tokens. Export and backup creation refuse a payload that contains a
+  credential-like field.
 - Demo records are marked with `is_demo` and source `demo`; they are excluded from the
   default journal list and can be removed as a set without deleting real records.
 - Archive is a soft delete on the position and setup; executions and reviews are retained
@@ -226,15 +240,43 @@ Boundaries:
 - [Phase 3 completion report](docs/phase-03/COMPLETION_REPORT.md)
 - [Phase 3 UI review package](docs/phase-03/UI_REVIEW.md)
 - [Phase 0 package](../../docs/ES_Trading_Journal/phase-00/README.md)
+- [Phase 4 implementation notes](docs/phase-04/README.md)
+- [Phase 4 completion report](docs/phase-04/COMPLETION_REPORT.md)
+- [Phase 5 implementation notes](docs/phase-05/README.md)
+- [Phase 5 completion report](docs/phase-05/COMPLETION_REPORT.md)
+- [Phase 6 implementation notes](docs/phase-06/README.md)
+- [Phase 6 backup format](docs/phase-06/BACKUP_FORMAT.md)
+- [Phase 6 recovery guide](docs/phase-06/RECOVERY_GUIDE.md)
+- [Phase 6 UI review package](docs/phase-06/UI_REVIEW.md)
+
+## Data management
+
+Open **Data Management** from the sidebar or from **Settings & Data**. The screen keeps
+archival JSON, analytical CSV, full backup, restore, and import operations in one place.
+Every operation is local and offline.
+
+- The archival JSON is the only import/restore-capable export. The CSV is a flat
+  analytical view and cannot be restored.
+- A full backup contains `database/journal.db`, `evidence/...`, and `manifest.json` in a
+  gzipped tar archive. The manifest records app, schema, export, metric, and format
+  versions plus file sizes and SHA-256 hashes.
+- Restore validates the archive, manifest, hashes, schema compatibility, paths, database
+  integrity, and free disk space before staging. The live database is replaced only after
+  explicit confirmation and an app restart. A safety backup is created first.
+- Import never overwrites existing rows. Duplicates are skipped, conflicts require
+  explicit confirmation and are skipped, and incomplete or invalid records are reported
+  and skipped.
+
+See [`BACKUP_FORMAT.md`](docs/phase-06/BACKUP_FORMAT.md) and
+[`RECOVERY_GUIDE.md`](docs/phase-06/RECOVERY_GUIDE.md) for the exact contract and
+recovery procedures.
 
 ## Exclusions
 
 The current implementation does not include:
 
-- Advanced analytics, equity curves, or performance dashboards from trade data.
-- Evidence file storage or hashing.
-- Backup, restore, import, or export.
-- Psychology or daily preparation workflows.
-- MetaTrader 5 / RiskPilot ingestion.
+- MetaTrader 5 / RiskPilot ingestion. It is planned as a future read-only integration.
 - NinjaTrader, Rithmic, NT8 APIs, or any NinjaTrader connector.
+- Cloud backup, remote sync, account login, external file sharing, or encryption claims.
 - Order routing, signal generation, copy trading, or live-trading control.
+- MAE/MFE estimates without price-path data.

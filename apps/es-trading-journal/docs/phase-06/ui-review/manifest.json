@@ -1,0 +1,60 @@
+{
+  "phase": 6,
+  "generatedAtUtc": "2026-12-06T05:42:18.999Z",
+  "viewport": {
+    "width": 1480,
+    "height": 1200
+  },
+  "previewUrl": "http://127.0.0.1:4173",
+  "persistence": "in-memory preview bridge (no localStorage, no SQLite writes)",
+  "note": "The preview bridge simulates backup, validation, staging, export, and import results. Real archive validation and restore are covered by the integration tests.",
+  "combinations": [
+    {
+      "name": "en-light",
+      "language": "en",
+      "theme": "light",
+      "colorScheme": "light",
+      "direction": "ltr"
+    },
+    {
+      "name": "en-dark",
+      "language": "en",
+      "theme": "dark",
+      "colorScheme": "dark",
+      "direction": "ltr"
+    },
+    {
+      "name": "fa-rtl-light",
+      "language": "fa",
+      "theme": "light",
+      "colorScheme": "light",
+      "direction": "rtl"
+    },
+    {
+      "name": "fa-rtl-dark",
+      "language": "fa",
+      "theme": "dark",
+      "colorScheme": "dark",
+      "direction": "rtl"
+    }
+  ],
+  "screens": {
+    "data-management": "Data Management with export cards, backup history, validation report, staged restore, import preview, and version information.",
+    "data-management-validation": "Validation report for a simulated backup with compatibility, schema, evidence count, and no issues.",
+    "data-management-import": "Import preview with table-level new/duplicate/conflict/incomplete/invalid counts."
+  },
+  "files": [
+    "data-management-import-en-light.png",
+    "data-management-validation-en-light.png",
+    "data-management-en-light.png",
+    "data-management-import-en-dark.png",
+    "data-management-validation-en-dark.png",
+    "data-management-en-dark.png",
+    "data-management-import-fa-rtl-light.png",
+    "data-management-validation-fa-rtl-light.png",
+    "data-management-fa-rtl-light.png",
+    "data-management-import-fa-rtl-dark.png",
+    "data-management-validation-fa-rtl-dark.png",
+    "data-management-fa-rtl-dark.png"
+  ]
+}

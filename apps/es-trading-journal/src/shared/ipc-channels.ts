@@ -48,6 +48,23 @@ export const IPC_CHANNELS = {
   evidenceRestore: 'evidence:restore',
   evidencePurge: 'evidence:purge',
   evidenceCheck: 'evidence:check',
+  dataExportJson: 'data:export-json',
+  dataExportCsv: 'data:export-csv',
+  dataBackupCreate: 'data:backup-create',
+  dataBackupHistory: 'data:backup-history',
+  dataBackupValidate: 'data:backup-validate',
+  dataBackupPickValidate: 'data:backup-pick-validate',
+  dataBackupCopy: 'data:backup-copy',
+  dataRestoreStage: 'data:restore-stage',
+  dataRestoreStagePath: 'data:restore-stage-path',
+  dataRestorePickStage: 'data:restore-pick-stage',
+  dataRestoreSchedule: 'data:restore-schedule',
+  dataRestoreCancel: 'data:restore-cancel',
+  dataImportPick: 'data:import-pick',
+  dataImportApply: 'data:import-apply',
+  dataImportCancel: 'data:import-cancel',
+  dataRecoveryStatus: 'data:recovery-status',
+  dataOpenBackupFolder: 'data:open-backup-folder',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

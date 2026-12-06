@@ -24,6 +24,7 @@ export const SCREEN_IDS = [
   'psychology',
   'analytics',
   'integration',
+  'data',
   'settings',
 ] as const;
 export type ScreenId = (typeof SCREEN_IDS)[number];
