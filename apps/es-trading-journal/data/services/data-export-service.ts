@@ -1,4 +1,4 @@
-import { findSensitiveKeys } from '@domain/data-management/sensitive';
+import { findSensitiveKeys, findSensitiveText } from '@domain/data-management/sensitive';
 import {
   ARCHIVAL_EXPORT_FORMAT,
   DATA_FORMAT_VERSION,
@@ -23,11 +23,12 @@ export class DataExportService {
   buildArchivalPayload(): ArchivalExportPayload {
     const { tables, recordCounts } = dumpExportTables(this.db);
     const sensitive = findSensitiveKeys(tables);
-    if (sensitive.length > 0) {
+    const sensitiveText = findSensitiveText(tables);
+    if (sensitive.length > 0 || sensitiveText.length > 0) {
       throw new ServiceError(
         'EXPORT_SECRET_DETECTED',
-        'The export was blocked because a record appears to contain a credential field.',
-        { fields: sensitive.join(', ') },
+        'The export was blocked because a record appears to contain a credential field or value.',
+        { fields: [...sensitive, ...sensitiveText].join(', ') },
       );
     }
     const contentSha256 = sha256Buffer(JSON.stringify({ tables, recordCounts }));
@@ -66,6 +67,15 @@ export class DataExportService {
 
   exportCsv(destinationPath: string): CsvExportSummary {
     const rows = readFlatTradeRows(this.db);
+    const sensitive = findSensitiveKeys(rows);
+    const sensitiveText = findSensitiveText(rows);
+    if (sensitive.length > 0 || sensitiveText.length > 0) {
+      throw new ServiceError(
+        'EXPORT_SECRET_DETECTED',
+        'The export was blocked because a record appears to contain a credential field or value.',
+        { fields: [...sensitive, ...sensitiveText].join(', ') },
+      );
+    }
     const csv = rowsToCsv(FLAT_TRADE_COLUMNS, rows);
     const serialized = `\uFEFF${csv}`;
     writeFileAtomic(destinationPath, serialized);

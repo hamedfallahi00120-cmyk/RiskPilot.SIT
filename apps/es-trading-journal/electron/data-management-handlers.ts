@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, shell } from 'electron';
+import { secureHandle } from './ipc-security';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import type { BridgeErrorPayload, BridgeResult } from '@shared/trade-ipc';
 import {
@@ -78,7 +79,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]!;
   };
 
-  ipcMain.handle(IPC_CHANNELS.dataExportJson, async (event) => {
+  secureHandle(IPC_CHANNELS.dataExportJson, async (event) => {
     try {
       const destination = await saveDialog(
         event.sender,
@@ -92,7 +93,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.dataExportCsv, async (event) => {
+  secureHandle(IPC_CHANNELS.dataExportCsv, async (event) => {
     try {
       const destination = await saveDialog(
         event.sender,
@@ -106,20 +107,20 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.dataBackupCreate, () => envelope(() => runtime.data.createBackup()));
-  ipcMain.handle(IPC_CHANNELS.dataBackupHistory, () => envelope(() => runtime.data.listBackups()));
-  ipcMain.handle(IPC_CHANNELS.dataRecoveryStatus, () =>
+  secureHandle(IPC_CHANNELS.dataBackupCreate, () => envelope(() => runtime.data.createBackup()));
+  secureHandle(IPC_CHANNELS.dataBackupHistory, () => envelope(() => runtime.data.listBackups()));
+  secureHandle(IPC_CHANNELS.dataRecoveryStatus, () =>
     envelope(() => runtime.data.recoveryStatus()),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataBackupValidate, (_event, input: unknown) =>
+  secureHandle(IPC_CHANNELS.dataBackupValidate, (_event, input: unknown) =>
     envelope(() => {
       const parsed = dataBackupFileInputSchema.parse(input);
       return runtime.data.validateManagedBackup(parsed.fileName);
     }),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataBackupPickValidate, async (event) => {
+  secureHandle(IPC_CHANNELS.dataBackupPickValidate, async (event) => {
     try {
       const path = await openDialog(event.sender, [
         { name: 'ES Journal backup', extensions: ['gz', 'tgz'] },
@@ -132,7 +133,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.dataBackupCopy, async (event, input: unknown) => {
+  secureHandle(IPC_CHANNELS.dataBackupCopy, async (event, input: unknown) => {
     try {
       const parsed = dataBackupFileInputSchema.parse(input);
       const destination = await saveDialog(event.sender, parsed.fileName, [
@@ -145,21 +146,21 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.dataRestoreStage, (_event, input: unknown) =>
+  secureHandle(IPC_CHANNELS.dataRestoreStage, (_event, input: unknown) =>
     envelope(() => {
       const parsed = dataBackupFileInputSchema.parse(input);
       return runtime.data.stageManagedRestore(parsed.fileName);
     }),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataRestoreStagePath, (_event, input: unknown) =>
+  secureHandle(IPC_CHANNELS.dataRestoreStagePath, (_event, input: unknown) =>
     envelope(() => {
       const parsed = dataArchivePathInputSchema.parse(input);
       return runtime.data.stageRestoreFromPath(parsed.archivePath);
     }),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataRestorePickStage, async (event) => {
+  secureHandle(IPC_CHANNELS.dataRestorePickStage, async (event) => {
     try {
       const path = await openDialog(event.sender, [
         { name: 'ES Journal backup', extensions: ['gz', 'tgz'] },
@@ -172,7 +173,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.dataRestoreSchedule, (_event, input: unknown) =>
+  secureHandle(IPC_CHANNELS.dataRestoreSchedule, (_event, input: unknown) =>
     envelope(() => {
       const parsed = dataRestoreScheduleInputSchema.parse(input);
       const result = runtime.data.scheduleRestore(parsed.stagingId);
@@ -184,7 +185,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataRestoreCancel, (_event, input: unknown) =>
+  secureHandle(IPC_CHANNELS.dataRestoreCancel, (_event, input: unknown) =>
     envelope(() => {
       const parsed = dataStagingInputSchema.parse(input);
       runtime.data.discardStaging(parsed.stagingId);
@@ -192,7 +193,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataImportPick, async (event) => {
+  secureHandle(IPC_CHANNELS.dataImportPick, async (event) => {
     try {
       const path = await openDialog(event.sender, [
         { name: 'JSON export', extensions: ['json'] },
@@ -212,7 +213,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.dataImportApply, (_event, input: unknown) =>
+  secureHandle(IPC_CHANNELS.dataImportApply, (_event, input: unknown) =>
     envelope(() => {
       const parsed = dataImportApplyInputSchema.parse(input);
       const session = importSessions.get(parsed.sessionId);
@@ -232,7 +233,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataImportCancel, (_event, input: unknown) =>
+  secureHandle(IPC_CHANNELS.dataImportCancel, (_event, input: unknown) =>
     envelope(() => {
       const parsed = dataImportSessionInputSchema.parse(input);
       importSessions.delete(parsed.sessionId);
@@ -240,7 +241,7 @@ export function registerDataManagementIpcHandlers(runtime: JournalRuntime): void
     }),
   );
 
-  ipcMain.handle(IPC_CHANNELS.dataOpenBackupFolder, async () => {
+  secureHandle(IPC_CHANNELS.dataOpenBackupFolder, async () => {
     const error = await shell.openPath(runtime.data.backupsDirectory());
     return { ok: true, data: { opened: error === '' } };
   });

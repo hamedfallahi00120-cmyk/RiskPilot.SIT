@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { escapeCsvValue, microsToDecimalString, rowsToCsv } from '@domain/data-management/csv';
 import { evaluateSchemaCompatibility } from '@domain/data-management/manifest';
 import { isSafeArchivePath, isSafeManagedFileName } from '@domain/data-management/paths';
-import { findSensitiveKeys } from '@domain/data-management/sensitive';
+import { findSensitiveKeys, findSensitiveText } from '@domain/data-management/sensitive';
 import { formatBytes } from '@/features/data-management/data-management-view';
 
 describe('data management path safety', () => {
@@ -76,6 +76,27 @@ describe('credential detection', () => {
     );
     expect(findSensitiveKeys({ nested: { access_token: 'x' } })).toContain('$.nested.access_token');
     expect(findSensitiveKeys({ notes: 'No credential here.' })).toEqual([]);
+  });
+
+  it('finds credential-like values embedded in free text', () => {
+    expect(findSensitiveText({ notes: 'login password=hunter2hunter2' })).toEqual(['$.notes']);
+    expect(findSensitiveText({ notes: 'api_key: sk-live-abcdef123456' })).toEqual(['$.notes']);
+    expect(findSensitiveText({ notes: 'Authorization: Bearer abcdefghijklmnop123456' })).toEqual([
+      '$.notes',
+    ]);
+    expect(findSensitiveText({ notes: 'see https://user:secret123@example.com' })).toEqual([
+      '$.notes',
+    ]);
+    expect(
+      findSensitiveText({ configuration_json: '{"note":"refresh_token=abcdefgh12345678"}' }),
+    ).toEqual(['$.configuration_json.note']);
+  });
+
+  it('does not flag ordinary trading notes', () => {
+    expect(findSensitiveText({ notes: 'Waited for the token: pullback at VWAP.' })).toEqual([]);
+    expect(findSensitiveText({ notes: 'The secret sauce was patience.' })).toEqual([]);
+    expect(findSensitiveText({ notes: 'Password reset is not part of this journal.' })).toEqual([]);
+    expect(findSensitiveText({ notes: null, count: 3 })).toEqual([]);
   });
 });
 

@@ -13,7 +13,7 @@ import {
 import { dirname, join, resolve, sep } from 'node:path';
 
 export function writeFileAtomic(destination: string, data: Buffer | string, mode = 0o600): void {
-  mkdirSync(dirname(destination), { recursive: true });
+  mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
   const temporary = `${destination}.${randomUUID()}.tmp`;
   try {
     const fd = openSync(temporary, 'w', mode);
@@ -39,7 +39,7 @@ export function sha256File(path: string): string {
 }
 
 export function ensureDirectory(path: string): void {
-  mkdirSync(path, { recursive: true });
+  mkdirSync(path, { recursive: true, mode: 0o700 });
 }
 
 export function resolveInside(root: string, relativePath: string): string {

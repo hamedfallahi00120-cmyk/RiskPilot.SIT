@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, nativeTheme, session } from 'electron';
+import { app, BrowserWindow, nativeTheme, session } from 'electron';
+import { secureHandle } from './ipc-security';
 import { initializeDatabase, type JournalRuntime } from '@data/db/database';
 import {
   APP_DATA_DIRECTORY,
@@ -31,6 +32,53 @@ let integrationTimer: NodeJS.Timeout | null = null;
 let integrationScanRunning = false;
 
 const INTEGRATION_POLL_MS = 60_000;
+
+function contentSecurityPolicy(): string {
+  const devServerUrl = app.isPackaged ? null : process.env.VITE_DEV_SERVER_URL;
+  return [
+    "default-src 'self'",
+    devServerUrl ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    devServerUrl
+      ? "connect-src 'self' ws://127.0.0.1:5173 http://127.0.0.1:5173"
+      : "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "worker-src 'none'",
+    "media-src 'none'",
+  ].join('; ');
+}
+
+function installSessionSecurity(): void {
+  const defaultSession = session.defaultSession;
+  defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+  defaultSession.setPermissionCheckHandler(() => false);
+  defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [contentSecurityPolicy()],
+      },
+    });
+  });
+}
+
+function installWebContentsGuards(): void {
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (event, target) => {
+      const current = contents.getURL();
+      if (!current || target !== current) event.preventDefault();
+    });
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+  });
+}
 
 function startIntegrationPolling(current: JournalRuntime): void {
   if (integrationTimer) clearInterval(integrationTimer);
@@ -89,8 +137,8 @@ function applyNativeTheme(preference: ThemePreference): void {
 }
 
 function registerIpcHandlers(current: JournalRuntime): void {
-  ipcMain.handle(IPC_CHANNELS.preferencesGet, () => snapshot(current));
-  ipcMain.handle(IPC_CHANNELS.preferencesUpdate, (_event, patch: unknown) => {
+  secureHandle(IPC_CHANNELS.preferencesGet, () => snapshot(current));
+  secureHandle(IPC_CHANNELS.preferencesUpdate, (_event, patch: unknown) => {
     const parsed = preferencesPatchSchema.safeParse(patch);
     if (!parsed.success) {
       throw new Error('The preferences payload is invalid.');
@@ -99,8 +147,8 @@ function registerIpcHandlers(current: JournalRuntime): void {
     applyNativeTheme(updated.theme);
     return snapshot(current);
   });
-  ipcMain.handle(IPC_CHANNELS.appInfo, () => appInfo(current));
-  ipcMain.handle(IPC_CHANNELS.ping, () => ({ ok: true as const, atUtc: new Date().toISOString() }));
+  secureHandle(IPC_CHANNELS.appInfo, () => appInfo(current));
+  secureHandle(IPC_CHANNELS.ping, () => ({ ok: true as const, atUtc: new Date().toISOString() }));
 }
 
 function createWindow(preferences: AppPreferences): void {
@@ -118,6 +166,9 @@ function createWindow(preferences: AppPreferences): void {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      webviewTag: false,
+      navigateOnDragDrop: false,
+      devTools: !app.isPackaged,
       spellcheck: false,
       additionalArguments: [
         `--initial-theme=${preferences.theme}`,
@@ -138,7 +189,7 @@ function createWindow(preferences: AppPreferences): void {
     mainWindow = null;
   });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  const devServerUrl = app.isPackaged ? null : process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
     void mainWindow.loadURL(devServerUrl);
   } else {
@@ -148,16 +199,17 @@ function createWindow(preferences: AppPreferences): void {
 
 async function bootstrap(): Promise<void> {
   app.setAppUserModelId('com.esjournal.desktop');
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
-  });
+  process.umask(0o077);
+  installSessionSecurity();
 
   const dataRoot = resolveDataRoot();
   const restoreOutcome = (() => {
     try {
       return applyPendingRestoreIfAny(dataRoot);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown restore recovery error';
+      const message = redactText(
+        error instanceof Error ? error.message : 'Unknown restore recovery error',
+      );
       console.error(`[restore] ${message}`);
       recoverInterruptedRestore(dataRoot);
       return { applied: false, message };
@@ -173,7 +225,9 @@ async function bootstrap(): Promise<void> {
     try {
       finalizePendingRestore(dataRoot);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'unknown error';
+      const message = redactText(
+        error instanceof Error ? error.message : 'Unknown restore finalize error',
+      );
       console.error(`[restore] Could not finalize the applied restore: ${message}`);
       throw new Error(
         'The restore could not be finalized. The app will close so the pending restore can be recovered safely.',
@@ -211,6 +265,8 @@ const singleInstanceLock = app.requestSingleInstanceLock();
 if (!singleInstanceLock) {
   app.quit();
 } else {
+  app.enableSandbox();
+  installWebContentsGuards();
   app.on('second-instance', () => {
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -221,7 +277,7 @@ if (!singleInstanceLock) {
     .whenReady()
     .then(bootstrap)
     .catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : 'Unknown startup error';
+      const message = redactText(error instanceof Error ? error.message : 'Unknown startup error');
       console.error(`[startup] ${message}`);
       app.quit();
     });

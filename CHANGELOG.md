@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ES Trading Journal Phase 8 release hardening: trusted-sender IPC validation, packaged
+  dev-server rejection, CSP and renderer sandbox guards, `0700`/`0600` local file
+  permissions, SQLite `secure_delete`, redacted main-process errors, credential detection
+  in JSON/CSV/backup exports, release QA matrix tests, and a 2,000-trade performance
+  benchmark. Release QA, security, performance, user, packaging, and deferred-work
+  documents are under `apps/es-trading-journal/docs/phase-08/`. No schema migration and no
+  NinjaTrader/Rithmic integration were added.
 - ES Trading Journal Phase 00 package under `docs/ES_Trading_Journal/phase-00/`:
   PRD, technical design, data dictionary, analytics specification, screen/field
   inventory, open decisions, traceability matrix, and a proposed SQLite schema review

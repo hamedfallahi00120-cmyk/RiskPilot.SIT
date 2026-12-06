@@ -1,0 +1,335 @@
+{
+  "measuredAtUtc": "2026-12-06T10:15:49.329Z",
+  "viewport": {
+    "width": 1024,
+    "height": 700
+  },
+  "checks": 36,
+  "failures": 0,
+  "results": [
+    {
+      "combination": "en-light",
+      "screen": "dashboard",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "preparation",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "journal",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "evidence",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "psychology",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "analytics",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "integration",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "data",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-light",
+      "screen": "settings",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "dashboard",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "preparation",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "journal",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "evidence",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "psychology",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "analytics",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "integration",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "data",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "en-dark",
+      "screen": "settings",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "ltr",
+      "lang": "en",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "dashboard",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "preparation",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "journal",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "evidence",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "psychology",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "analytics",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "integration",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "data",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-light",
+      "screen": "settings",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "dashboard",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "preparation",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "journal",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "evidence",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "psychology",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "analytics",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "integration",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "data",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    },
+    {
+      "combination": "fa-dark",
+      "screen": "settings",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "dir": "rtl",
+      "lang": "fa",
+      "overflow": false
+    }
+  ]
+}

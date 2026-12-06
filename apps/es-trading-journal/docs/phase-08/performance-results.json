@@ -1,0 +1,22 @@
+{
+  "measuredAtUtc": "2026-12-06T10:08:33.516Z",
+  "environment": {
+    "node": "v24.22.3",
+    "platform": "linux",
+    "arch": "x64",
+    "cpuCount": 4,
+    "totalMemoryMb": 15990
+  },
+  "tradeCount": 2000,
+  "startupMs": 50,
+  "seedMs": 7317,
+  "listMs": 12,
+  "analyticsReportMs": 45,
+  "csvExportMs": 53,
+  "backupMs": 725,
+  "listRows": 500,
+  "analyticsN": 2000,
+  "csvBytes": 531942,
+  "backupBytes": 1355737,
+  "databaseBytes": 7168000
+}

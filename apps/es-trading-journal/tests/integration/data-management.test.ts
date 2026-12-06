@@ -164,6 +164,19 @@ describe('data management exports', () => {
     expect(() => runtime.data.createBackup()).toThrow(ServiceError);
   });
 
+  it('blocks an export when free text contains a credential-like value', () => {
+    runtime.db
+      .prepare(
+        `INSERT INTO integration_sources (id, source_type, display_name, platform, configuration_json)
+         VALUES ('018f1f7e-7b3a-7c4d-8e2f-1234567890ac', 'manual', 'unsafe text', 'manual', '{"note":"login password=hunter2hunter2"}')`,
+      )
+      .run();
+    const path = join(root, 'blocked-text.json');
+    expect(() => runtime.data.exportJson(path)).toThrow(ServiceError);
+    expect(existsSync(path)).toBe(false);
+    expect(() => runtime.data.createBackup()).toThrow(ServiceError);
+  });
+
   it('formats micros exactly for analytical CSV values', () => {
     expect(microsToDecimalString(5000000000)).toBe('5000');
     expect(microsToDecimalString(1234567)).toBe('1.234567');

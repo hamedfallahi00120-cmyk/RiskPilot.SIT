@@ -201,7 +201,7 @@ export function applyPendingRestoreIfAny(dataRoot: string): PendingRestoreOutcom
   try {
     const manifest = readStagedManifest(stagingDir);
     verifyStagedFiles(stagingDir, manifest);
-    mkdirSync(rollbackDir, { recursive: true });
+    mkdirSync(rollbackDir, { recursive: true, mode: 0o700 });
     writeFileAtomic(statePath(dataRoot), `${JSON.stringify(state, null, 2)}\n`);
     swapIn(dataRoot, stagingDir, rollbackDir, manifest);
     state.phase = 'swapped';
@@ -407,7 +407,7 @@ function swapIn(
   for (const entry of manifest.evidence) {
     const source = resolveInside(stagingDir, entry.relativePath);
     const target = resolveInside(dataRoot, entry.relativePath);
-    mkdirSync(dirname(target), { recursive: true });
+    mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
     renameSync(source, target);
   }
 }

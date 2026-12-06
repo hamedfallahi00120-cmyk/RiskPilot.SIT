@@ -1,4 +1,12 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -293,6 +301,140 @@ describe('preferences persistence', () => {
       theme: 'system',
       lastScreen: 'dashboard',
     });
+    runtime.db.close();
+  });
+});
+
+describe('release migration and file-permission checks', () => {
+  it('upgrades a schema-4 database with real records to schema 5 without data loss', () => {
+    const root = tempRoot();
+    const phaseMigrations = join(root, 'migrations');
+    mkdirSync(phaseMigrations, { recursive: true });
+    for (const name of [
+      '0001_initial.up.sql',
+      '0002_manual_trade_core.up.sql',
+      '0003_daily_preparation.up.sql',
+      '0004_review_psychology_evidence.up.sql',
+    ]) {
+      copyFileSync(join(migrationsDir, name), join(phaseMigrations, name));
+    }
+
+    const dataRoot = join(root, 'data');
+    const phaseFour = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseFour.schemaVersion).toBe(4);
+    const es = phaseFour.instruments.list().find((instrument) => instrument.symbol === 'ES')!;
+    const account = phaseFour.accounts.create({
+      displayName: 'Migration test account',
+      accountAlias: 'migration-test',
+      broker: null,
+      server: null,
+      platform: 'manual',
+      environment: 'live',
+      baseCurrency: 'USD',
+      startingBalanceMicros: 10_000_000_000,
+    });
+    const setupType = phaseFour.setupTypes.list()[0]!;
+    const price = (value: number) => Math.round(value * 1_000_000);
+    const quantity = (value: number) => Math.round(value * 1_000_000);
+    const created = phaseFour.trades.create({
+      tradingDate: '2026-12-01',
+      sessionName: 'New York Open',
+      accountId: account.id,
+      instrumentId: es.id,
+      side: 'long',
+      setupTypeId: setupType.id,
+      entryLocation: 'Daily VWAP',
+      contextQuality: 'high',
+      marketCondition: 'Trend',
+      thesisText: 'Auction held the prior high.',
+      invalidationText: null,
+      initialStopPriceMicros: price(4998),
+      plannedEntryPriceMicros: null,
+      plannedStopPriceMicros: null,
+      externalPositionId: null,
+      commissionMicros: price(2.5),
+      feeMicros: 0,
+      swapMicros: null,
+      legs: [
+        {
+          executionType: 'entry',
+          side: 'buy',
+          quantityMicros: quantity(1),
+          priceMicros: price(5000),
+          occurredAtUtc: '2026-12-01T14:10:00.000Z',
+          commissionMicros: null,
+          feeMicros: null,
+          externalOrderId: null,
+          externalDealId: null,
+          notes: null,
+        },
+        {
+          executionType: 'exit',
+          side: 'sell',
+          quantityMicros: quantity(1),
+          priceMicros: price(5001),
+          occurredAtUtc: '2026-12-01T14:20:00.000Z',
+          commissionMicros: null,
+          feeMicros: null,
+          externalOrderId: null,
+          externalDealId: null,
+          notes: null,
+        },
+      ],
+      context: {
+        absorption: true,
+        damPressure: false,
+        bigTrades: false,
+        domConfirmation: false,
+        footprintConfirmation: false,
+        priceReaction: false,
+        volumeProfileContext: null,
+        vwapContext: null,
+        auctionContext: null,
+        notes: null,
+      },
+      review: {
+        executionScore: 8,
+        ruleAdherence: 'followed',
+        setupQualityScore: null,
+        contextAccuracyScore: null,
+        exitReason: null,
+        decisiveEvidence: null,
+        whatHappened: null,
+        lessonLearned: null,
+        reviewNotes: null,
+        whatWentWell: null,
+        whatToImprove: null,
+      },
+    });
+    expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
+    phaseFour.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0005_mt5_readonly_integration.up.sql'),
+      join(phaseMigrations, '0005_mt5_readonly_integration.up.sql'),
+    );
+    const phaseFive = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseFive.schemaVersion).toBe(5);
+    expect(phaseFive.appliedMigrations).toEqual([5]);
+    expect(phaseFive.trades.get(created.id)?.id).toBe(created.id);
+    expect(phaseFive.accounts.list().some((row) => row.id === account.id)).toBe(true);
+    expect(phaseFive.db.pragma('foreign_key_check')).toEqual([]);
+    expect(phaseFive.db.pragma('integrity_check', { simple: true })).toBe('ok');
+    const position = phaseFive.db
+      .prepare('SELECT quantity_opened_micros, quantity_closed_micros FROM positions WHERE id = ?')
+      .get(created.id) as { quantity_opened_micros: number; quantity_closed_micros: number };
+    expect(position.quantity_opened_micros).toBe(quantity(1));
+    expect(position.quantity_closed_micros).toBe(quantity(1));
+    phaseFive.db.close();
+  });
+
+  it('creates the data root and database with restrictive POSIX permissions', () => {
+    if (process.platform === 'win32') return;
+    const root = tempRoot();
+    const runtime = open(root);
+    expect(statSync(root).mode & 0o777).toBe(0o700);
+    expect(statSync(join(root, 'journal.db')).mode & 0o777).toBe(0o600);
     runtime.db.close();
   });
 });

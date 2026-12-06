@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   APP_VERSION,
@@ -69,7 +69,12 @@ export interface InitializeDatabaseOptions {
 
 export function initializeDatabase(options: InitializeDatabaseOptions): JournalRuntime {
   const appVersion = options.appVersion ?? APP_VERSION;
-  mkdirSync(options.dataRoot, { recursive: true });
+  mkdirSync(options.dataRoot, { recursive: true, mode: 0o700 });
+  try {
+    chmodSync(options.dataRoot, 0o700);
+  } catch {
+    // Windows ACLs do not use POSIX modes; the user profile protects the folder there.
+  }
   const db = openDatabase({ filename: join(options.dataRoot, DB_FILENAME) });
   try {
     const runner = new MigrationRunner(db, options.migrationsDir, appVersion);
