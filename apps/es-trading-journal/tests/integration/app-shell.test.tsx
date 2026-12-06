@@ -174,7 +174,7 @@ describe('settings and data management', () => {
     await waitFor(() => expect(document.documentElement.dir).toBe('ltr'));
   });
 
-  it('keeps destructive data actions disabled and clearly labelled', async () => {
+  it('links the settings data card to the Data Management screen', async () => {
     installMatchMedia(false);
     const user = userEvent.setup();
     renderApp({ language: 'en', theme: 'light' });
@@ -182,16 +182,10 @@ describe('settings and data management', () => {
     await user.click(screen.getByRole('button', { name: /Settings & Data/ }));
     await screen.findByRole('heading', { name: 'Settings & Data Management' });
 
-    for (const name of [
-      'Export JSON',
-      'Export CSV',
-      'Import JSON',
-      'Backup',
-      'Restore',
-      'Remove demo data',
-      'Delete all data',
-    ]) {
-      expect(screen.getByRole('button', { name })).toBeDisabled();
-    }
+    await user.click(screen.getByRole('button', { name: 'Open Data Management' }));
+    await screen.findByRole('heading', { level: 1, name: 'Data Management' });
+    expect(screen.getByTestId('export-json')).toBeEnabled();
+    expect(screen.getByTestId('export-csv')).toBeEnabled();
+    expect(screen.getByTestId('create-backup')).toBeEnabled();
   });
 });

@@ -3,6 +3,7 @@ import type { AccountBridge, InstrumentBridge, SetupTypeBridge, TradeBridge } fr
 import type { CatalogueBridge, PreparationBridge } from './preparation-ipc';
 import type { EvidenceBridge, PsychologyBridge, ReviewBridge } from './review-ipc';
 import type { AnalyticsBridge } from './analytics-ipc';
+import type { DataManagementBridge } from './data-management-types';
 
 export interface AppInfo {
   appVersion: string;
@@ -38,6 +39,7 @@ export interface EsJournalBridge {
   psychology: PsychologyBridge;
   evidence: EvidenceBridge;
   analytics: AnalyticsBridge;
+  dataManagement: DataManagementBridge;
   ping(): Promise<{ ok: true; atUtc: string }>;
 }
 

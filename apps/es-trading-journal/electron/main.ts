@@ -16,6 +16,12 @@ import { registerTradeIpcHandlers } from './trade-handlers';
 import { registerPreparationIpcHandlers } from './preparation-handlers';
 import { registerReviewIpcHandlers } from './review-handlers';
 import { registerAnalyticsIpcHandlers } from './analytics-handlers';
+import { registerDataManagementIpcHandlers } from './data-management-handlers';
+import {
+  applyPendingRestoreIfAny,
+  finalizePendingRestore,
+  recoverInterruptedRestore,
+} from '@data/services/restore-service';
 
 let runtime: JournalRuntime | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -120,11 +126,41 @@ async function bootstrap(): Promise<void> {
     callback(false);
   });
 
+  const dataRoot = resolveDataRoot();
+  const restoreOutcome = (() => {
+    try {
+      return applyPendingRestoreIfAny(dataRoot);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown restore recovery error';
+      console.error(`[restore] ${message}`);
+      recoverInterruptedRestore(dataRoot);
+      return { applied: false, message };
+    }
+  })();
+
   runtime = initializeDatabase({
-    dataRoot: resolveDataRoot(),
+    dataRoot,
     migrationsDir: resolveMigrationsDir(),
     appVersion: APP_VERSION,
   });
+  if (restoreOutcome.applied) {
+    try {
+      finalizePendingRestore(dataRoot);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      console.error(`[restore] Could not finalize the applied restore: ${message}`);
+      throw new Error(
+        'The restore could not be finalized. The app will close so the pending restore can be recovered safely.',
+      );
+    }
+  }
+  if (restoreOutcome.applied || restoreOutcome.message) {
+    runtime.audit.record({
+      action: restoreOutcome.applied ? 'data.restore.apply' : 'data.restore.failed',
+      entityType: 'data_backup',
+      details: restoreOutcome,
+    });
+  }
   const initialPreferences = runtime.preferences.get().preferences;
   applyNativeTheme(initialPreferences.theme);
   registerIpcHandlers(runtime);
@@ -132,6 +168,7 @@ async function bootstrap(): Promise<void> {
   registerPreparationIpcHandlers(runtime);
   registerReviewIpcHandlers(runtime);
   registerAnalyticsIpcHandlers(runtime);
+  registerDataManagementIpcHandlers(runtime);
   createWindow(initialPreferences);
 
   app.on('activate', () => {

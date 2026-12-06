@@ -1761,3 +1761,63 @@
   margin: 0 0 8px;
   font-size: 0.95rem;
 }
+
+.validation-panel {
+  margin-block-start: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.validation-panel h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.validation-panel h4 {
+  margin: 12px 0 6px;
+  font-size: 0.85rem;
+}
+
+.issue-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+
+.issue-list li {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-inline-start-width: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.issue-list li.issue-error {
+  border-inline-start-color: var(--red);
+  background: var(--red-soft);
+}
+
+.issue-list li.issue-warning {
+  border-inline-start-color: var(--amber);
+  background: var(--amber-soft);
+}
+
+.table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.notice-banner p {
+  margin: 0;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 84%, #000);
+  border-color: transparent;
+}

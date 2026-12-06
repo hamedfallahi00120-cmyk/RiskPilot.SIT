@@ -17,6 +17,7 @@ import { JournalScreen } from '@/features/journal/JournalScreen';
 import { EvidenceScreen } from '@/features/evidence/EvidenceScreen';
 import { PsychologyScreen } from '@/features/psychology/PsychologyScreen';
 import { AnalyticsScreen } from '@/features/analytics/AnalyticsScreen';
+import { DataManagementScreen } from '@/features/data-management/DataManagementScreen';
 import { IntegrationScreen } from '@/features/integration/IntegrationScreen';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useFormatting } from './providers/FormattingProvider';
@@ -266,6 +267,7 @@ export function AppShell() {
             />
           ) : null}
           {screen === 'analytics' ? <AnalyticsScreen onNavigate={navigate} /> : null}
+          {screen === 'data' ? <DataManagementScreen onNavigate={navigate} /> : null}
           {screen === 'integration' ? <IntegrationScreen onNavigate={navigate} /> : null}
           {screen === 'settings' ? <SettingsScreen onNavigate={navigate} /> : null}
           <footer className="footer-note">

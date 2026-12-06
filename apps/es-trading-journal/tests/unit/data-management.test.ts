@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { escapeCsvValue, microsToDecimalString, rowsToCsv } from '@domain/data-management/csv';
+import { evaluateSchemaCompatibility } from '@domain/data-management/manifest';
+import { isSafeArchivePath, isSafeManagedFileName } from '@domain/data-management/paths';
+import { findSensitiveKeys } from '@domain/data-management/sensitive';
+import { formatBytes } from '@/features/data-management/data-management-view';
+
+describe('data management path safety', () => {
+  it('accepts managed relative paths and rejects traversal, absolute, and drive paths', () => {
+    expect(isSafeArchivePath('evidence/2026/day/chart.png')).toBe(true);
+    expect(isSafeArchivePath('database/journal.db')).toBe(true);
+    expect(isSafeArchivePath('../escape.png')).toBe(false);
+    expect(isSafeArchivePath('evidence/../../escape.png')).toBe(false);
+    expect(isSafeArchivePath('/etc/passwd')).toBe(false);
+    expect(isSafeArchivePath('C:/Windows/system.ini')).toBe(false);
+    expect(isSafeArchivePath('evidence\\chart.png')).toBe(false);
+    expect(isSafeArchivePath('evidence//chart.png')).toBe(false);
+    expect(isSafeArchivePath('evidence/\u0000.png')).toBe(false);
+  });
+
+  it('accepts only plain managed backup file names', () => {
+    expect(isSafeManagedFileName('es-journal-backup-1.tar.gz')).toBe(true);
+    expect(isSafeManagedFileName('../backup.tar.gz')).toBe(false);
+    expect(isSafeManagedFileName('folder/backup.tar.gz')).toBe(false);
+    expect(isSafeManagedFileName('C:\\backup.tar.gz')).toBe(false);
+  });
+});
+
+describe('data management manifest compatibility', () => {
+  it('allows older schemas with pending migrations', () => {
+    const result = evaluateSchemaCompatibility(4, 5);
+    expect(result.compatible).toBe(true);
+    expect(result.migrationsPending).toBe(true);
+    expect(result.issues).toEqual([]);
+  });
+
+  it('rejects a newer schema', () => {
+    const result = evaluateSchemaCompatibility(6, 4);
+    expect(result.compatible).toBe(false);
+    expect(result.issues[0]?.code).toBe('SCHEMA_TOO_NEW');
+  });
+
+  it('rejects invalid schema values', () => {
+    const result = evaluateSchemaCompatibility(0, 4);
+    expect(result.compatible).toBe(false);
+    expect(result.issues[0]?.code).toBe('MANIFEST_INVALID');
+  });
+});
+
+describe('data management CSV formatting', () => {
+  it('escapes commas, quotes, and line breaks', () => {
+    expect(escapeCsvValue('plain')).toBe('plain');
+    expect(escapeCsvValue('a,b')).toBe('"a,b"');
+    expect(escapeCsvValue('a"b')).toBe('"a""b"');
+    expect(escapeCsvValue('a\nb')).toBe('"a\nb"');
+    expect(escapeCsvValue(null)).toBe('');
+  });
+
+  it('formats micros without floating point rounding', () => {
+    expect(microsToDecimalString(0)).toBe('0');
+    expect(microsToDecimalString(1)).toBe('0.000001');
+    expect(microsToDecimalString(5000000000)).toBe('5000');
+    expect(microsToDecimalString(-1)).toBe('-0.000001');
+  });
+
+  it('writes a header and CRLF rows', () => {
+    const csv = rowsToCsv(['a', 'b'], [{ a: 1, b: 'x,y' }]);
+    expect(csv).toBe('a,b\r\n1,"x,y"\r\n');
+  });
+});
+
+describe('credential detection', () => {
+  it('finds nested credential keys and JSON-encoded secrets', () => {
+    expect(findSensitiveKeys({ configuration_json: '{"password":"x"}' })).toContain(
+      '$.configuration_json.password',
+    );
+    expect(findSensitiveKeys({ nested: { access_token: 'x' } })).toContain('$.nested.access_token');
+    expect(findSensitiveKeys({ notes: 'No credential here.' })).toEqual([]);
+  });
+});
+
+describe('byte formatting', () => {
+  it('formats backup sizes', () => {
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(2048)).toBe('2.00 KB');
+    expect(formatBytes(5 * 1024 * 1024)).toBe('5.00 MB');
+  });
+});

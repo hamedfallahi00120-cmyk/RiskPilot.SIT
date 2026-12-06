@@ -34,7 +34,7 @@ const TIMEZONE_LABEL_KEYS: Record<string, string> = {
   'Asia/Tehran': 'preferences.timezoneTehran',
 };
 
-export function SettingsScreen(_props: ScreenProps) {
+export function SettingsScreen({ onNavigate }: ScreenProps) {
   const { t } = useTranslation();
   const { bridge, preferences, appInfo, updatePreferences, resetPreferences, saving } =
     usePreferences();
@@ -94,15 +94,6 @@ export function SettingsScreen(_props: ScreenProps) {
       notify({ type: 'error', messageKey: 'toast.saveError' });
     }
   };
-
-  const dataActions = [
-    'exportJson',
-    'exportCsv',
-    'importJson',
-    'backup',
-    'restore',
-    'deleteAll',
-  ] as const;
 
   return (
     <>
@@ -365,13 +356,10 @@ export function SettingsScreen(_props: ScreenProps) {
 
       <Card title={t('settings.dataTitle')} subtitle={t('settings.dataBody')}>
         <div className="data-actions">
-          {dataActions.map((action) => (
-            <Button key={action} disabled title={t('settings.dataUnavailable')}>
-              {t(`settings.${action}` as never)}
-            </Button>
-          ))}
+          <Button variant="primary" onClick={() => onNavigate('data')}>
+            {t('settings.openDataManagement' as never)}
+          </Button>
         </div>
-        <Badge tone="muted">{t('settings.dataUnavailable')}</Badge>
       </Card>
 
       <div className="settings-grid">
