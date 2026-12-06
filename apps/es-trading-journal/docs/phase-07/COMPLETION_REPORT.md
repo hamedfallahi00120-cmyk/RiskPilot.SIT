@@ -215,3 +215,46 @@ Contracts Phase 8 must reuse:
 - Source identity: `mt5_riskpilot` / `MetaTrader5`.
 - Dataset separation: index CFD is never merged into ES Futures.
 - Migration head: schema version 5, `0005_mt5_readonly_integration`.
+
+## 10. Exact changed/added files
+
+| Status   | Path                                                                           |
+| -------- | ------------------------------------------------------------------------------ |
+| Modified | `ES_TRADING_JOURNAL_START_HERE.md`                                             |
+| Modified | `apps/es-trading-journal/data/db/database.ts`                                  |
+| Added    | `apps/es-trading-journal/data/migrations/0005_mt5_readonly_integration.up.sql` |
+| Added    | `apps/es-trading-journal/data/repositories/integration-repository.ts`          |
+| Added    | `apps/es-trading-journal/data/services/integration-log.ts`                     |
+| Added    | `apps/es-trading-journal/data/services/integration-service.ts`                 |
+| Modified | `apps/es-trading-journal/data/services/journal-data.ts`                        |
+| Modified | `apps/es-trading-journal/data/services/service-errors.ts`                      |
+| Added    | `apps/es-trading-journal/docs/phase-07/COMPLETION_REPORT.md`                   |
+| Added    | `apps/es-trading-journal/docs/phase-07/DEPLOYMENT_GUIDE.md`                    |
+| Added    | `apps/es-trading-journal/docs/phase-07/EVENT_CONTRACT.md`                      |
+| Added    | `apps/es-trading-journal/docs/phase-07/FAILURE_MODES.md`                       |
+| Added    | `apps/es-trading-journal/docs/phase-07/README.md`                              |
+| Added    | `apps/es-trading-journal/docs/phase-07/SOURCE_CAPABILITY_AUDIT.md`             |
+| Added    | `apps/es-trading-journal/domain/integration/reconcile.ts`                      |
+| Added    | `apps/es-trading-journal/domain/integration/redact.ts`                         |
+| Added    | `apps/es-trading-journal/domain/integration/types.ts`                          |
+| Added    | `apps/es-trading-journal/electron/integration-handlers.ts`                     |
+| Modified | `apps/es-trading-journal/electron/main.ts`                                     |
+| Modified | `apps/es-trading-journal/electron/preload.ts`                                  |
+| Modified | `apps/es-trading-journal/src/features/integration/IntegrationScreen.tsx`       |
+| Modified | `apps/es-trading-journal/src/i18n/locales/en.ts`                               |
+| Modified | `apps/es-trading-journal/src/i18n/locales/fa.ts`                               |
+| Modified | `apps/es-trading-journal/src/services/preview-bridge.ts`                       |
+| Added    | `apps/es-trading-journal/src/services/preview-integration.ts`                  |
+| Modified | `apps/es-trading-journal/src/services/preview-trades.ts`                       |
+| Modified | `apps/es-trading-journal/src/shared/constants.ts`                              |
+| Added    | `apps/es-trading-journal/src/shared/integration-schemas.ts`                    |
+| Added    | `apps/es-trading-journal/src/shared/integration-types.ts`                      |
+| Modified | `apps/es-trading-journal/src/shared/ipc-channels.ts`                           |
+| Modified | `apps/es-trading-journal/src/shared/ipc.ts`                                    |
+| Added    | `apps/es-trading-journal/tests/fixtures/mt5-events.ts`                         |
+| Modified | `apps/es-trading-journal/tests/integration/data-management.test.ts`            |
+| Modified | `apps/es-trading-journal/tests/integration/database.test.ts`                   |
+| Added    | `apps/es-trading-journal/tests/integration/integration-service.test.ts`        |
+| Added    | `apps/es-trading-journal/tests/integration/integration-ui.test.tsx`            |
+| Modified | `apps/es-trading-journal/tests/setup.ts`                                       |
+| Added    | `apps/es-trading-journal/tests/unit/integration-reconcile.test.ts`             |
