@@ -26,6 +26,15 @@ bridge is offline.
 | Renderer                           | `src/features/integration/IntegrationScreen.tsx`, `src/services/preview-integration.ts`, `src/shared/integration-schemas.ts`                                             |
 | Tests                              | `tests/integration/integration-service.test.ts`, `tests/integration/integration-ui.test.tsx`, `tests/unit/integration-reconcile.test.ts`, `tests/fixtures/mt5-events.ts` |
 
+## Provider boundary
+
+The provider-neutral boundary is the versioned event envelope stored in `ea_events` plus
+explicit source, account, and instrument mapping. MT5-specific validation is isolated in
+`src/shared/integration-schemas.ts`; MT5-specific reconciliation is isolated in
+`data/services/integration-service.ts`. No speculative NinjaTrader/Rithmic interface or
+placeholder class is added. A future adapter can reuse the same envelope, mapping,
+idempotency, and raw-payload rules.
+
 ## Non-goals
 
 This phase does not route orders, change SL/TP, alter EA risk settings, relay through the

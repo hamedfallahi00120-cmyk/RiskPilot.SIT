@@ -19,7 +19,7 @@ The journal-side adapter and contract are implemented and tested with synthetic 
 The EA-side emitter is **blocked** until the owner supplies the current `.mq5` source (or
 the relevant `OnTradeTransaction` / history code) and confirms the target MT5 build.
 
-## 2. Verified MT5 capabilities used by the contract
+## 2. Documented MT5 capabilities used by the contract (not live-verified)
 
 MT5's documented MQL5 API provides the following read-only data. The adapter does not
 require any undocumented API.

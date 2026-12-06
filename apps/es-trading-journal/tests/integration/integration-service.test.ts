@@ -1,10 +1,18 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initializeDatabase, type JournalRuntime } from '@data/db/database';
 import { ServiceError } from '@data/services/service-errors';
-import { dealEvent, dealPayload, eventLine, positionPayload } from '../fixtures/mt5-events';
+import {
+  dealEvent,
+  dealPayload,
+  eventLine,
+  orderEvent,
+  orderPayload,
+  positionEvent,
+  positionPayload,
+} from '../fixtures/mt5-events';
 
 const migrationsDir = join(process.cwd(), 'data', 'migrations');
 
@@ -40,7 +48,7 @@ describe('MT5 read-only integration service', () => {
       displayName: 'MT5 Live',
       accountAlias: 'MT5-USD',
       broker: 'BrokerName',
-      server: 'DemoServer',
+      server: 'BrokerServer',
       platform: 'MetaTrader5',
       environment: 'live',
       baseCurrency: 'USD',
@@ -62,8 +70,8 @@ describe('MT5 read-only integration service', () => {
     });
     runtime.integration.saveAccountMapping({
       broker: 'BrokerName',
-      server: 'DemoServer',
-      accountAlias: 'My-MT5-Demo',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Account',
       accountId: account.id,
     });
     runtime.integration.saveInstrumentMapping({
@@ -198,6 +206,23 @@ describe('MT5 read-only integration service', () => {
     expect(position().quantity_opened_micros).toBe(1_000_000);
   });
 
+  it('runs an explicit historical backfill scan and records the run mode', () => {
+    writeEvents('history.jsonl', [eventLine(dealEvent())]);
+    const result = runtime.integration.backfill();
+    expect(result.run.mode).toBe('backfill');
+    expect(result.run.status).toBe('completed');
+    expect(result.run.eventsApplied).toBe(1);
+    expect(position().status).toBe('open');
+  });
+
+  it('reports the last successful import after a completed scan', () => {
+    expect(runtime.integration.status().lastSuccessfulImportAtUtc).toBeNull();
+    writeEvents('events.jsonl', [eventLine(dealEvent())]);
+    const result = runtime.integration.scan();
+    expect(result.run.status).toBe('completed');
+    expect(runtime.integration.status().lastSuccessfulImportAtUtc).not.toBeNull();
+  });
+
   it('recomputes deterministically when an exit arrives before its entry', () => {
     const exit = dealEvent({
       occurredAtUtc: '2026-12-05T09:00:00.000Z',
@@ -244,6 +269,25 @@ describe('MT5 read-only integration service', () => {
     expect(position().quantity_opened_micros).toBe(1_000_000);
     expect(position().quantity_closed_micros).toBe(400_000);
     expect(position().gross_pnl_micros).toBe(400_000_000);
+  });
+
+  it('flags a position snapshot that reports more closed volume than its deal history', () => {
+    const entry = dealEvent();
+    const closedSnapshot = positionEvent({
+      occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      position: positionPayload({
+        status: 'closed',
+        volumeCurrentMicros: 0,
+        volumeClosedMicros: 100_000,
+        exitPriceMicros: 6_010_000_000,
+        occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      }),
+    });
+    writeEvents('events.jsonl', [eventLine(entry), eventLine(closedSnapshot)]);
+    runtime.integration.scan();
+    const result = runtime.integration.reconcile();
+    expect(result.positionsWithIssues).toBe(1);
+    expect(result.issues.join(' ')).toContain('a close deal may be missing');
   });
 
   it('applies a corrected deal revision without double counting the original', () => {
@@ -300,6 +344,122 @@ describe('MT5 read-only integration service', () => {
     expect(position().quantity_closed_micros).toBe(400_000);
   });
 
+  it('stores an order lifecycle event with its source state and revision', () => {
+    writeEvents('orders.jsonl', [
+      eventLine(dealEvent()),
+      eventLine(
+        orderEvent({
+          eventType: 'order.updated',
+          revision: 2,
+          order: orderPayload({
+            sourceState: 'FILLED',
+            status: 'filled',
+            stopLossPriceMicros: 5_990_000_000,
+          }),
+        }),
+      ),
+    ]);
+    const result = runtime.integration.scan();
+    expect(result.run.eventsApplied).toBe(2);
+    const order = runtime.db
+      .prepare('SELECT * FROM orders WHERE external_order_id = ?')
+      .get('9001') as {
+      source_state: string;
+      source_revision: number;
+      status: string;
+      stop_price_micros: number | null;
+    };
+    expect(order.source_state).toBe('FILLED');
+    expect(order.source_revision).toBe(2);
+    expect(order.status).toBe('filled');
+    expect(order.stop_price_micros).toBeNull();
+  });
+
+  it('rejects a stop-limit order until separate trigger and limit prices are contracted', () => {
+    writeEvents('orders.jsonl', [
+      eventLine(dealEvent()),
+      eventLine(
+        orderEvent({
+          eventType: 'order.created',
+          order: orderPayload({ orderType: 'stop_limit', sourceState: 'PLACED' }),
+        }),
+      ),
+    ]);
+    const result = runtime.integration.scan();
+    expect(result.run.eventsApplied).toBe(1);
+    expect(result.run.eventsRejected).toBe(1);
+    const processing = runtime.db
+      .prepare(
+        `SELECT p.status, p.last_error FROM ea_event_processing p
+         JOIN ea_events e ON e.id = p.event_id
+         WHERE e.event_type = 'order.created'`,
+      )
+      .get() as { status: string; last_error: string };
+    expect(processing.status).toBe('rejected');
+    expect(processing.last_error).toContain('UNSUPPORTED_ORDER_TYPE');
+  });
+
+  it('tracks consecutive failures and recovers after a successful scan', () => {
+    rmSync(outboxPath, { recursive: true, force: true });
+    writeFileSync(outboxPath, 'not a directory', 'utf8');
+    const failed = runtime.integration.scan();
+    expect(failed.run.status).toBe('failed');
+    expect(runtime.integration.status().source?.consecutiveFailures).toBe(1);
+    expect(runtime.integration.status().source?.status).toBe('error');
+
+    rmSync(outboxPath, { force: true });
+    mkdirSync(outboxPath);
+    const recovered = runtime.integration.scan();
+    expect(recovered.run.status).toBe('completed');
+    expect(runtime.integration.status().source?.consecutiveFailures).toBe(0);
+    expect(runtime.integration.status().source?.status).toBe('connected');
+  });
+
+  it('keeps manual journaling usable when the integration is disabled and its outbox is gone', () => {
+    runtime.integration.setEnabled(false);
+    rmSync(outboxPath, { recursive: true, force: true });
+    const es = runtime.instruments
+      .list()
+      .find((instrument) => instrument.symbol === 'ES' && instrument.assetClass === 'futures');
+    if (!es) throw new Error('The seeded ES instrument is missing.');
+    const leg = (executionType: 'entry' | 'exit', side: 'buy' | 'sell', price: number) => ({
+      executionType,
+      side,
+      quantityMicros: 1_000_000,
+      priceMicros: price,
+      occurredAtUtc: '2026-12-05T14:10:00.000Z',
+      commissionMicros: null,
+      feeMicros: null,
+      externalOrderId: null,
+      externalDealId: null,
+      notes: null,
+    });
+    const trade = runtime.trades.create({
+      tradingDate: '2026-12-05',
+      sessionName: 'New York Open',
+      accountId: null,
+      instrumentId: es.id,
+      side: 'long',
+      setupTypeId: null,
+      entryLocation: 'Daily VWAP',
+      contextQuality: 'high',
+      marketCondition: 'Trend',
+      thesisText: null,
+      invalidationText: null,
+      initialStopPriceMicros: 5_998_000_000,
+      plannedEntryPriceMicros: null,
+      plannedStopPriceMicros: null,
+      externalPositionId: null,
+      commissionMicros: 0,
+      feeMicros: 0,
+      swapMicros: null,
+      legs: [leg('entry', 'buy', 6_000_000_000), leg('exit', 'sell', 6_001_000_000)],
+      context: null,
+      review: null,
+    });
+    expect(runtime.trades.get(trade.id).id).toBe(trade.id);
+  });
+
   it('rejects an event that carries a credential-like field', () => {
     const wire = JSON.parse(eventLine(dealEvent())) as Record<string, unknown>;
     wire.password = 'super-secret';
@@ -319,11 +479,26 @@ describe('MT5 read-only integration service', () => {
     expect(JSON.stringify(quarantined)).not.toContain('super-secret');
   });
 
+  it('rejects credential-like text in a free-text field', () => {
+    const event = dealEvent({ deal: dealPayload({ comment: 'password=hunter2' }) });
+    writeEvents('events.jsonl', [eventLine(event)]);
+    const result = runtime.integration.scan();
+    expect(result.run.eventsRejected).toBe(1);
+    expect(
+      runtime.db.prepare('SELECT COUNT(*) AS count FROM ea_events').get() as { count: number },
+    ).toEqual({ count: 0 });
+    const quarantined = JSON.parse(
+      readFileSync(join(root, 'data', 'integration', 'quarantine', 'events.jsonl.0.json'), 'utf8'),
+    ) as { payload: string | null };
+    expect(quarantined.payload).toBeNull();
+    expect(JSON.stringify(quarantined)).not.toContain('hunter2');
+  });
+
   it('rejects an unmapped account without creating a position', () => {
     const event = dealEvent({
       account: {
         broker: 'BrokerName',
-        server: 'DemoServer',
+        server: 'BrokerServer',
         accountAlias: 'Unknown-Account',
         currency: 'USD',
       },

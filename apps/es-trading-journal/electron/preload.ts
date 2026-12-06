@@ -144,15 +144,14 @@ const bridge: EsJournalBridge = {
     status: () => invokeResult(IPC_CHANNELS.integrationStatus),
     configure: (input) => invokeResult(IPC_CHANNELS.integrationConfigure, input),
     setEnabled: (enabled) => invokeResult(IPC_CHANNELS.integrationSetEnabled, enabled),
-    saveAccountMapping: (input) =>
-      invokeResult(IPC_CHANNELS.integrationAccountMappingSave, input),
-    removeAccountMapping: (id) =>
-      invokeResult(IPC_CHANNELS.integrationAccountMappingRemove, id),
+    saveAccountMapping: (input) => invokeResult(IPC_CHANNELS.integrationAccountMappingSave, input),
+    removeAccountMapping: (id) => invokeResult(IPC_CHANNELS.integrationAccountMappingRemove, id),
     saveInstrumentMapping: (input) =>
       invokeResult(IPC_CHANNELS.integrationInstrumentMappingSave, input),
     removeInstrumentMapping: (id) =>
       invokeResult(IPC_CHANNELS.integrationInstrumentMappingRemove, id),
     scan: () => invokeResult(IPC_CHANNELS.integrationScan),
+    backfill: () => invokeResult(IPC_CHANNELS.integrationBackfill),
     reconcile: () => invokeResult(IPC_CHANNELS.integrationReconcile),
     retryRejected: () => invokeResult(IPC_CHANNELS.integrationRetryRejected),
     events: (query) => invokeResult(IPC_CHANNELS.integrationEvents, query),

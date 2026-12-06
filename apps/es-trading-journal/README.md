@@ -271,12 +271,32 @@ See [`BACKUP_FORMAT.md`](docs/phase-06/BACKUP_FORMAT.md) and
 [`RECOVERY_GUIDE.md`](docs/phase-06/RECOVERY_GUIDE.md) for the exact contract and
 recovery procedures.
 
+## Read-only MT5 / RiskPilot integration
+
+The journal ingests versioned JSONL events from a local folder that the RiskPilot EA
+writes into the MT5 Common Files tree. A local Electron IPC bridge validates and stores the
+events; there is no network listener and no command path back to MT5. The integration is
+disabled by default and never blocks manual journaling.
+
+- Account and instrument mappings are explicit. Demo accounts and futures instruments
+  cannot be mapped to an MT5 CFD source.
+- Duplicate events are idempotent. Higher revisions win. Rejected events are retried only
+  after the missing mapping or data is corrected.
+- Raw payloads, source versions, event time, receive time, processing status, and SHA-256
+  hashes are preserved. Credential-like fields and text are rejected before storage.
+- See [`docs/phase-07/README.md`](docs/phase-07/README.md) for the event contract,
+  deployment guide, source capability audit, failure modes, and completion report.
+
+The EA-side emitter is not part of this repository. The contract in `docs/phase-07` is a
+journal-side implementation of the candidate contract and still needs validation against
+the owner's current RiskPilot source and target MT5 build.
+
 ## Exclusions
 
 The current implementation does not include:
 
-- MetaTrader 5 / RiskPilot ingestion. It is planned as a future read-only integration.
 - NinjaTrader, Rithmic, NT8 APIs, or any NinjaTrader connector.
 - Cloud backup, remote sync, account login, external file sharing, or encryption claims.
 - Order routing, signal generation, copy trading, or live-trading control.
+- CME futures order-flow inference from an MT5 CFD feed.
 - MAE/MFE estimates without price-path data.

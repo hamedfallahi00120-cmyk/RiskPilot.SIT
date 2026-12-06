@@ -68,6 +68,10 @@ export function registerIntegrationIpcHandlers(runtime: JournalRuntime): void {
 
   ipcMain.handle(IPC_CHANNELS.integrationScan, () => envelope(() => runtime.integration.scan()));
 
+  ipcMain.handle(IPC_CHANNELS.integrationBackfill, () =>
+    envelope(() => runtime.integration.backfill()),
+  );
+
   ipcMain.handle(IPC_CHANNELS.integrationReconcile, () =>
     envelope(() => runtime.integration.reconcile()),
   );

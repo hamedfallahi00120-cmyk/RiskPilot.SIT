@@ -54,13 +54,14 @@ EA validation.
   - snapshot reconciliation issues.
 - Added `data/services/integration-service.ts`:
   - JSONL outbox scanning with byte offsets;
+  - explicit historical backfill action over unread JSONL records;
   - duplicate event handling;
   - unmapped account/instrument rejection;
   - futures and non-lot instrument rejection;
   - deal, execution, position, and order upserts;
   - manual retry of rejected events;
   - reconcile pass;
-  - source health and structured logs.
+  - source health and structured logs with redacted error text.
 - Added `data/services/integration-log.ts` with `0600` log files and redaction.
 - Added `domain/integration/redact.ts` with recursive secret redaction, URL credential
   redaction, and credential-like field rejection.
@@ -72,8 +73,9 @@ EA validation.
   integration is disabled.
 - Added preload bridge methods and shared IPC types.
 - Added `IntegrationScreen.tsx` with:
-  - source status, last seen, last import, last error, queue depth;
-  - scan, reconcile, retry rejected, open outbox;
+  - source status, last seen, last event, last successful import, consecutive failures, last error, queue depth;
+  - scan, backfill, reconcile, retry rejected, open outbox;
+  - failed and partial runs do not show a misleading success toast;
   - outbox path and enable/disable;
   - unmapped account and instrument mapping tables;
   - existing mapping removal;
@@ -113,10 +115,10 @@ rather than duplicating them.
 | `npm run typecheck`                                            | Pass                                                      |
 | `npm run lint`                                                 | Pass                                                      |
 | `npm run format:check`                                         | Pass                                                      |
-| `npm test`                                                     | Pass: 26 test files, 208 tests                            |
+| `npm test`                                                     | Pass: 26 test files, 217 tests                            |
 | `npm run build`                                                | Pass: Vite renderer build and Electron main/preload build |
-| `npx vitest run tests/integration/integration-service.test.ts` | Pass: 8 tests                                             |
-| `npx vitest run tests/unit/integration-reconcile.test.ts`      | Pass: 8 tests                                             |
+| `npx vitest run tests/integration/integration-service.test.ts` | Pass: 16 tests                                            |
+| `npx vitest run tests/unit/integration-reconcile.test.ts`      | Pass: 9 tests                                             |
 | `npx vitest run tests/integration/integration-ui.test.tsx`     | Pass: 2 tests                                             |
 
 The full suite includes the existing Phase 0–6 tests. One existing backup assertion was
@@ -128,14 +130,23 @@ updated from schema 4 to schema 5; no behaviour changed.
 - commission, fee, and swap;
 - duplicate event ID;
 - repeated file scan with no new lines;
+- explicit historical backfill run mode;
+- last successful import is recorded after a completed scan;
 - exit before entry;
+- missing close deal detected from a position snapshot;
+- order lifecycle event with raw source state and revision;
+- stop-limit order rejection;
+- consecutive failure counter and recovery after a successful scan;
+- manual journaling while the integration is disabled and the outbox is gone;
 - correction with a higher revision;
 - unmapped account rejection;
 - futures instrument mapping rejection;
 - disabled integration with manual account/instrument access;
 - credential-like field rejection;
+- credential-like text in a free-text field rejection;
 - Persian RTL UI;
-- full UI flow: enable, scan, map account, map instrument, scan again.
+- full UI flow: enable, scan, map account, map instrument, retry rejected events, backfill;
+- status fields for last event, last successful import, and consecutive failures.
 
 ### 5.2 Not covered by automated tests
 
@@ -156,10 +167,11 @@ These are explicitly deferred until the EA source and a target MT5 build are ava
 5. Choose **Scan now**. With no mappings, an unmapped account and symbol appear.
 6. Map the MT5 account to a non-demo journal account.
 7. Map `US500.i` (`index_cfd`) to a lot-based journal instrument.
-8. Choose **Scan now** again. The preview event is reconciled and the total event count
-   increases.
-9. Switch the language to Persian and confirm the screen is RTL and the read-only notice
-   is present.
+8. Choose **Retry rejected events**. The preview event is reconciled.
+9. Choose **Backfill from outbox** and confirm the run table records a `backfill` run and
+   the total event count increases.
+10. Switch the language to Persian and confirm the screen is RTL and the read-only notice
+    is present.
 
 ## 7. Known limitations and unresolved risks
 
@@ -171,15 +183,27 @@ These are explicitly deferred until the EA source and a target MT5 build are ava
    provide a monotonic revision per deal ticket.
 4. **No netting reversal.** `DEAL_ENTRY_INOUT` is rejected; hedging accounts are the
    expected mode.
-5. **No automatic backfill UI.** Historical files can be placed in the outbox and
-   scanned; `backfill` is a valid run mode but not a separate UI action.
+5. **Backfill is file-based.** The Backfill action re-reads unread historical JSONL
+   records from the configured outbox. It does not query MT5 history directly; the EA
+   must write historical records to the outbox.
 6. **No broker-specific symbol catalog.** The owner must create the CFD/forex/equity
    instrument and its specification.
 7. **No CME order-flow inference.** MT5 CFD data is never presented as ES Futures
    Footprint/DOM.
-8. **No live EA restart test.** The architectural argument is that the journal only reads
+8. **Missing-event detection is snapshot-limited.** A close deal gap is detected when a
+   later position snapshot reports more closed volume than the stored deals. A completely
+   absent position cannot be detected without an account snapshot.
+9. **No live EA restart test.** The architectural argument is that the journal only reads
    files and has no control path; the EA-side non-blocking design still needs review when
    the source is available.
+10. **Imported trading date uses the UTC event date.** If the owner's session date differs
+    from the UTC calendar date, the imported trading day may need a session-aware rule.
+11. **Order SL/TP are raw-payload only.** The Phase 0 order table has no SL/TP columns.
+    Order `sl`, `tp`, and `volume_current` remain in the immutable raw payload but are not
+    mapped to order columns. The position stop comes from position/deal context.
+12. **Stop-limit orders are rejected.** The contract has one `price` field, not separate
+    trigger and limit prices. The event is retained and reported; a future contract
+    version can add two explicit prices.
 
 ## 8. Exclusions confirmed
 
@@ -228,6 +252,7 @@ Contracts Phase 8 must reuse:
 | Added    | `apps/es-trading-journal/data/services/integration-service.ts`                 |
 | Modified | `apps/es-trading-journal/data/services/journal-data.ts`                        |
 | Modified | `apps/es-trading-journal/data/services/service-errors.ts`                      |
+| Modified | `apps/es-trading-journal/README.md`                                            |
 | Added    | `apps/es-trading-journal/docs/phase-07/COMPLETION_REPORT.md`                   |
 | Added    | `apps/es-trading-journal/docs/phase-07/DEPLOYMENT_GUIDE.md`                    |
 | Added    | `apps/es-trading-journal/docs/phase-07/EVENT_CONTRACT.md`                      |

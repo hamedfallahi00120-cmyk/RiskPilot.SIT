@@ -30,8 +30,8 @@ const EVENT_CONTRACT = `{
   "occurred_at": "2026-12-05T08:30:00Z",
   "idempotency_key": "broker-server-account-deal-ticket-revision",
   "revision": 0,
-  "account": { "broker": "BrokerName", "server": "DemoServer",
-               "account_alias": "My-MT5-Demo", "currency": "USD" },
+  "account": { "broker": "BrokerName", "server": "BrokerServer",
+               "account_alias": "RiskPilot-Account", "currency": "USD" },
   "instrument": { "symbol": "US500.i", "asset_class": "index_cfd", "currency": "USD" },
   "deal": { "ticket": "123456", "order_ticket": "123450",
             "position_ticket": "98765", "symbol": "US500.i", "type": "buy",
@@ -47,12 +47,22 @@ function badgeTone(status: string): 'success' | 'warning' | 'danger' | 'muted' |
   return 'neutral';
 }
 
-function runLabel(run: IntegrationImportRunRecord): string {
-  return `${run.eventsRead} read · ${run.eventsApplied} applied · ${run.eventsDuplicate} duplicate · ${run.eventsRejected} rejected · ${run.eventsFailed} failed`;
+function runLabel(
+  run: IntegrationImportRunRecord,
+  translate: (key: string, values?: Record<string, unknown>) => string,
+): string {
+  return translate('integration.runSummary', {
+    read: run.eventsRead,
+    applied: run.eventsApplied,
+    duplicate: run.eventsDuplicate,
+    rejected: run.eventsRejected,
+    failed: run.eventsFailed,
+  });
 }
 
 export function IntegrationScreen(_props: ScreenProps) {
   const { t } = useTranslation();
+  const translate = t as unknown as (key: string, values?: Record<string, unknown>) => string;
   const formatting = useFormatting();
   const { notify } = useToast();
   const [snapshot, setSnapshot] = useState<IntegrationStatusSnapshot | null>(null);
@@ -98,8 +108,22 @@ export function IntegrationScreen(_props: ScreenProps) {
   const runAction = async (name: string, action: () => Promise<unknown>, successKey: string) => {
     setBusy(name);
     try {
-      await action();
+      const result = await action();
       await load();
+      const run = (result as { run?: IntegrationImportRunRecord } | null)?.run;
+      if (run?.status === 'failed') {
+        notify({ type: 'error', messageKey: 'integration.toastActionFailed' });
+        return;
+      }
+      if (run?.status === 'partial') {
+        notify({ type: 'info', messageKey: 'integration.toastActionPartial' });
+        return;
+      }
+      const opened = (result as { opened?: boolean } | null)?.opened;
+      if (opened === false) {
+        notify({ type: 'error', messageKey: 'integration.toastOutboxOpenFailed' });
+        return;
+      }
       notify({ type: 'success', messageKey: successKey });
     } catch {
       notify({ type: 'error', messageKey: 'integration.toastActionFailed' });
@@ -126,8 +150,21 @@ export function IntegrationScreen(_props: ScreenProps) {
         const result: IntegrationScanResult = await bridge.integration.scan();
         setLastRun(result.run);
         setLastReconcile(null);
+        return result;
       },
       'integration.toastScanDone',
+    );
+
+  const backfill = () =>
+    runAction(
+      'backfill',
+      async () => {
+        const result: IntegrationScanResult = await bridge.integration.backfill();
+        setLastRun(result.run);
+        setLastReconcile(null);
+        return result;
+      },
+      'integration.toastBackfillDone',
     );
 
   const reconcile = () =>
@@ -137,6 +174,7 @@ export function IntegrationScreen(_props: ScreenProps) {
         const result = await bridge.integration.reconcile();
         setLastReconcile(result);
         setLastRun(result.run);
+        return result;
       },
       'integration.toastReconcileDone',
     );
@@ -147,6 +185,7 @@ export function IntegrationScreen(_props: ScreenProps) {
       async () => {
         const result = await bridge.integration.retryRejected();
         setLastRun(result.run);
+        return result;
       },
       'integration.toastRetryDone',
     );
@@ -233,6 +272,26 @@ export function IntegrationScreen(_props: ScreenProps) {
                 </dd>
               </div>
               <div>
+                <dt>{t('integration.lastEvent' as never)}</dt>
+                <dd>
+                  {snapshot.source.lastEventAtUtc
+                    ? formatting.dateTime(snapshot.source.lastEventAtUtc)
+                    : t('common.notAvailable' as never)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('integration.lastImport' as never)}</dt>
+                <dd>
+                  {snapshot.lastSuccessfulImportAtUtc
+                    ? formatting.dateTime(snapshot.lastSuccessfulImportAtUtc)
+                    : t('common.notAvailable' as never)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('integration.consecutiveFailures' as never)}</dt>
+                <dd>{formatting.integer(snapshot.source.consecutiveFailures)}</dd>
+              </div>
+              <div>
                 <dt>{t('integration.lastError' as never)}</dt>
                 <dd>{snapshot.source.lastError ?? t('integration.noError' as never)}</dd>
               </div>
@@ -257,6 +316,15 @@ export function IntegrationScreen(_props: ScreenProps) {
             <Button
               variant="secondary"
               size="sm"
+              onClick={() => void backfill()}
+              disabled={busy !== null || !snapshot?.source?.isEnabled}
+              data-testid="integration-backfill"
+            >
+              {t('integration.backfillNow' as never)}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => void reconcile()}
               disabled={busy !== null}
               data-testid="integration-reconcile"
@@ -272,19 +340,43 @@ export function IntegrationScreen(_props: ScreenProps) {
             >
               {t('integration.retryRejected' as never)}
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                void load().catch(() =>
+                  notify({ type: 'error', messageKey: 'integration.toastLoadFailed' }),
+                )
+              }
+              disabled={busy !== null}
+              data-testid="integration-refresh"
+            >
+              {t('integration.refresh' as never)}
+            </Button>
           </div>
           {lastRun ? (
             <p className="note" data-testid="integration-last-run">
-              {t('integration.lastRun' as never)}: <Ltr>{runLabel(lastRun)}</Ltr>
+              {t('integration.lastRun' as never)}: {runLabel(lastRun, translate)}
             </p>
           ) : null}
           {lastReconcile ? (
-            <p className="note" data-testid="integration-reconcile-result">
-              {t('integration.reconcileSummary' as never, {
-                checked: lastReconcile.positionsChecked,
-                issues: lastReconcile.positionsWithIssues,
-              })}
-            </p>
+            <>
+              <p className="note" data-testid="integration-reconcile-result">
+                {t('integration.reconcileSummary' as never, {
+                  checked: lastReconcile.positionsChecked,
+                  issues: lastReconcile.positionsWithIssues,
+                })}
+              </p>
+              {lastReconcile.issues.length > 0 ? (
+                <ul className="issue-list" data-testid="integration-reconcile-issues">
+                  {lastReconcile.issues.slice(0, 10).map((issue, index) => (
+                    <li key={`${index}-${issue}`} className="issue-warning">
+                      {issue}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </>
           ) : null}
         </Card>
       </div>
@@ -609,6 +701,7 @@ export function IntegrationScreen(_props: ScreenProps) {
                   <th>{t('integration.eventType' as never)}</th>
                   <th>{t('integration.symbol' as never)}</th>
                   <th>{t('integration.eventRevision' as never)}</th>
+                  <th>{t('integration.eventAttempts' as never)}</th>
                   <th>{t('integration.eventStatus' as never)}</th>
                   <th>{t('integration.eventError' as never)}</th>
                 </tr>
@@ -624,6 +717,7 @@ export function IntegrationScreen(_props: ScreenProps) {
                       <Ltr>{event.symbol ?? '—'}</Ltr>
                     </td>
                     <td className="numeric">{event.revision}</td>
+                    <td className="numeric">{formatting.integer(event.attempts)}</td>
                     <td>
                       <Badge tone={badgeTone(event.processingStatus)}>
                         {t(`integration.eventStatuses.${event.processingStatus}` as never)}
@@ -657,6 +751,7 @@ export function IntegrationScreen(_props: ScreenProps) {
                   <th>{t('integration.runDuplicate' as never)}</th>
                   <th>{t('integration.runRejected' as never)}</th>
                   <th>{t('integration.runFailed' as never)}</th>
+                  <th>{t('integration.runError' as never)}</th>
                 </tr>
               </thead>
               <tbody>
@@ -676,6 +771,7 @@ export function IntegrationScreen(_props: ScreenProps) {
                     <td className="numeric">{formatting.integer(run.eventsDuplicate)}</td>
                     <td className="numeric">{formatting.integer(run.eventsRejected)}</td>
                     <td className="numeric">{formatting.integer(run.eventsFailed)}</td>
+                    <td>{run.error ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -5,7 +5,12 @@ import {
   reconcileSnapshot,
   type DealFact,
 } from '@domain/integration/reconcile';
-import { containsSensitiveField, redactSecrets, redactText } from '@domain/integration/redact';
+import {
+  containsSensitiveField,
+  containsSensitiveText,
+  redactSecrets,
+  redactText,
+} from '@domain/integration/redact';
 
 const spec = {
   tickSizeMicros: 10_000,
@@ -136,9 +141,13 @@ describe('integration redaction', () => {
   });
 
   it('redacts credentials embedded in text and URLs', () => {
-    const text = redactText('login=12345678 password=super-secret https://user:pass@example.com/x');
+    const text = redactText(
+      'login=12345678 password=super-secret api_key=abc123 authorization: Bearer token-value https://user:pass@example.com/x',
+    );
     expect(text).not.toContain('12345678');
     expect(text).not.toContain('super-secret');
+    expect(text).not.toContain('abc123');
+    expect(text).not.toContain('token-value');
     expect(text).not.toContain('pass@');
   });
 
@@ -148,5 +157,10 @@ describe('integration redaction', () => {
     expect(
       containsSensitiveField({ account: { account_alias: 'demo' }, deal: { ticket: '1' } }),
     ).toBe(false);
+  });
+
+  it('detects credential-like text in free-text fields', () => {
+    expect(containsSensitiveText({ deal: { comment: 'password=hunter2' } })).toBe(true);
+    expect(containsSensitiveText({ deal: { comment: 'opened at the London open' } })).toBe(false);
   });
 });

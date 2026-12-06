@@ -6,7 +6,12 @@ import {
   derivePositionFromSnapshot,
   reconcileSnapshot,
 } from '@domain/integration/reconcile';
-import { containsSensitiveField, redactSecrets, redactText } from '@domain/integration/redact';
+import {
+  containsSensitiveField,
+  containsSensitiveText,
+  redactSecrets,
+  redactText,
+} from '@domain/integration/redact';
 import type {
   IntegrationEventEnvelope,
   ImportRunMode,
@@ -124,6 +129,10 @@ function issueSummary(issues: ReconciliationIssue[]): Array<Record<string, unkno
   }));
 }
 
+function issueError(issues: ReconciliationIssue[]): string | null {
+  return issues.length > 0 ? issues.map((issue) => issue.message).join(' ') : null;
+}
+
 export interface IntegrationServiceDeps {
   db: JournalDatabase;
   dataRoot: string;
@@ -182,9 +191,11 @@ export class IntegrationService {
       }
     }
     const status: IntegrationStatus = input.isEnabled
-      ? source.lastImportAtUtc
-        ? 'connected'
-        : 'offline'
+      ? source.consecutiveFailures > 0
+        ? 'error'
+        : source.lastImportAtUtc
+          ? 'connected'
+          : 'offline'
       : 'disabled';
     this.deps.integration.updateSourceConfig(source.id, {
       outboxPath,
@@ -327,6 +338,10 @@ export class IntegrationService {
     return this.runScan('manual_sync');
   }
 
+  backfill(): IntegrationScanResult {
+    return this.runScan('backfill');
+  }
+
   reconcile(): IntegrationReconcileResult {
     const source = this.deps.integration.ensureSource();
     const counters = emptyCounters();
@@ -358,6 +373,26 @@ export class IntegrationService {
           stopLossPriceMicros: position.initial_stop_price_micros,
           spec: toDomainSpec(specRecord),
         });
+        const snapshot = this.deps.integration.latestPositionSnapshot(
+          source.id,
+          position.external_position_id,
+        );
+        let snapshotGap: string | null = null;
+        if (snapshot) {
+          const parsedSnapshot = parseIntegrationEventLine(snapshot.rawPayloadJson);
+          if (parsedSnapshot.ok && parsedSnapshot.event.position) {
+            const sourceClosed = parsedSnapshot.event.position.volumeClosedMicros;
+            if (sourceClosed !== null && sourceClosed > derived.quantityClosedMicros) {
+              snapshotGap = `position snapshot reports ${sourceClosed} closed but deals total ${derived.quantityClosedMicros}; a close deal may be missing.`;
+            } else if (
+              parsedSnapshot.event.position.status === 'closed' &&
+              derived.status !== 'closed'
+            ) {
+              snapshotGap =
+                'position snapshot reports closed but the deal history is incomplete; a close deal may be missing.';
+            }
+          }
+        }
         const fatal = derived.issues.filter(
           (issue) => issue.code === 'OVER_CLOSED' || issue.code === 'NO_ENTRY',
         );
@@ -387,26 +422,38 @@ export class IntegrationService {
           status: derived.status,
           sourceRevision: this.deps.integration.latestDealRevision(position.external_position_id),
         });
-        if (derived.issues.length > 0) {
+        const derivedHasIssues = derived.issues.length > 0;
+        if (derivedHasIssues) {
           positionsWithIssues += 1;
           issues.push(
             `${position.external_position_id}: ${derived.issues.map((issue) => issue.message).join(' ')}`,
           );
         }
+        if (snapshotGap) {
+          if (!derivedHasIssues) positionsWithIssues += 1;
+          issues.push(`${position.external_position_id}: ${snapshotGap}`);
+        }
       }
-      const runStatus = issues.length > 0 || counters.eventsRejected > 0 ? 'partial' : 'completed';
+      const runStatus =
+        counters.eventsFailed > 0
+          ? 'failed'
+          : issues.length > 0 || counters.eventsRejected > 0
+            ? 'partial'
+            : 'completed';
       const completed = this.deps.integration.finishRun(run.id, {
         status: runStatus,
         ...counters,
         error: firstError,
         details: { positionsChecked, positionsWithIssues, issues },
       });
+      const completedAt = new Date().toISOString();
+      const healthy = runStatus !== 'failed';
       this.deps.integration.updateSourceHealth(source.id, {
-        status: runStatus === 'completed' ? 'connected' : 'error',
-        lastSeenAtUtc: new Date().toISOString(),
-        lastImportAtUtc: new Date().toISOString(),
-        lastError: firstError ?? issues[0] ?? null,
-        consecutiveFailures: runStatus === 'completed' ? 0 : source.consecutiveFailures + 1,
+        status: source.isEnabled ? (healthy ? 'connected' : 'error') : 'disabled',
+        lastSeenAtUtc: completedAt,
+        lastImportAtUtc: healthy ? completedAt : source.lastImportAtUtc,
+        lastError: firstError ? redactText(firstError) : (issues[0] ?? null),
+        consecutiveFailures: healthy ? 0 : source.consecutiveFailures + 1,
       });
       this.deps.audit.record({
         action: 'integration.reconcile',
@@ -430,7 +477,7 @@ export class IntegrationService {
         issues,
       };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = redactText(error instanceof Error ? error.message : String(error));
       const completed = this.deps.integration.finishRun(run.id, {
         status: 'failed',
         ...counters,
@@ -438,7 +485,7 @@ export class IntegrationService {
         details: { positionsChecked, positionsWithIssues, issues },
       });
       this.deps.integration.updateSourceHealth(source.id, {
-        status: 'error',
+        status: source.isEnabled ? 'error' : 'disabled',
         lastSeenAtUtc: new Date().toISOString(),
         lastError: message,
         consecutiveFailures: source.consecutiveFailures + 1,
@@ -653,11 +700,12 @@ export class IntegrationService {
         error: firstError,
         details: { outboxPath },
       });
+      const completedAt = new Date().toISOString();
       this.deps.integration.updateSourceHealth(source.id, {
         status: runStatus === 'failed' ? 'error' : 'connected',
-        lastSeenAtUtc: new Date().toISOString(),
-        lastImportAtUtc: new Date().toISOString(),
-        lastError: firstError,
+        lastSeenAtUtc: completedAt,
+        lastImportAtUtc: runStatus === 'failed' ? source.lastImportAtUtc : completedAt,
+        lastError: firstError ? redactText(firstError) : null,
         consecutiveFailures: runStatus === 'failed' ? source.consecutiveFailures + 1 : 0,
       });
       this.deps.audit.record({
@@ -676,7 +724,7 @@ export class IntegrationService {
       });
       return { run: completed, status: this.status() };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = redactText(error instanceof Error ? error.message : String(error));
       const completed = this.deps.integration.finishRun(run.id, {
         status: 'failed',
         ...counters,
@@ -684,7 +732,7 @@ export class IntegrationService {
         details: { outboxPath },
       });
       this.deps.integration.updateSourceHealth(source.id, {
-        status: 'error',
+        status: source.isEnabled ? 'error' : 'disabled',
         lastSeenAtUtc: new Date().toISOString(),
         lastError: message,
         consecutiveFailures: source.consecutiveFailures + 1,
@@ -852,7 +900,7 @@ export class IntegrationService {
       }
       return rejected('UNSUPPORTED_EVENT_TYPE', `Unsupported event type ${event.eventType}.`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = redactText(error instanceof Error ? error.message : String(error));
       return failed('EVENT_PROCESSING_FAILED', message);
     }
   }
@@ -958,6 +1006,7 @@ export class IntegrationService {
         status: 'duplicate',
         entityType: 'deal',
         entityId: dealResult.id,
+        error: issueError(derived.issues),
         result: { reason: 'DUPLICATE_DEAL', issues: issueSummary(derived.issues) },
       };
     }
@@ -1006,6 +1055,7 @@ export class IntegrationService {
         status: 'applied',
         entityType: 'position',
         entityId: position.id,
+        error: issueError(derived.issues),
         result: { awaitingEntry: true, issues: issueSummary(derived.issues) },
       };
     }
@@ -1014,6 +1064,7 @@ export class IntegrationService {
         status: 'reconciled',
         entityType: 'position',
         entityId: position.id,
+        error: issueError(derived.issues),
         result: { positionUpdated: false, issues: issueSummary(derived.issues) },
       };
     }
@@ -1039,6 +1090,7 @@ export class IntegrationService {
       status: 'reconciled',
       entityType: 'position',
       entityId: position.id,
+      error: issueError(derived.issues),
       result: {
         issues: issueSummary(derived.issues),
         currencyMismatch,
@@ -1102,6 +1154,7 @@ export class IntegrationService {
         status: 'applied',
         entityType: 'position',
         entityId: position.id,
+        error: issueError(derivedSnapshot.issues),
         result: { snapshotOnly: true, issues: issueSummary(derivedSnapshot.issues) },
       };
     }
@@ -1126,12 +1179,14 @@ export class IntegrationService {
         this.updatePositionFromDerivedRow(position, derived, instrument, accountId, event.revision);
       }
       const snapshotIssues = reconcileSnapshot(derived, snapshot);
+      const issues = [...derived.issues, ...snapshotIssues];
       return {
         status: 'reconciled',
         entityType: 'position',
         entityId: position.id,
+        error: issueError(issues),
         result: {
-          issues: issueSummary([...derived.issues, ...snapshotIssues]),
+          issues: issueSummary(issues),
           snapshotReconciled: true,
         },
       };
@@ -1156,6 +1211,7 @@ export class IntegrationService {
       status: 'applied',
       entityType: 'position',
       entityId: position.id,
+      error: issueError(derivedSnapshot.issues),
       result: { snapshotOnly: true, issues: issueSummary(derivedSnapshot.issues) },
     };
   }
@@ -1177,8 +1233,14 @@ export class IntegrationService {
         'The order position has not been imported yet. Retry after the position or deal event arrives.',
       );
     }
-    const isLimit = order.orderType === 'limit' || order.orderType === 'stop_limit';
-    const isStop = order.orderType === 'stop' || order.orderType === 'stop_limit';
+    if (order.orderType === 'stop_limit') {
+      return rejected(
+        'UNSUPPORTED_ORDER_TYPE',
+        'Stop-limit orders need separate trigger and limit prices, which the current contract does not carry.',
+      );
+    }
+    const isLimit = order.orderType === 'limit';
+    const isStop = order.orderType === 'stop';
     this.deps.integration.upsertOrder({
       positionId: position.id,
       externalOrderId: order.ticket,
@@ -1368,20 +1430,24 @@ export class IntegrationService {
   private queueDepth(outboxPath: string, sourceId: string): number {
     if (!existsSync(outboxPath)) return 0;
     let depth = 0;
-    for (const fileName of this.listJsonlFiles(outboxPath)) {
-      try {
-        const stats = statSync(join(outboxPath, fileName));
-        const queue = this.deps.integration.getQueueFile(sourceId, fileName);
-        let offset = queue?.lastOffset ?? 0;
-        if (offset > stats.size) offset = 0;
-        const buffer = readFileSync(join(outboxPath, fileName));
-        const remainder = buffer.subarray(Math.min(offset, buffer.length));
-        for (const byte of remainder) {
-          if (byte === 0x0a) depth += 1;
+    try {
+      for (const fileName of this.listJsonlFiles(outboxPath)) {
+        try {
+          const stats = statSync(join(outboxPath, fileName));
+          const queue = this.deps.integration.getQueueFile(sourceId, fileName);
+          let offset = queue?.lastOffset ?? 0;
+          if (offset > stats.size) offset = 0;
+          const buffer = readFileSync(join(outboxPath, fileName));
+          const remainder = buffer.subarray(Math.min(offset, buffer.length));
+          for (const byte of remainder) {
+            if (byte === 0x0a) depth += 1;
+          }
+        } catch {
+          // A file may rotate between listing and reading. The next status call retries.
         }
-      } catch {
-        // A file may rotate between listing and reading. The next status call retries.
       }
+    } catch {
+      return 0;
     }
     return depth;
   }
@@ -1394,7 +1460,7 @@ export class IntegrationService {
       let payload: string | null = null;
       try {
         const parsed: unknown = JSON.parse(line);
-        if (!containsSensitiveField(parsed)) {
+        if (!containsSensitiveField(parsed) && !containsSensitiveText(parsed)) {
           payload = JSON.stringify(redactSecrets(parsed));
         }
       } catch {

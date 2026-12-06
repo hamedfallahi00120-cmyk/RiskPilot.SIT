@@ -40,6 +40,7 @@ export interface IntegrationBridge {
   ): Promise<IntegrationStatusSnapshot>;
   removeInstrumentMapping(id: string): Promise<IntegrationStatusSnapshot>;
   scan(): Promise<IntegrationScanResult>;
+  backfill(): Promise<IntegrationScanResult>;
   reconcile(): Promise<IntegrationReconcileResult>;
   retryRejected(): Promise<IntegrationScanResult>;
   events(query?: IntegrationEventQuery): Promise<IntegrationEventRecord[]>;

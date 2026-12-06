@@ -23,7 +23,11 @@ export function redactSecrets(value: unknown, depth = 0): unknown {
 
 export function redactText(value: string): string {
   return value
-    .replace(/(password|passwd|secret|token|api[_-]?key|login)\s*[=:]\s*\S+/gi, '$1=[redacted]')
+    .replace(
+      /(password|passwd|secret|token|api[_-]?key|private[_-]?key|credential|login|account[_-]?number)\s*[=:]\s*\S+/gi,
+      '$1=[redacted]',
+    )
+    .replace(/(authorization|bearer)\s*[=:]?\s*(?:bearer\s+)?\S+/gi, '$1=[redacted]')
     .replace(/(\/\/[^/\s:@]+:)[^/\s@]+(@)/g, '$1[redacted]$2');
 }
 
@@ -41,6 +45,24 @@ export function containsSensitiveField(value: unknown, depth = 0): boolean {
       if (SENSITIVE_KEY.test(key)) return true;
       if (containsSensitiveField(nested, depth + 1)) return true;
     }
+  }
+  return false;
+}
+
+/**
+ * Rejects credential-like text anywhere in the payload, including free-text comments.
+ * A field-name check alone would miss `comment: "password=hunter2"`.
+ */
+export function containsSensitiveText(value: unknown, depth = 0): boolean {
+  if (depth > 12) return false;
+  if (typeof value === 'string') return redactText(value) !== value;
+  if (Array.isArray(value)) {
+    return value.some((item) => containsSensitiveText(item, depth + 1));
+  }
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((nested) =>
+      containsSensitiveText(nested, depth + 1),
+    );
   }
   return false;
 }

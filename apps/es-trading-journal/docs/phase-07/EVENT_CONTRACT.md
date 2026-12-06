@@ -27,7 +27,7 @@ current EA already emits.
 | `ea_name`             | yes         | string         | For example `RiskPilot`.                                                                            |
 | `ea_version`          | yes         | string         | EA version/build identifier.                                                                        |
 | `occurred_at`         | yes         | ISO-8601       | Event time in UTC, ending in `Z`.                                                                   |
-| `idempotency_key`     | yes         | string         | Stable logical identity. Recommended: `broker                                                       | server | account_alias | deal_ticket | revision`. |
+| `idempotency_key`     | yes         | string         | Stable logical identity. Recommended: `broker / server / account_alias / deal_ticket / revision`.   |
 | `revision`            | no          | integer ≥ 0    | Default `0`. Highest revision wins for the same external deal.                                      |
 | `supersedes_event_id` | no          | string or null | The event this correction replaces.                                                                 |
 | `account`             | yes         | object         | `broker`, `server`, `account_alias`, `currency` (3 letters).                                        |
@@ -111,6 +111,13 @@ the account login.
 | `tp`              | no       | decimal                                      | Take profit.                                           |
 | `submitted_at`    | no       | ISO-8601                                     | Order setup time.                                      |
 
+Order `sl`, `tp`, and `volume_current` are preserved in the immutable raw payload but are
+not written to the Phase 0 order row, which has no SL/TP or current-volume columns. The
+position stop is taken from position/deal context, not from an order row. `price` is
+stored as the limit or stop price according to `type`; a market order price is retained
+only in the raw payload. `stop_limit` orders are rejected because the current contract
+carries one price, not separate trigger and limit prices.
+
 ## 7. Identity and revision rules
 
 1. **Internal vs external identity.** The journal assigns an internal UUID to every event
@@ -148,12 +155,12 @@ the account login.
   "ea_name": "RiskPilot",
   "ea_version": "2.0.0",
   "occurred_at": "2026-12-05T08:30:00.000Z",
-  "idempotency_key": "BrokerName|DemoServer|My-MT5-Demo|1001|0",
+  "idempotency_key": "BrokerName|BrokerServer|RiskPilot-Account|1001|0",
   "revision": 0,
   "account": {
     "broker": "BrokerName",
-    "server": "DemoServer",
-    "account_alias": "My-MT5-Demo",
+    "server": "BrokerServer",
+    "account_alias": "RiskPilot-Account",
     "currency": "USD"
   },
   "instrument": {
@@ -200,12 +207,12 @@ the account login.
   "ea_name": "RiskPilot",
   "ea_version": "2.0.0",
   "occurred_at": "2026-12-05T09:00:00.000Z",
-  "idempotency_key": "BrokerName|DemoServer|My-MT5-Demo|1002|0",
+  "idempotency_key": "BrokerName|BrokerServer|RiskPilot-Account|1002|0",
   "revision": 0,
   "account": {
     "broker": "BrokerName",
-    "server": "DemoServer",
-    "account_alias": "My-MT5-Demo",
+    "server": "BrokerServer",
+    "account_alias": "RiskPilot-Account",
     "currency": "USD"
   },
   "instrument": {
@@ -255,13 +262,13 @@ The same `ticket` with a higher revision. The old revision is never applied agai
   "ea_name": "RiskPilot",
   "ea_version": "2.0.0",
   "occurred_at": "2026-12-05T09:05:00.000Z",
-  "idempotency_key": "BrokerName|DemoServer|My-MT5-Demo|1002|1",
+  "idempotency_key": "BrokerName|BrokerServer|RiskPilot-Account|1002|1",
   "revision": 1,
   "supersedes_event_id": "a3f7b0d1-6b7e-4f1a-9c1a-0e8a1d2c3b44",
   "account": {
     "broker": "BrokerName",
-    "server": "DemoServer",
-    "account_alias": "My-MT5-Demo",
+    "server": "BrokerServer",
+    "account_alias": "RiskPilot-Account",
     "currency": "USD"
   },
   "instrument": {

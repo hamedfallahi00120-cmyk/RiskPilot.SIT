@@ -11,7 +11,7 @@ async function openIntegration(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Integration screen', () => {
-  it('enables the local outbox, scans, maps an account and instrument, and scans again', async () => {
+  it('enables the local outbox, scans, maps an account and instrument, and retries rejected events', async () => {
     installMatchMedia(false);
     const user = userEvent.setup();
     renderApp({ language: 'en', theme: 'light' });
@@ -19,6 +19,7 @@ describe('Integration screen', () => {
 
     expect(screen.getByText('Disabled')).toBeInTheDocument();
     expect(screen.getByTestId('integration-scan')).toBeDisabled();
+    expect(screen.getByTestId('integration-refresh')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('integration-enabled'));
     await user.click(screen.getByTestId('integration-save-config'));
@@ -26,7 +27,7 @@ describe('Integration screen', () => {
     expect(screen.getByTestId('integration-scan')).toBeEnabled();
 
     await user.click(screen.getByTestId('integration-scan'));
-    await screen.findByText('Outbox scan completed.');
+    await screen.findByText('The operation completed with warnings. Review rejected events.');
     expect(screen.getByTestId('integration-last-run')).toHaveTextContent('1 read');
     expect(await screen.findByTestId('integration-unmapped-accounts')).toBeInTheDocument();
 
@@ -49,10 +50,19 @@ describe('Integration screen', () => {
     await screen.findByTestId('integration-instrument-mappings');
     await waitFor(() => expect(screen.getByTestId('integration-scan')).toBeEnabled());
 
-    await user.click(screen.getByTestId('integration-scan'));
+    await user.click(screen.getByTestId('integration-retry'));
+    await screen.findByText('Rejected events were retried.');
+    await waitFor(() =>
+      expect(screen.getByTestId('integration-total-events')).toHaveTextContent('1'),
+    );
+    expect(screen.getByTestId('integration-events')).toHaveTextContent('Reconciled');
+
+    await user.click(screen.getByTestId('integration-backfill'));
+    await screen.findByText('Outbox backfill completed.');
     await waitFor(() =>
       expect(screen.getByTestId('integration-total-events')).toHaveTextContent('2'),
     );
+    expect(screen.getByTestId('integration-runs')).toHaveTextContent('backfill');
   });
 
   it('renders the read-only boundary in Persian RTL', async () => {

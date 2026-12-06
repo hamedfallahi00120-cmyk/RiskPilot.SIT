@@ -7,8 +7,8 @@ import type {
 
 const ACCOUNT = {
   broker: 'BrokerName',
-  server: 'DemoServer',
-  accountAlias: 'My-MT5-Demo',
+  server: 'BrokerServer',
+  accountAlias: 'RiskPilot-Account',
   currency: 'USD',
 };
 

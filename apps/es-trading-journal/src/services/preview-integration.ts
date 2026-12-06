@@ -55,8 +55,8 @@ export function createPreviewIntegration(): IntegrationBridge {
       : [
           {
             broker: 'BrokerName',
-            server: 'DemoServer',
-            accountAlias: 'My-MT5-Demo',
+            server: 'BrokerServer',
+            accountAlias: 'RiskPilot-Account',
             count: 1,
           },
         ];
@@ -107,7 +107,7 @@ export function createPreviewIntegration(): IntegrationBridge {
     return record;
   };
 
-  const scan = async () => {
+  const runScan = async (mode: 'scan' | 'backfill') => {
     const now = new Date().toISOString();
     const mapped = accountMappings.length > 0 && instrumentMappings.length > 0;
     const event: IntegrationEventRecord = {
@@ -118,8 +118,8 @@ export function createPreviewIntegration(): IntegrationBridge {
       revision: 0,
       sourceVersion: 'RiskPilot 2.x preview',
       broker: 'BrokerName',
-      server: 'DemoServer',
-      accountAlias: 'My-MT5-Demo',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Account',
       symbol: 'US500.i',
       assetClass: 'index_cfd',
       externalId: 'preview-deal-1',
@@ -146,7 +146,7 @@ export function createPreviewIntegration(): IntegrationBridge {
       consecutiveFailures: mapped ? 0 : current.consecutiveFailures + 1,
     };
     return {
-      run: run('scan', mapped ? 'completed' : 'partial', {
+      run: run(mode, mapped ? 'completed' : 'partial', {
         eventsApplied: mapped ? 1 : 0,
         eventsRejected: mapped ? 0 : 1,
         error: event.processingError,
@@ -223,7 +223,8 @@ export function createPreviewIntegration(): IntegrationBridge {
       instrumentMappings = instrumentMappings.filter((mapping) => mapping.id !== id);
       return snapshot();
     },
-    scan,
+    scan: () => runScan('scan'),
+    backfill: () => runScan('backfill'),
     reconcile: async () => {
       const record = run('reconcile', 'completed', {
         eventsApplied: 0,

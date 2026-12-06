@@ -73,6 +73,7 @@ export const IPC_CHANNELS = {
   integrationInstrumentMappingSave: 'integration:instrument-mapping-save',
   integrationInstrumentMappingRemove: 'integration:instrument-mapping-remove',
   integrationScan: 'integration:scan',
+  integrationBackfill: 'integration:backfill',
   integrationReconcile: 'integration:reconcile',
   integrationRetryRejected: 'integration:retry-rejected',
   integrationEvents: 'integration:events',

@@ -25,7 +25,9 @@ npm run dist
 ```
 
 The SQLite database, evidence files, logs, and default outbox live under the journal data
-root. On Windows this is typically under `%LOCALAPPDATA%`; the exact path is shown in the
+root. Integration logs are written as JSONL to `<data root>/logs/integration.log` with
+mode `0600`; rejected payload quarantine files are under
+`<data root>/integration/quarantine/`. On Windows this is typically under `%LOCALAPPDATA%`; the exact path is shown in the
 app's local workspace card.
 
 ## 3. Choose the outbox folder
@@ -64,7 +66,8 @@ The MT5 account and symbol must be mapped explicitly before any event is applied
 1. Run **Scan now** once. Unmapped accounts and instruments appear in the mapping tables.
 2. Select the journal account for the MT5 account alias and choose **Map**.
 3. Select the journal instrument for the MT5 symbol and choose **Map**.
-4. Run **Scan now** again. The event is applied or reconciled.
+4. Run **Retry rejected events** (or **Reconcile**) so the previously rejected event is
+   reprocessed against the new mappings. A plain **Scan now** only reads new lines.
 
 Mappings are persisted in `integration_account_maps` and
 `integration_instrument_maps`. Removing a mapping does not delete imported positions.
@@ -93,6 +96,8 @@ merged. This phase does not modify RiskPilot trading logic.
 - Leave the journal running if automatic polling is wanted. It scans every 60 seconds
   while enabled.
 - Use **Scan now** after a known EA flush.
+- Use **Backfill from outbox** to read unread historical JSONL records that the EA wrote
+  to the same folder.
 - Use **Reconcile** to recompute imported positions from the stored deal set and retry
   rejected events.
 - Use **Retry rejected** after fixing a mapping.

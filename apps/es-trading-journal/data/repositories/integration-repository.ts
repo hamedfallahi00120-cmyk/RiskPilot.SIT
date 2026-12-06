@@ -688,6 +688,25 @@ export class IntegrationRepository {
     };
   }
 
+  latestPositionSnapshot(
+    sourceId: string,
+    externalPositionId: string,
+  ): { occurredAtUtc: string; rawPayloadJson: string } | null {
+    const row = this.db
+      .prepare(
+        `SELECT occurred_at_utc, raw_payload_json
+         FROM ea_events
+         WHERE source_id = ? AND external_id = ? AND event_type LIKE 'position.%'
+         ORDER BY occurred_at_utc DESC, revision DESC, received_at_utc DESC
+         LIMIT 1`,
+      )
+      .get(sourceId, externalPositionId) as
+      { occurred_at_utc: string; raw_payload_json: string } | undefined;
+    return row
+      ? { occurredAtUtc: row.occurred_at_utc, rawPayloadJson: row.raw_payload_json }
+      : null;
+  }
+
   listEvents(
     sourceId: string,
     limit: number,

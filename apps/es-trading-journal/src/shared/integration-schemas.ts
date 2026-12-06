@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ASSET_CLASSES, POSITION_STATUSES } from '@domain/trading/types';
 import { parseDecimalToMicros } from '@domain/trading/units';
 import { DEAL_ENTRY_TYPES, INTEGRATION_EVENT_TYPES } from '@domain/integration/types';
-import { containsSensitiveField } from '@domain/integration/redact';
+import { containsSensitiveField, containsSensitiveText } from '@domain/integration/redact';
 import type { IntegrationEventEnvelope } from '@domain/integration/types';
 
 const SUPPORTED_SCHEMA = /^mt5-riskpilot\/1\.\d+$/;
@@ -234,6 +234,13 @@ export function parseIntegrationEventLine(
     return {
       ok: false,
       message: 'The event payload contains a credential-like field and was rejected.',
+      fieldErrors: {},
+    };
+  }
+  if (containsSensitiveText(raw)) {
+    return {
+      ok: false,
+      message: 'The event payload contains credential-like text and was rejected.',
       fieldErrors: {},
     };
   }
