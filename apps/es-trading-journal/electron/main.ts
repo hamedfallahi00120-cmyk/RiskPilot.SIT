@@ -12,6 +12,7 @@ import type { AppInfo, PreferencesSnapshot } from '@shared/ipc';
 import type { AppPreferences, ThemePreference } from '@domain/settings/preferences';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { preferencesPatchSchema } from '@shared/preferences-schema';
+import { redactText } from '@domain/integration/redact';
 import { registerTradeIpcHandlers } from './trade-handlers';
 import { registerPreparationIpcHandlers } from './preparation-handlers';
 import { registerReviewIpcHandlers } from './review-handlers';
@@ -41,7 +42,9 @@ function startIntegrationPolling(current: JournalRuntime): void {
     try {
       current.integration.scan();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown integration scan error';
+      const message = redactText(
+        error instanceof Error ? error.message : 'Unknown integration scan error',
+      );
       console.error(`[integration] ${message}`);
     } finally {
       integrationScanRunning = false;

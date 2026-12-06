@@ -204,6 +204,9 @@ These are explicitly deferred until the EA source and a target MT5 build are ava
 12. **Stop-limit orders are rejected.** The contract has one `price` field, not separate
     trigger and limit prices. The event is retained and reported; a future contract
     version can add two explicit prices.
+13. **Scanning is synchronous in the Electron main process.** A very large backfill or a
+    very large unread queue can briefly make the journal UI less responsive. The EA runs
+    in a separate process and is not affected.
 
 ## 8. Exclusions confirmed
 
