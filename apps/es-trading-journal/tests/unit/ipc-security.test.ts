@@ -26,6 +26,7 @@ import { assertTrustedIpcSender, secureHandle } from '../../electron/ipc-securit
 type IpcSenderEvent = Parameters<typeof assertTrustedIpcSender>[0];
 
 const appEntryUrl = pathToFileURL(join(electronMock.state.appPath, 'dist', 'index.html')).href;
+const originalDevServerUrl = process.env.VITE_DEV_SERVER_URL;
 
 function createEvent(frameUrl: string, options: { subframe?: boolean } = {}): IpcSenderEvent {
   const mainFrame = { url: frameUrl };
@@ -40,7 +41,11 @@ beforeEach(() => {
 
 afterEach(() => {
   electronMock.state.isPackaged = true;
-  delete process.env.VITE_DEV_SERVER_URL;
+  if (originalDevServerUrl === undefined) {
+    delete process.env.VITE_DEV_SERVER_URL;
+  } else {
+    process.env.VITE_DEV_SERVER_URL = originalDevServerUrl;
+  }
 });
 
 describe('assertTrustedIpcSender main-frame identity', () => {
