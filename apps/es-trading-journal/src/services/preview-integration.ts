@@ -1,0 +1,269 @@
+import type {
+  IntegrationAccountMappingRecord,
+  IntegrationEventRecord,
+  IntegrationImportRunRecord,
+  IntegrationInstrumentMappingRecord,
+  IntegrationSourceRecord,
+  IntegrationStatusSnapshot,
+} from '@domain/integration/types';
+import { uuidv7 } from '@domain/trading/uuid';
+import type { IntegrationBridge } from '@shared/integration-types';
+
+const SOURCE_ID = 'preview-mt5-source';
+const OUTBOX = 'preview://in-memory-outbox (not persisted)';
+
+function source(): IntegrationSourceRecord {
+  const now = new Date().toISOString();
+  return {
+    id: SOURCE_ID,
+    sourceType: 'mt5_riskpilot',
+    displayName: 'RiskPilot MT5 (read-only)',
+    platform: 'MetaTrader5',
+    status: 'disabled',
+    isEnabled: false,
+    outboxPath: OUTBOX,
+    lastSeenAtUtc: null,
+    lastEventAtUtc: null,
+    lastImportAtUtc: null,
+    lastError: null,
+    consecutiveFailures: 0,
+    createdAtUtc: now,
+    updatedAtUtc: now,
+  };
+}
+
+export function createPreviewIntegration(): IntegrationBridge {
+  let current = source();
+  let events: IntegrationEventRecord[] = [];
+  let runs: IntegrationImportRunRecord[] = [];
+  let accountMappings: IntegrationAccountMappingRecord[] = [];
+  let instrumentMappings: IntegrationInstrumentMappingRecord[] = [];
+
+  const snapshot = (): IntegrationStatusSnapshot => {
+    const counts: IntegrationStatusSnapshot['eventCounts'] = {
+      received: 0,
+      validated: 0,
+      applied: 0,
+      reconciled: 0,
+      rejected: 0,
+      duplicate: 0,
+      failed: 0,
+    };
+    for (const event of events) counts[event.processingStatus] += 1;
+    const unmappedAccounts = accountMappings.length
+      ? []
+      : [
+          {
+            broker: 'BrokerName',
+            server: 'BrokerServer',
+            accountAlias: 'RiskPilot-Account',
+            count: 1,
+          },
+        ];
+    const unmappedInstruments = instrumentMappings.length
+      ? []
+      : [{ symbol: 'US500.i', assetClass: 'index_cfd', count: 1 }];
+    return {
+      source: { ...current },
+      queueDepth: 0,
+      queueFiles: [],
+      accountMappings: [...accountMappings],
+      instrumentMappings: [...instrumentMappings],
+      unmappedAccounts,
+      unmappedInstruments,
+      recentEvents: [...events].slice(0, 20),
+      recentRuns: [...runs].slice(0, 10),
+      eventCounts: counts,
+      totalEvents: events.length,
+      lastSuccessfulImportAtUtc: current.lastImportAtUtc,
+    };
+  };
+
+  const run = (
+    mode: IntegrationImportRunRecord['mode'],
+    status: IntegrationImportRunRecord['status'],
+    counts: Partial<IntegrationImportRunRecord>,
+  ): IntegrationImportRunRecord => {
+    const startedAtUtc = new Date().toISOString();
+    const record: IntegrationImportRunRecord = {
+      id: uuidv7(),
+      sourceId: SOURCE_ID,
+      mode,
+      status,
+      startedAtUtc,
+      completedAtUtc: startedAtUtc,
+      filesScanned: 1,
+      eventsRead: 1,
+      eventsApplied: 0,
+      eventsDuplicate: 0,
+      eventsRejected: 0,
+      eventsFailed: 0,
+      eventsSkipped: 0,
+      error: null,
+      details: null,
+      ...counts,
+    };
+    runs = [record, ...runs];
+    return record;
+  };
+
+  const runScan = async (mode: 'scan' | 'backfill') => {
+    const now = new Date().toISOString();
+    const mapped = accountMappings.length > 0 && instrumentMappings.length > 0;
+    const event: IntegrationEventRecord = {
+      id: uuidv7(),
+      eventId: `preview-${Date.now()}`,
+      eventType: 'deal.executed',
+      schemaVersion: 'mt5-riskpilot/1.0',
+      revision: 0,
+      sourceVersion: 'RiskPilot 2.x preview',
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Account',
+      symbol: 'US500.i',
+      assetClass: 'index_cfd',
+      externalId: 'preview-deal-1',
+      occurredAtUtc: now,
+      receivedAtUtc: now,
+      idempotencyKey: `preview-idem-${Date.now()}`,
+      payloadSha256: '0'.repeat(64),
+      processingStatus: mapped ? 'reconciled' : 'rejected',
+      processingError: mapped
+        ? null
+        : 'UNMAPPED_ACCOUNT: The MT5 account alias is not mapped to a journal account.',
+      attempts: 1,
+      appliedEntityType: mapped ? 'position' : null,
+      appliedEntityId: mapped ? 'preview-position-1' : null,
+    };
+    events = [event, ...events];
+    current = {
+      ...current,
+      status: mapped ? 'connected' : 'error',
+      lastSeenAtUtc: now,
+      lastEventAtUtc: now,
+      lastImportAtUtc: now,
+      lastError: event.processingError,
+      consecutiveFailures: mapped ? 0 : current.consecutiveFailures + 1,
+    };
+    return {
+      run: run(mode, mapped ? 'completed' : 'partial', {
+        eventsApplied: mapped ? 1 : 0,
+        eventsRejected: mapped ? 0 : 1,
+        error: event.processingError,
+      }),
+      status: snapshot(),
+    };
+  };
+
+  return {
+    status: async () => snapshot(),
+    configure: async (input) => {
+      current = {
+        ...current,
+        outboxPath: input.outboxPath ?? OUTBOX,
+        isEnabled: input.isEnabled,
+        status: input.isEnabled ? 'connected' : 'disabled',
+        lastError: null,
+      };
+      return snapshot();
+    },
+    setEnabled: async (enabled) => {
+      current = {
+        ...current,
+        isEnabled: enabled,
+        status: enabled ? 'connected' : 'disabled',
+      };
+      return snapshot();
+    },
+    saveAccountMapping: async (input) => {
+      const existing = accountMappings.find(
+        (mapping) =>
+          mapping.broker === input.broker &&
+          mapping.server === input.server &&
+          mapping.accountAlias === input.accountAlias,
+      );
+      if (!existing) {
+        accountMappings = [
+          ...accountMappings,
+          {
+            id: uuidv7(),
+            sourceId: SOURCE_ID,
+            broker: input.broker,
+            server: input.server,
+            accountAlias: input.accountAlias,
+            accountId: input.accountId,
+            createdAtUtc: new Date().toISOString(),
+          },
+        ];
+      }
+      return snapshot();
+    },
+    removeAccountMapping: async (id) => {
+      accountMappings = accountMappings.filter((mapping) => mapping.id !== id);
+      return snapshot();
+    },
+    saveInstrumentMapping: async (input) => {
+      const existing = instrumentMappings.find((mapping) => mapping.symbol === input.symbol);
+      if (!existing) {
+        instrumentMappings = [
+          ...instrumentMappings,
+          {
+            id: uuidv7(),
+            sourceId: SOURCE_ID,
+            symbol: input.symbol,
+            assetClass: input.assetClass,
+            instrumentId: input.instrumentId,
+            createdAtUtc: new Date().toISOString(),
+          },
+        ];
+      }
+      return snapshot();
+    },
+    removeInstrumentMapping: async (id) => {
+      instrumentMappings = instrumentMappings.filter((mapping) => mapping.id !== id);
+      return snapshot();
+    },
+    scan: () => runScan('scan'),
+    backfill: () => runScan('backfill'),
+    reconcile: async () => {
+      const record = run('reconcile', 'completed', {
+        eventsApplied: 0,
+        eventsRead: events.length,
+      });
+      return {
+        run: record,
+        status: snapshot(),
+        positionsChecked: 1,
+        positionsWithIssues: 0,
+        issues: [],
+      };
+    },
+    retryRejected: async () => {
+      const rejected = events.filter(
+        (event) => event.processingStatus === 'rejected' || event.processingStatus === 'failed',
+      );
+      const mapped = accountMappings.length > 0 && instrumentMappings.length > 0;
+      if (mapped) {
+        events = events.map((event) =>
+          event.processingStatus === 'rejected'
+            ? { ...event, processingStatus: 'reconciled', processingError: null }
+            : event,
+        );
+      }
+      return {
+        run: run('manual_sync', mapped ? 'completed' : 'partial', {
+          eventsApplied: mapped ? rejected.length : 0,
+          eventsRejected: mapped ? 0 : rejected.length,
+        }),
+        status: snapshot(),
+      };
+    },
+    events: async (query) => {
+      const status = query?.status ?? 'all';
+      const filtered =
+        status === 'all' ? events : events.filter((event) => event.processingStatus === status);
+      return filtered.slice(0, query?.limit ?? 100);
+    },
+    openOutboxFolder: async () => ({ opened: true }),
+  };
+}

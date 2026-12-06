@@ -1,0 +1,1488 @@
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { basename, isAbsolute, join } from 'node:path';
+import type { DerivedPosition, ReconciliationIssue } from '@domain/integration/reconcile';
+import {
+  derivePositionFromDeals,
+  derivePositionFromSnapshot,
+  reconcileSnapshot,
+} from '@domain/integration/reconcile';
+import {
+  containsSensitiveField,
+  containsSensitiveText,
+  redactSecrets,
+  redactText,
+} from '@domain/integration/redact';
+import type {
+  IntegrationEventEnvelope,
+  ImportRunMode,
+  IntegrationReconcileResult,
+  IntegrationScanResult,
+  IntegrationSourceRecord,
+  IntegrationStatus,
+  IntegrationStatusSnapshot,
+} from '@domain/integration/types';
+import type { AssetClass, InstrumentSpec, PositionSide } from '@domain/trading/types';
+import { uuidv7 } from '@domain/trading/uuid';
+import {
+  integrationEventQuerySchema,
+  parseIntegrationEventLine,
+} from '@shared/integration-schemas';
+import type { InstrumentRecord, InstrumentSpecRecord } from '@shared/trade-types';
+import type { JournalDatabase } from '../db/connection';
+import type { AccountRepository } from '../repositories/account-repository';
+import type { AuditRepository } from '../repositories/audit-repository';
+import type { InstrumentRepository } from '../repositories/instrument-repository';
+import type {
+  IntegrationRepository,
+  ImportedPositionRow,
+} from '../repositories/integration-repository';
+import type { TradeRepository } from '../repositories/trade-repository';
+import type { TradingDayRepository } from '../repositories/trading-day-repository';
+import { ensureDirectory, sha256Buffer, writeFileAtomic } from './fs-utils';
+import { appendIntegrationLog } from './integration-log';
+import { ServiceError } from './service-errors';
+
+const MT5_SESSION_NAME = 'MT5 import';
+const INTEGRATION_SCHEMA_PREFIX = 'mt5-riskpilot/1.';
+const MAX_EVENT_LINE_BYTES = 256 * 1024;
+
+type OutcomeStatus = 'applied' | 'reconciled' | 'rejected' | 'failed' | 'duplicate';
+
+interface ProcessOutcome {
+  status: OutcomeStatus;
+  entityType?: string | null;
+  entityId?: string | null;
+  error?: string | null;
+  result?: unknown;
+}
+
+interface ScanCounters {
+  filesScanned: number;
+  eventsRead: number;
+  eventsApplied: number;
+  eventsDuplicate: number;
+  eventsRejected: number;
+  eventsFailed: number;
+  eventsSkipped: number;
+}
+
+function emptyCounters(): ScanCounters {
+  return {
+    filesScanned: 0,
+    eventsRead: 0,
+    eventsApplied: 0,
+    eventsDuplicate: 0,
+    eventsRejected: 0,
+    eventsFailed: 0,
+    eventsSkipped: 0,
+  };
+}
+
+function dateFromUtc(iso: string): string {
+  return new Date(iso).toISOString().slice(0, 10);
+}
+
+function toDomainSpec(spec: InstrumentSpecRecord | null): InstrumentSpec | null {
+  if (!spec) return null;
+  return {
+    tickSizeMicros: spec.tickSizeMicros,
+    tickValueMicros: spec.tickValueMicros,
+    contractMultiplierMicros: spec.contractMultiplierMicros,
+    minQuantityMicros: spec.minQuantityMicros,
+    quantityStepMicros: spec.quantityStepMicros,
+  };
+}
+
+function sideFromEntry(entry: string, side: 'buy' | 'sell'): PositionSide | null {
+  if (entry === 'in') return side === 'buy' ? 'long' : 'short';
+  if (entry === 'out' || entry === 'out_by') return side === 'sell' ? 'long' : 'short';
+  return null;
+}
+
+function eventExternalId(event: IntegrationEventEnvelope): string | null {
+  return event.deal?.ticket ?? event.position?.externalPositionId ?? event.order?.ticket ?? null;
+}
+
+function rejected(code: string, message: string, result?: unknown): ProcessOutcome {
+  return {
+    status: 'rejected',
+    error: `${code}: ${message}`,
+    result: result ?? { code, message },
+  };
+}
+
+function failed(code: string, message: string, result?: unknown): ProcessOutcome {
+  return {
+    status: 'failed',
+    error: `${code}: ${message}`,
+    result: result ?? { code, message },
+  };
+}
+
+function issueSummary(issues: ReconciliationIssue[]): Array<Record<string, unknown>> {
+  return issues.map((issue) => ({
+    code: issue.code,
+    message: issue.message,
+    dealId: issue.dealId ?? null,
+    expected: issue.expected ?? null,
+    actual: issue.actual ?? null,
+  }));
+}
+
+function issueError(issues: ReconciliationIssue[]): string | null {
+  return issues.length > 0 ? issues.map((issue) => issue.message).join(' ') : null;
+}
+
+export interface IntegrationServiceDeps {
+  db: JournalDatabase;
+  dataRoot: string;
+  audit: AuditRepository;
+  integration: IntegrationRepository;
+  accounts: AccountRepository;
+  instruments: InstrumentRepository;
+  tradingDays: TradingDayRepository;
+  trades: TradeRepository;
+}
+
+export class IntegrationService {
+  constructor(private readonly deps: IntegrationServiceDeps) {}
+
+  defaultOutboxPath(): string {
+    return join(this.deps.dataRoot, 'integration', 'outbox');
+  }
+
+  outboxDirectory(): string {
+    const source = this.deps.integration.ensureSource();
+    return source.outboxPath ?? this.defaultOutboxPath();
+  }
+
+  status(): IntegrationStatusSnapshot {
+    const source = this.deps.integration.ensureSource();
+    const outboxPath = source.outboxPath ?? this.defaultOutboxPath();
+    const eventCounts = this.deps.integration.eventCounts(source.id);
+    const totalEvents = this.deps.integration.totalEvents(source.id);
+    return {
+      source,
+      queueDepth: this.queueDepth(outboxPath, source.id),
+      queueFiles: this.deps.integration.getQueueFiles(source.id),
+      accountMappings: this.deps.integration.listAccountMappings(source.id),
+      instrumentMappings: this.deps.integration.listInstrumentMappings(source.id),
+      unmappedAccounts: this.deps.integration.listUnmappedAccounts(source.id),
+      unmappedInstruments: this.deps.integration.listUnmappedInstruments(source.id),
+      recentEvents: this.deps.integration.listEvents(source.id, 20),
+      recentRuns: this.deps.integration.listRuns(source.id, 10),
+      eventCounts,
+      totalEvents,
+      lastSuccessfulImportAtUtc: source.lastImportAtUtc,
+    };
+  }
+
+  configure(input: { outboxPath: string | null; isEnabled: boolean }): IntegrationStatusSnapshot {
+    const source = this.deps.integration.ensureSource();
+    const outboxPath = this.resolveOutboxPath(input.outboxPath);
+    if (input.isEnabled) {
+      try {
+        ensureDirectory(outboxPath);
+      } catch {
+        throw new ServiceError(
+          'INTEGRATION_INVALID_PATH',
+          'The outbox folder could not be created. Choose a writable local folder.',
+        );
+      }
+    }
+    const status: IntegrationStatus = input.isEnabled
+      ? source.consecutiveFailures > 0
+        ? 'error'
+        : source.lastImportAtUtc
+          ? 'connected'
+          : 'offline'
+      : 'disabled';
+    this.deps.integration.updateSourceConfig(source.id, {
+      outboxPath,
+      isEnabled: input.isEnabled,
+      status,
+    });
+    this.deps.audit.record({
+      action: 'integration.configure',
+      entityType: 'integration_source',
+      entityId: source.id,
+      after: { outboxPath, isEnabled: input.isEnabled },
+    });
+    appendIntegrationLog(this.deps.dataRoot, {
+      level: 'info',
+      event: 'source.configured',
+      sourceId: source.id,
+      status,
+    });
+    return this.status();
+  }
+
+  setEnabled(enabled: boolean): IntegrationStatusSnapshot {
+    const source = this.deps.integration.ensureSource();
+    return this.configure({ outboxPath: source.outboxPath, isEnabled: enabled });
+  }
+
+  saveAccountMapping(input: {
+    broker: string;
+    server: string;
+    accountAlias: string;
+    accountId: string;
+  }): IntegrationStatusSnapshot {
+    const source = this.deps.integration.ensureSource();
+    const account = this.deps.accounts.get(input.accountId);
+    if (!account) {
+      throw new ServiceError('NOT_FOUND', 'The selected account was not found.', {
+        accountId: 'Choose an existing account.',
+      });
+    }
+    if (account.isDemo) {
+      throw new ServiceError(
+        'VALIDATION_FAILED',
+        'Demo accounts cannot receive imported platform records.',
+        { accountId: 'Choose a non-demo account.' },
+      );
+    }
+    this.deps.integration.upsertAccountMapping(source.id, input);
+    this.deps.audit.record({
+      action: 'integration.account-map.save',
+      entityType: 'integration_source',
+      entityId: source.id,
+      details: { accountId: input.accountId },
+    });
+    return this.status();
+  }
+
+  removeAccountMapping(id: string): IntegrationStatusSnapshot {
+    const source = this.deps.integration.ensureSource();
+    this.deps.integration.removeAccountMapping(source.id, id);
+    this.deps.audit.record({
+      action: 'integration.account-map.remove',
+      entityType: 'integration_source',
+      entityId: source.id,
+      details: { mappingId: id },
+    });
+    return this.status();
+  }
+
+  saveInstrumentMapping(input: {
+    symbol: string;
+    assetClass: AssetClass;
+    instrumentId: string;
+  }): IntegrationStatusSnapshot {
+    const source = this.deps.integration.ensureSource();
+    const instrument = this.deps.instruments.get(input.instrumentId);
+    if (!instrument) {
+      throw new ServiceError('NOT_FOUND', 'The selected instrument was not found.', {
+        instrumentId: 'Choose an existing instrument.',
+      });
+    }
+    if (instrument.assetClass !== input.assetClass) {
+      throw new ServiceError(
+        'VALIDATION_FAILED',
+        'The selected instrument asset class does not match the platform event.',
+        { instrumentId: 'Choose an instrument with the same asset class.' },
+      );
+    }
+    if (instrument.assetClass === 'futures') {
+      throw new ServiceError(
+        'INTEGRATION_UNSUPPORTED_INSTRUMENT',
+        'The MT5/RiskPilot source must not be mapped to a futures instrument. Keep ES Futures and MT5 CFD datasets separate.',
+      );
+    }
+    if (instrument.quantityUnit !== 'lot') {
+      throw new ServiceError(
+        'INTEGRATION_UNSUPPORTED_INSTRUMENT',
+        'The MT5/RiskPilot source currently requires an instrument measured in lots.',
+      );
+    }
+    this.deps.integration.upsertInstrumentMapping(source.id, {
+      symbol: input.symbol,
+      assetClass: input.assetClass,
+      instrumentId: input.instrumentId,
+    });
+    this.deps.audit.record({
+      action: 'integration.instrument-map.save',
+      entityType: 'integration_source',
+      entityId: source.id,
+      details: { symbol: input.symbol, instrumentId: input.instrumentId },
+    });
+    return this.status();
+  }
+
+  removeInstrumentMapping(id: string): IntegrationStatusSnapshot {
+    const source = this.deps.integration.ensureSource();
+    this.deps.integration.removeInstrumentMapping(source.id, id);
+    this.deps.audit.record({
+      action: 'integration.instrument-map.remove',
+      entityType: 'integration_source',
+      entityId: source.id,
+      details: { mappingId: id },
+    });
+    return this.status();
+  }
+
+  events(query: unknown) {
+    const parsed = integrationEventQuerySchema.safeParse(query ?? {});
+    if (!parsed.success) {
+      throw new ServiceError('VALIDATION_FAILED', 'The integration event filter is invalid.');
+    }
+    const source = this.deps.integration.ensureSource();
+    return this.deps.integration.listEvents(source.id, parsed.data.limit, parsed.data.status);
+  }
+
+  scan(): IntegrationScanResult {
+    return this.runScan('scan');
+  }
+
+  retryRejected(): IntegrationScanResult {
+    return this.runScan('manual_sync');
+  }
+
+  backfill(): IntegrationScanResult {
+    return this.runScan('backfill');
+  }
+
+  reconcile(): IntegrationReconcileResult {
+    const source = this.deps.integration.ensureSource();
+    const counters = emptyCounters();
+    const run = this.deps.integration.createRun(source.id, 'reconcile');
+    let firstError: string | null = null;
+    const issues: string[] = [];
+    let positionsChecked = 0;
+    let positionsWithIssues = 0;
+    try {
+      firstError = this.reprocessRejected(source, counters);
+      const positions = this.deps.integration.listImportedPositions(source.id);
+      for (const position of positions) {
+        positionsChecked += 1;
+        const deals = this.deps.integration.dealsForPosition(position.external_position_id);
+        if (deals.length === 0) {
+          positionsWithIssues += 1;
+          issues.push(`${position.external_position_id}: no deals have been received.`);
+          continue;
+        }
+        const instrument = this.deps.instruments.get(position.instrument_id);
+        const specRecord =
+          this.deps.instruments.getSpecAt(
+            position.instrument_id,
+            position.opened_at_utc ?? new Date().toISOString(),
+          ) ??
+          instrument?.spec ??
+          null;
+        const derived = derivePositionFromDeals(deals, {
+          stopLossPriceMicros: position.initial_stop_price_micros,
+          spec: toDomainSpec(specRecord),
+        });
+        const snapshot = this.deps.integration.latestPositionSnapshot(
+          source.id,
+          position.external_position_id,
+        );
+        let snapshotGap: string | null = null;
+        if (snapshot) {
+          const parsedSnapshot = parseIntegrationEventLine(snapshot.rawPayloadJson);
+          if (parsedSnapshot.ok && parsedSnapshot.event.position) {
+            const sourceClosed = parsedSnapshot.event.position.volumeClosedMicros;
+            if (sourceClosed !== null && sourceClosed > derived.quantityClosedMicros) {
+              snapshotGap = `position snapshot reports ${sourceClosed} closed but deals total ${derived.quantityClosedMicros}; a close deal may be missing.`;
+            } else if (
+              parsedSnapshot.event.position.status === 'closed' &&
+              derived.status !== 'closed'
+            ) {
+              snapshotGap =
+                'position snapshot reports closed but the deal history is incomplete; a close deal may be missing.';
+            }
+          }
+        }
+        const fatal = derived.issues.filter(
+          (issue) => issue.code === 'OVER_CLOSED' || issue.code === 'NO_ENTRY',
+        );
+        if (fatal.length > 0 || !derived.side) {
+          positionsWithIssues += 1;
+          issues.push(
+            `${position.external_position_id}: ${fatal.map((issue) => issue.message).join(' ') || 'side is unknown.'}`,
+          );
+          continue;
+        }
+        const account = position.account_id ? this.deps.accounts.get(position.account_id) : null;
+        const currencyMismatch = Boolean(account && account.baseCurrency !== position.currency);
+        this.deps.integration.updatePositionFromDerived(position.id, {
+          openedAtUtc: derived.openedAtUtc,
+          closedAtUtc: derived.closedAtUtc,
+          quantityOpenedMicros: derived.quantityOpenedMicros,
+          quantityClosedMicros: derived.quantityClosedMicros,
+          averageEntryPriceMicros: derived.averageEntryPriceMicros,
+          averageExitPriceMicros: derived.averageExitPriceMicros,
+          initialStopPriceMicros: position.initial_stop_price_micros,
+          initialRiskMicros: derived.initialRiskMicros,
+          grossPnlMicros: currencyMismatch ? null : derived.grossPnlMicros,
+          commissionMicros: currencyMismatch ? null : derived.commissionMicros,
+          feeMicros: currencyMismatch ? null : derived.feeMicros,
+          swapMicros: currencyMismatch ? null : derived.swapMicros,
+          netPnlMicros: currencyMismatch ? null : derived.netPnlMicros,
+          status: derived.status,
+          sourceRevision: this.deps.integration.latestDealRevision(position.external_position_id),
+        });
+        const derivedHasIssues = derived.issues.length > 0;
+        if (derivedHasIssues) {
+          positionsWithIssues += 1;
+          issues.push(
+            `${position.external_position_id}: ${derived.issues.map((issue) => issue.message).join(' ')}`,
+          );
+        }
+        if (snapshotGap) {
+          if (!derivedHasIssues) positionsWithIssues += 1;
+          issues.push(`${position.external_position_id}: ${snapshotGap}`);
+        }
+      }
+      const runStatus =
+        counters.eventsFailed > 0
+          ? 'failed'
+          : issues.length > 0 || counters.eventsRejected > 0
+            ? 'partial'
+            : 'completed';
+      const completed = this.deps.integration.finishRun(run.id, {
+        status: runStatus,
+        ...counters,
+        error: firstError,
+        details: { positionsChecked, positionsWithIssues, issues },
+      });
+      const completedAt = new Date().toISOString();
+      const healthy = runStatus !== 'failed';
+      this.deps.integration.updateSourceHealth(source.id, {
+        status: source.isEnabled ? (healthy ? 'connected' : 'error') : 'disabled',
+        lastSeenAtUtc: completedAt,
+        lastImportAtUtc: healthy ? completedAt : source.lastImportAtUtc,
+        lastError: firstError ? redactText(firstError) : (issues[0] ?? null),
+        consecutiveFailures: healthy ? 0 : source.consecutiveFailures + 1,
+      });
+      this.deps.audit.record({
+        action: 'integration.reconcile',
+        entityType: 'integration_source',
+        entityId: source.id,
+        details: { runId: run.id, positionsChecked, positionsWithIssues },
+      });
+      appendIntegrationLog(this.deps.dataRoot, {
+        level: runStatus === 'completed' ? 'info' : 'warn',
+        event: 'reconcile.completed',
+        sourceId: source.id,
+        runId: run.id,
+        status: runStatus,
+        details: { positionsChecked, positionsWithIssues },
+      });
+      return {
+        run: completed,
+        status: this.status(),
+        positionsChecked,
+        positionsWithIssues,
+        issues,
+      };
+    } catch (error) {
+      const message = redactText(error instanceof Error ? error.message : String(error));
+      const completed = this.deps.integration.finishRun(run.id, {
+        status: 'failed',
+        ...counters,
+        error: message,
+        details: { positionsChecked, positionsWithIssues, issues },
+      });
+      this.deps.integration.updateSourceHealth(source.id, {
+        status: source.isEnabled ? 'error' : 'disabled',
+        lastSeenAtUtc: new Date().toISOString(),
+        lastError: message,
+        consecutiveFailures: source.consecutiveFailures + 1,
+      });
+      appendIntegrationLog(this.deps.dataRoot, {
+        level: 'error',
+        event: 'reconcile.failed',
+        sourceId: source.id,
+        runId: run.id,
+        status: 'failed',
+        message,
+      });
+      return {
+        run: completed,
+        status: this.status(),
+        positionsChecked,
+        positionsWithIssues,
+        issues: [...issues, message],
+      };
+    }
+  }
+
+  private runScan(mode: ImportRunMode): IntegrationScanResult {
+    const source = this.deps.integration.ensureSource();
+    if (!source.isEnabled) {
+      throw new ServiceError(
+        'INTEGRATION_DISABLED',
+        'The read-only MT5/RiskPilot integration is disabled.',
+      );
+    }
+    const outboxPath = source.outboxPath ?? this.defaultOutboxPath();
+    if (!existsSync(outboxPath)) {
+      if (source.outboxPath) {
+        this.deps.integration.updateSourceHealth(source.id, {
+          status: 'offline',
+          lastError: 'The configured outbox folder does not exist.',
+        });
+        throw new ServiceError(
+          'INTEGRATION_OUTBOX_UNAVAILABLE',
+          'The configured outbox folder does not exist.',
+        );
+      }
+      ensureDirectory(outboxPath);
+    }
+    const counters = emptyCounters();
+    const run = this.deps.integration.createRun(source.id, mode);
+    let firstError: string | null = null;
+    try {
+      if (mode === 'manual_sync') {
+        firstError = this.reprocessRejected(source, counters);
+      }
+      const files = this.listJsonlFiles(outboxPath);
+      for (const fileName of files) {
+        counters.filesScanned += 1;
+        const filePath = join(outboxPath, fileName);
+        const stats = statSync(filePath);
+        const queue = this.deps.integration.getQueueFile(source.id, fileName);
+        let offset = queue?.lastOffset ?? 0;
+        if (offset > stats.size) offset = 0;
+        const buffer = readFileSync(filePath);
+        const remainder = buffer.subarray(Math.min(offset, buffer.length));
+        const lastNewline = remainder.lastIndexOf(0x0a);
+        if (lastNewline < 0) {
+          this.deps.integration.upsertQueueFile(source.id, {
+            fileName,
+            sizeBytes: stats.size,
+            lastOffset: offset,
+            status: 'pending',
+          });
+          continue;
+        }
+        const complete = remainder.subarray(0, lastNewline + 1).toString('utf8');
+        const newOffset = offset + lastNewline + 1;
+        let fileError: string | null = null;
+        let lineOffset = offset;
+        for (const rawLine of complete.split('\n')) {
+          const byteLength = Buffer.byteLength(`${rawLine}\n`, 'utf8');
+          const currentOffset = lineOffset;
+          lineOffset += byteLength;
+          const line = rawLine.replace(/\r$/, '').trim();
+          if (!line) continue;
+          counters.eventsRead += 1;
+          if (Buffer.byteLength(line, 'utf8') > MAX_EVENT_LINE_BYTES) {
+            counters.eventsRejected += 1;
+            fileError ??= 'An event line exceeds the maximum accepted size.';
+            this.quarantineLine(fileName, currentOffset, line, 'EVENT_TOO_LARGE');
+            continue;
+          }
+          const parsed = parseIntegrationEventLine(line);
+          if (!parsed.ok) {
+            counters.eventsRejected += 1;
+            fileError ??= parsed.message;
+            firstError ??= parsed.message;
+            this.quarantineLine(fileName, currentOffset, line, parsed.message);
+            appendIntegrationLog(this.deps.dataRoot, {
+              level: 'warn',
+              event: 'event.invalid',
+              sourceId: source.id,
+              runId: run.id,
+              status: 'rejected',
+              errorCode: 'INVALID_EVENT',
+              message: parsed.message,
+              details: { fileName, offset: currentOffset },
+            });
+            continue;
+          }
+          const event = parsed.event;
+          const inserted = this.deps.integration.insertEvent(source.id, {
+            eventId: event.eventId,
+            eventType: event.eventType,
+            schemaVersion: event.schemaVersion,
+            sourceVersion: `${event.eaName} ${event.eaVersion}`,
+            externalId: eventExternalId(event),
+            occurredAtUtc: event.occurredAtUtc,
+            idempotencyKey: event.idempotencyKey,
+            rawPayloadJson: line,
+            broker: event.account.broker,
+            server: event.account.server,
+            accountAlias: event.account.accountAlias,
+            symbol: event.instrument.symbol,
+            assetClass: event.instrument.assetClass,
+            revision: event.revision,
+            supersedesEventId: event.supersedesEventId,
+          });
+          if (inserted.status === 'conflict') {
+            counters.eventsFailed += 1;
+            fileError ??= 'An event identity was reused with a different payload.';
+            firstError ??= fileError;
+            appendIntegrationLog(this.deps.dataRoot, {
+              level: 'error',
+              event: 'event.identity-conflict',
+              sourceId: source.id,
+              runId: run.id,
+              eventId: event.eventId,
+              status: 'failed',
+              errorCode: 'EVENT_IDENTITY_CONFLICT',
+            });
+            continue;
+          }
+          if (inserted.status === 'duplicate') {
+            counters.eventsDuplicate += 1;
+            appendIntegrationLog(this.deps.dataRoot, {
+              level: 'info',
+              event: 'event.duplicate',
+              sourceId: source.id,
+              runId: run.id,
+              eventId: event.eventId,
+              eventType: event.eventType,
+              status: 'duplicate',
+            });
+            continue;
+          }
+          const outcome = this.processEvent(source, inserted.id, event, line);
+          this.deps.integration.updateProcessing(inserted.id, {
+            status: outcome.status,
+            error: outcome.error ?? null,
+            result: outcome.result,
+            appliedEntityType: outcome.entityType ?? null,
+            appliedEntityId: outcome.entityId ?? null,
+            incrementAttempts: true,
+          });
+          if (outcome.status === 'applied' || outcome.status === 'reconciled') {
+            counters.eventsApplied += 1;
+            this.deps.integration.updateSourceHealth(source.id, {
+              status: 'connected',
+              lastEventAtUtc: event.occurredAtUtc,
+            });
+          } else if (outcome.status === 'duplicate') {
+            counters.eventsDuplicate += 1;
+          } else if (outcome.status === 'rejected') {
+            counters.eventsRejected += 1;
+            fileError ??= outcome.error ?? 'An event was rejected.';
+            firstError ??= outcome.error ?? firstError;
+          } else {
+            counters.eventsFailed += 1;
+            fileError ??= outcome.error ?? 'An event failed.';
+            firstError ??= outcome.error ?? firstError;
+          }
+          appendIntegrationLog(this.deps.dataRoot, {
+            level:
+              outcome.status === 'failed'
+                ? 'error'
+                : outcome.status === 'rejected'
+                  ? 'warn'
+                  : 'info',
+            event: 'event.processed',
+            sourceId: source.id,
+            runId: run.id,
+            eventId: event.eventId,
+            eventType: event.eventType,
+            status: outcome.status,
+            errorCode: outcome.error ? outcome.error.split(':')[0] : null,
+          });
+        }
+        this.deps.integration.upsertQueueFile(source.id, {
+          fileName,
+          sizeBytes: stats.size,
+          lastOffset: newOffset,
+          status: fileError ? 'error' : 'processed',
+          error: fileError,
+        });
+      }
+      const runStatus =
+        counters.eventsFailed > 0
+          ? 'failed'
+          : counters.eventsRejected > 0
+            ? 'partial'
+            : 'completed';
+      const completed = this.deps.integration.finishRun(run.id, {
+        status: runStatus,
+        ...counters,
+        error: firstError,
+        details: { outboxPath },
+      });
+      const completedAt = new Date().toISOString();
+      this.deps.integration.updateSourceHealth(source.id, {
+        status: runStatus === 'failed' ? 'error' : 'connected',
+        lastSeenAtUtc: completedAt,
+        lastImportAtUtc: runStatus === 'failed' ? source.lastImportAtUtc : completedAt,
+        lastError: firstError ? redactText(firstError) : null,
+        consecutiveFailures: runStatus === 'failed' ? source.consecutiveFailures + 1 : 0,
+      });
+      this.deps.audit.record({
+        action: 'integration.scan',
+        entityType: 'integration_source',
+        entityId: source.id,
+        details: { runId: run.id, mode, ...counters, status: runStatus },
+      });
+      appendIntegrationLog(this.deps.dataRoot, {
+        level: runStatus === 'failed' ? 'error' : runStatus === 'partial' ? 'warn' : 'info',
+        event: 'scan.completed',
+        sourceId: source.id,
+        runId: run.id,
+        status: runStatus,
+        details: { ...counters },
+      });
+      return { run: completed, status: this.status() };
+    } catch (error) {
+      const message = redactText(error instanceof Error ? error.message : String(error));
+      const completed = this.deps.integration.finishRun(run.id, {
+        status: 'failed',
+        ...counters,
+        error: message,
+        details: { outboxPath },
+      });
+      this.deps.integration.updateSourceHealth(source.id, {
+        status: source.isEnabled ? 'error' : 'disabled',
+        lastSeenAtUtc: new Date().toISOString(),
+        lastError: message,
+        consecutiveFailures: source.consecutiveFailures + 1,
+      });
+      appendIntegrationLog(this.deps.dataRoot, {
+        level: 'error',
+        event: 'scan.failed',
+        sourceId: source.id,
+        runId: run.id,
+        status: 'failed',
+        message,
+      });
+      return { run: completed, status: this.status() };
+    }
+  }
+
+  private reprocessRejected(
+    source: IntegrationSourceRecord,
+    counters: ScanCounters,
+  ): string | null {
+    let firstError: string | null = null;
+    const ids = this.deps.integration.listRejectedEventIds(source.id);
+    for (const id of ids) {
+      const row = this.deps.integration.getEventRow(id);
+      if (!row) continue;
+      counters.eventsRead += 1;
+      const parsed = parseIntegrationEventLine(row.rawPayloadJson);
+      if (!parsed.ok) {
+        counters.eventsFailed += 1;
+        firstError ??= parsed.message;
+        this.deps.integration.updateProcessing(id, {
+          status: 'failed',
+          error: parsed.message,
+          incrementAttempts: true,
+        });
+        continue;
+      }
+      const outcome = this.processEvent(source, id, parsed.event, row.rawPayloadJson);
+      this.deps.integration.updateProcessing(id, {
+        status: outcome.status,
+        error: outcome.error ?? null,
+        result: outcome.result,
+        appliedEntityType: outcome.entityType ?? null,
+        appliedEntityId: outcome.entityId ?? null,
+        incrementAttempts: true,
+      });
+      if (outcome.status === 'applied' || outcome.status === 'reconciled') {
+        counters.eventsApplied += 1;
+        this.deps.integration.updateSourceHealth(source.id, {
+          status: 'connected',
+          lastEventAtUtc: parsed.event.occurredAtUtc,
+        });
+      } else if (outcome.status === 'duplicate') {
+        counters.eventsDuplicate += 1;
+      } else if (outcome.status === 'rejected') {
+        counters.eventsRejected += 1;
+        firstError ??= outcome.error ?? null;
+      } else {
+        counters.eventsFailed += 1;
+        firstError ??= outcome.error ?? null;
+      }
+    }
+    return firstError;
+  }
+
+  private processEvent(
+    source: IntegrationSourceRecord,
+    eventRowId: string,
+    event: IntegrationEventEnvelope,
+    rawPayloadJson: string,
+  ): ProcessOutcome {
+    try {
+      if (!event.schemaVersion.startsWith(INTEGRATION_SCHEMA_PREFIX)) {
+        return rejected(
+          'UNSUPPORTED_SCHEMA_VERSION',
+          `Unsupported schema version ${event.schemaVersion}.`,
+        );
+      }
+      const accountMap = this.deps.integration.findAccountMapping(
+        source.id,
+        event.account.broker,
+        event.account.server,
+        event.account.accountAlias,
+      );
+      if (!accountMap) {
+        return rejected(
+          'UNMAPPED_ACCOUNT',
+          'The MT5 account alias is not mapped to a journal account.',
+        );
+      }
+      const account = this.deps.accounts.get(accountMap.accountId);
+      if (!account) {
+        return rejected('ACCOUNT_NOT_FOUND', 'The mapped journal account no longer exists.');
+      }
+      if (account.isDemo) {
+        return rejected('DEMO_ACCOUNT', 'Imported platform records cannot use a demo account.');
+      }
+      if (account.baseCurrency !== event.account.currency) {
+        return rejected(
+          'ACCOUNT_CURRENCY_MISMATCH',
+          'The mapped account currency differs from the event account currency.',
+        );
+      }
+      const instrumentMap = this.deps.integration.findInstrumentMapping(
+        source.id,
+        event.instrument.symbol,
+      );
+      if (!instrumentMap) {
+        return rejected(
+          'UNMAPPED_INSTRUMENT',
+          'The MT5 symbol is not mapped to a journal instrument.',
+        );
+      }
+      const instrument = this.deps.instruments.get(instrumentMap.instrumentId);
+      if (!instrument) {
+        return rejected('INSTRUMENT_NOT_FOUND', 'The mapped journal instrument no longer exists.');
+      }
+      if (instrument.assetClass !== event.instrument.assetClass) {
+        return rejected(
+          'ASSET_CLASS_MISMATCH',
+          'The mapped instrument asset class differs from the event asset class.',
+        );
+      }
+      if (instrument.assetClass === 'futures') {
+        return rejected(
+          'FUTURES_SOURCE_MISMATCH',
+          'MT5/RiskPilot data must not be merged into a futures instrument dataset.',
+        );
+      }
+      if (instrument.quantityUnit !== 'lot') {
+        return rejected(
+          'UNSUPPORTED_QUANTITY_UNIT',
+          'The mapped instrument must use lots for MT5 volume data.',
+        );
+      }
+      if (instrument.currency !== event.instrument.currency) {
+        return rejected(
+          'INSTRUMENT_CURRENCY_MISMATCH',
+          'The mapped instrument currency differs from the event instrument currency.',
+        );
+      }
+      if (event.eventType === 'deal.executed' || event.eventType === 'deal.corrected') {
+        return this.applyDealEvent(
+          source,
+          eventRowId,
+          event,
+          rawPayloadJson,
+          account.id,
+          instrument,
+        );
+      }
+      if (event.eventType.startsWith('position.')) {
+        return this.applyPositionEvent(source, eventRowId, event, account.id, instrument);
+      }
+      if (event.eventType.startsWith('order.')) {
+        return this.applyOrderEvent(source, eventRowId, event);
+      }
+      if (event.eventType === 'account.snapshot') {
+        return {
+          status: 'applied',
+          entityType: 'integration_source',
+          entityId: source.id,
+          result: { accountSnapshot: true },
+        };
+      }
+      return rejected('UNSUPPORTED_EVENT_TYPE', `Unsupported event type ${event.eventType}.`);
+    } catch (error) {
+      const message = redactText(error instanceof Error ? error.message : String(error));
+      return failed('EVENT_PROCESSING_FAILED', message);
+    }
+  }
+
+  private applyDealEvent(
+    source: IntegrationSourceRecord,
+    eventRowId: string,
+    event: IntegrationEventEnvelope,
+    rawPayloadJson: string,
+    accountId: string,
+    instrument: InstrumentRecord,
+  ): ProcessOutcome {
+    const deal = event.deal;
+    if (!deal) return rejected('MISSING_DEAL', 'A deal event requires the deal object.');
+    if (deal.entry === 'inout') {
+      return rejected(
+        'UNSUPPORTED_REVERSAL',
+        'Netting reversal (DEAL_ENTRY_INOUT) is not supported in this read-only phase.',
+      );
+    }
+    if (deal.entry === 'unknown') {
+      return rejected('UNSUPPORTED_DEAL_ENTRY', 'The deal entry type is unknown.');
+    }
+    if (deal.volumeMicros <= 0 || deal.priceMicros <= 0) {
+      return rejected('INVALID_DEAL', 'Deal volume and price must be positive.');
+    }
+    if (
+      (deal.commissionMicros !== null && deal.commissionMicros < 0) ||
+      (deal.feeMicros !== null && deal.feeMicros < 0)
+    ) {
+      return rejected(
+        'UNSUPPORTED_NEGATIVE_COST',
+        'Negative commission or fee values are not supported by the current cost model.',
+      );
+    }
+    const position = this.ensureImportedPosition(
+      source,
+      event,
+      accountId,
+      instrument,
+      deal.positionTicket,
+      deal.entry,
+      deal.side,
+      deal.occurredAtUtc,
+    );
+    if (!position) {
+      return rejected('POSITION_SIDE_UNKNOWN', 'The position side could not be inferred.');
+    }
+    const dealResult = this.deps.integration.upsertDeal({
+      positionId: position.id,
+      externalDealId: deal.ticket,
+      externalOrderId: deal.orderTicket,
+      externalPositionId: deal.positionTicket,
+      side: deal.side,
+      entryType: deal.entry,
+      quantityMicros: deal.volumeMicros,
+      priceMicros: deal.priceMicros,
+      commissionMicros: deal.commissionMicros,
+      feeMicros: deal.feeMicros,
+      swapMicros: deal.swapMicros,
+      realizedPnlMicros: deal.profitMicros,
+      occurredAtUtc: deal.occurredAtUtc,
+      sourceRevision: event.revision,
+      rawPayloadJson,
+      sourceEventId: eventRowId,
+    });
+    if (dealResult.status === 'conflict') {
+      return failed(
+        'DEAL_REVISION_CONFLICT',
+        'The same deal revision arrived with different values.',
+      );
+    }
+    if (dealResult.status === 'stale') {
+      return {
+        status: 'duplicate',
+        entityType: 'deal',
+        entityId: dealResult.id,
+        result: { reason: 'STALE_DEAL_REVISION' },
+      };
+    }
+    if (dealResult.status === 'duplicate') {
+      // The deal is already present. Recompute the position so a corrected or late
+      // sibling deal still reconciles without counting this event twice.
+      const existingDeals = this.deps.integration.dealsForPosition(deal.positionTicket);
+      const specRecord =
+        this.deps.instruments.getSpecAt(instrument.id, deal.occurredAtUtc) ?? instrument.spec;
+      const stop =
+        position.initial_stop_price_micros ?? event.position?.stopLossPriceMicros ?? null;
+      const derived = derivePositionFromDeals(existingDeals, {
+        stopLossPriceMicros: stop,
+        spec: toDomainSpec(specRecord),
+      });
+      if (derived.side && derived.issues.every((issue) => issue.code !== 'OVER_CLOSED')) {
+        this.updatePositionFromDerivedRow(
+          position,
+          derived,
+          instrument,
+          accountId,
+          this.deps.integration.latestDealRevision(deal.positionTicket),
+        );
+      }
+      return {
+        status: 'duplicate',
+        entityType: 'deal',
+        entityId: dealResult.id,
+        error: issueError(derived.issues),
+        result: { reason: 'DUPLICATE_DEAL', issues: issueSummary(derived.issues) },
+      };
+    }
+    const executionResult = this.deps.integration.upsertExecutionForDeal({
+      positionId: position.id,
+      externalDealId: deal.ticket,
+      externalOrderId: deal.orderTicket,
+      externalPositionId: deal.positionTicket,
+      side: deal.side,
+      entryType: deal.entry,
+      quantityMicros: deal.volumeMicros,
+      priceMicros: deal.priceMicros,
+      commissionMicros: deal.commissionMicros,
+      feeMicros: deal.feeMicros,
+      swapMicros: deal.swapMicros,
+      realizedPnlMicros: deal.profitMicros,
+      occurredAtUtc: deal.occurredAtUtc,
+      sourceRevision: event.revision,
+      rawPayloadJson,
+      sourceEventId: eventRowId,
+    });
+    if (executionResult.status === 'conflict') {
+      return failed(
+        'EXECUTION_REVISION_CONFLICT',
+        'The same execution revision arrived with different values.',
+      );
+    }
+    if (event.position?.stopLossPriceMicros) {
+      this.deps.integration.updatePositionStops(position.id, {
+        initialStopPriceMicros: event.position.stopLossPriceMicros,
+        finalStopPriceMicros: event.position.stopLossPriceMicros,
+      });
+    }
+    const deals = this.deps.integration.dealsForPosition(deal.positionTicket);
+    const specRecord =
+      this.deps.instruments.getSpecAt(instrument.id, deal.occurredAtUtc) ?? instrument.spec;
+    const stop = position.initial_stop_price_micros ?? event.position?.stopLossPriceMicros ?? null;
+    const derived = derivePositionFromDeals(deals, {
+      stopLossPriceMicros: stop,
+      spec: toDomainSpec(specRecord),
+    });
+    const hasEntry = deals.some((item) => item.entry === 'in');
+    const fatal = derived.issues.filter((issue) => issue.code === 'OVER_CLOSED' && hasEntry);
+    if (!hasEntry) {
+      return {
+        status: 'applied',
+        entityType: 'position',
+        entityId: position.id,
+        error: issueError(derived.issues),
+        result: { awaitingEntry: true, issues: issueSummary(derived.issues) },
+      };
+    }
+    if (fatal.length > 0) {
+      return {
+        status: 'reconciled',
+        entityType: 'position',
+        entityId: position.id,
+        error: issueError(derived.issues),
+        result: { positionUpdated: false, issues: issueSummary(derived.issues) },
+      };
+    }
+    const currencyMismatch = event.account.currency !== event.instrument.currency;
+    this.deps.integration.updatePositionFromDerived(position.id, {
+      openedAtUtc: derived.openedAtUtc,
+      closedAtUtc: derived.closedAtUtc,
+      quantityOpenedMicros: derived.quantityOpenedMicros,
+      quantityClosedMicros: derived.quantityClosedMicros,
+      averageEntryPriceMicros: derived.averageEntryPriceMicros,
+      averageExitPriceMicros: derived.averageExitPriceMicros,
+      initialStopPriceMicros: stop,
+      initialRiskMicros: derived.initialRiskMicros,
+      grossPnlMicros: currencyMismatch ? null : derived.grossPnlMicros,
+      commissionMicros: currencyMismatch ? null : derived.commissionMicros,
+      feeMicros: currencyMismatch ? null : derived.feeMicros,
+      swapMicros: currencyMismatch ? null : derived.swapMicros,
+      netPnlMicros: currencyMismatch ? null : derived.netPnlMicros,
+      status: derived.status,
+      sourceRevision: this.deps.integration.latestDealRevision(deal.positionTicket),
+    });
+    return {
+      status: 'reconciled',
+      entityType: 'position',
+      entityId: position.id,
+      error: issueError(derived.issues),
+      result: {
+        issues: issueSummary(derived.issues),
+        currencyMismatch,
+      },
+    };
+  }
+
+  private applyPositionEvent(
+    source: IntegrationSourceRecord,
+    _eventRowId: string,
+    event: IntegrationEventEnvelope,
+    accountId: string,
+    instrument: InstrumentRecord,
+  ): ProcessOutcome {
+    const snapshot = event.position;
+    if (!snapshot) {
+      return rejected('MISSING_POSITION', 'A position event requires the position object.');
+    }
+    let position = this.deps.integration.findPositionByExternal(
+      source.id,
+      snapshot.externalPositionId,
+    );
+    if (!position) {
+      if (!snapshot.side) {
+        return rejected('POSITION_SIDE_UNKNOWN', 'The position snapshot has no side.');
+      }
+      const derivedSnapshot = derivePositionFromSnapshot(snapshot);
+      if (derivedSnapshot.issues.some((issue) => issue.code === 'SNAPSHOT_INCOMPLETE')) {
+        return rejected(
+          'SNAPSHOT_INCOMPLETE',
+          'The position snapshot does not contain enough information to create a position.',
+        );
+      }
+      position = this.ensureImportedPosition(
+        source,
+        event,
+        accountId,
+        instrument,
+        snapshot.externalPositionId,
+        'in',
+        snapshot.side === 'long' ? 'buy' : 'sell',
+        snapshot.occurredAtUtc,
+      );
+      if (!position) {
+        return rejected('POSITION_SIDE_UNKNOWN', 'The position side could not be inferred.');
+      }
+      this.updatePositionFromSnapshot(
+        position,
+        derivedSnapshot,
+        instrument,
+        accountId,
+        event.revision,
+      );
+      if (snapshot.stopLossPriceMicros) {
+        this.deps.integration.updatePositionStops(position.id, {
+          initialStopPriceMicros: snapshot.stopLossPriceMicros,
+          finalStopPriceMicros: snapshot.stopLossPriceMicros,
+        });
+      }
+      return {
+        status: 'applied',
+        entityType: 'position',
+        entityId: position.id,
+        error: issueError(derivedSnapshot.issues),
+        result: { snapshotOnly: true, issues: issueSummary(derivedSnapshot.issues) },
+      };
+    }
+    if (snapshot.stopLossPriceMicros) {
+      this.deps.integration.updatePositionStops(position.id, {
+        initialStopPriceMicros: snapshot.stopLossPriceMicros,
+        finalStopPriceMicros: snapshot.stopLossPriceMicros,
+      });
+    }
+    const deals = this.deps.integration.dealsForPosition(snapshot.externalPositionId);
+    if (deals.length > 0) {
+      const specRecord =
+        this.deps.instruments.getSpecAt(
+          position.instrument_id,
+          position.opened_at_utc ?? snapshot.occurredAtUtc,
+        ) ?? instrument.spec;
+      const derived = derivePositionFromDeals(deals, {
+        stopLossPriceMicros: snapshot.stopLossPriceMicros ?? position.initial_stop_price_micros,
+        spec: toDomainSpec(specRecord),
+      });
+      if (derived.side && !derived.issues.some((issue) => issue.code === 'OVER_CLOSED')) {
+        this.updatePositionFromDerivedRow(position, derived, instrument, accountId, event.revision);
+      }
+      const snapshotIssues = reconcileSnapshot(derived, snapshot);
+      const issues = [...derived.issues, ...snapshotIssues];
+      return {
+        status: 'reconciled',
+        entityType: 'position',
+        entityId: position.id,
+        error: issueError(issues),
+        result: {
+          issues: issueSummary(issues),
+          snapshotReconciled: true,
+        },
+      };
+    }
+    const derivedSnapshot = derivePositionFromSnapshot(snapshot);
+    if (derivedSnapshot.issues.some((issue) => issue.code === 'SNAPSHOT_INCOMPLETE')) {
+      return {
+        status: 'applied',
+        entityType: 'position',
+        entityId: position.id,
+        result: { stopsUpdated: Boolean(snapshot.stopLossPriceMicros), snapshotIncomplete: true },
+      };
+    }
+    this.updatePositionFromSnapshot(
+      position,
+      derivedSnapshot,
+      instrument,
+      accountId,
+      event.revision,
+    );
+    return {
+      status: 'applied',
+      entityType: 'position',
+      entityId: position.id,
+      error: issueError(derivedSnapshot.issues),
+      result: { snapshotOnly: true, issues: issueSummary(derivedSnapshot.issues) },
+    };
+  }
+
+  private applyOrderEvent(
+    source: IntegrationSourceRecord,
+    eventRowId: string,
+    event: IntegrationEventEnvelope,
+  ): ProcessOutcome {
+    const order = event.order;
+    if (!order) return rejected('MISSING_ORDER', 'An order event requires the order object.');
+    if (!order.positionTicket) {
+      return rejected('ORDER_WITHOUT_POSITION', 'The order is not linked to a position ticket.');
+    }
+    const position = this.deps.integration.findPositionByExternal(source.id, order.positionTicket);
+    if (!position) {
+      return rejected(
+        'POSITION_NOT_FOUND',
+        'The order position has not been imported yet. Retry after the position or deal event arrives.',
+      );
+    }
+    if (order.orderType === 'stop_limit') {
+      return rejected(
+        'UNSUPPORTED_ORDER_TYPE',
+        'Stop-limit orders need separate trigger and limit prices, which the current contract does not carry.',
+      );
+    }
+    const isLimit = order.orderType === 'limit';
+    const isStop = order.orderType === 'stop';
+    this.deps.integration.upsertOrder({
+      positionId: position.id,
+      externalOrderId: order.ticket,
+      side: order.side,
+      orderType: order.orderType,
+      quantityMicros: order.volumeInitialMicros,
+      limitPriceMicros: isLimit ? order.priceMicros : null,
+      stopPriceMicros: isStop ? order.priceMicros : null,
+      status: order.status,
+      sourceState: order.sourceState,
+      submittedAtUtc: order.submittedAtUtc,
+      sourceRevision: event.revision,
+      sourceEventId: eventRowId,
+    });
+    return {
+      status: 'applied',
+      entityType: 'order',
+      entityId: order.ticket,
+      result: { positionId: position.id },
+    };
+  }
+
+  private ensureImportedPosition(
+    source: IntegrationSourceRecord,
+    event: IntegrationEventEnvelope,
+    accountId: string,
+    instrument: InstrumentRecord,
+    externalPositionId: string,
+    entry: string,
+    side: 'buy' | 'sell',
+    occurredAtUtc: string,
+  ): ImportedPositionRow | null {
+    const existing = this.deps.integration.findPositionByExternal(source.id, externalPositionId);
+    if (existing) return existing;
+    const positionSide = sideFromEntry(entry, side);
+    if (!positionSide) return null;
+    const tradingDate = dateFromUtc(occurredAtUtc);
+    const tradingDay = this.deps.tradingDays.ensure({
+      tradingDate,
+      sessionName: MT5_SESSION_NAME,
+      accountId,
+      instrumentId: instrument.id,
+      sessionDefinitionId: null,
+      isDemo: false,
+    });
+    const setupId = this.deps.trades.insertSetup({
+      tradingDayId: tradingDay.id,
+      instrumentId: instrument.id,
+      accountId,
+      setupTypeId: null,
+      directionThesis: positionSide,
+      entryLocation: null,
+      contextQuality: 'not_recorded',
+      marketCondition: null,
+      thesisText: `Imported from ${event.eaName} ${event.eaVersion} (read-only).`,
+      invalidationText: null,
+      plannedEntryPriceMicros: null,
+      plannedStopPriceMicros: null,
+      plannedRiskMicros: null,
+      status: 'active',
+      source: 'mt5_riskpilot',
+      isDemo: false,
+    });
+    const id = uuidv7();
+    this.deps.trades.insertPosition({
+      id,
+      setupId,
+      accountId,
+      instrumentId: instrument.id,
+      externalPositionId,
+      side: positionSide,
+      tradingDate,
+      openedAtUtc: null,
+      closedAtUtc: null,
+      quantityOpenedMicros: 0,
+      quantityClosedMicros: 0,
+      averageEntryPriceMicros: null,
+      averageExitPriceMicros: null,
+      initialStopPriceMicros: null,
+      initialRiskMicros: null,
+      grossPnlMicros: null,
+      commissionMicros: null,
+      feeMicros: null,
+      swapMicros: null,
+      netPnlMicros: null,
+      currency: instrument.currency,
+      status: 'draft',
+      source: 'mt5_riskpilot',
+      isDemo: false,
+    });
+    return this.deps.integration.findPositionByExternal(source.id, externalPositionId);
+  }
+
+  private updatePositionFromSnapshot(
+    position: ImportedPositionRow,
+    derived: DerivedPosition,
+    instrument: InstrumentRecord,
+    accountId: string,
+    revision: number,
+  ): void {
+    const account = this.deps.accounts.get(accountId);
+    const currencyMismatch = Boolean(account && account.baseCurrency !== instrument.currency);
+    this.deps.integration.updatePositionFromDerived(position.id, {
+      openedAtUtc: derived.openedAtUtc,
+      closedAtUtc: derived.closedAtUtc,
+      quantityOpenedMicros: derived.quantityOpenedMicros,
+      quantityClosedMicros: derived.quantityClosedMicros,
+      averageEntryPriceMicros: derived.averageEntryPriceMicros,
+      averageExitPriceMicros: derived.averageExitPriceMicros,
+      initialStopPriceMicros: position.initial_stop_price_micros,
+      initialRiskMicros: derived.initialRiskMicros,
+      grossPnlMicros: currencyMismatch ? null : derived.grossPnlMicros,
+      commissionMicros: currencyMismatch ? null : derived.commissionMicros,
+      feeMicros: currencyMismatch ? null : derived.feeMicros,
+      swapMicros: currencyMismatch ? null : derived.swapMicros,
+      netPnlMicros: currencyMismatch ? null : derived.netPnlMicros,
+      status: derived.status,
+      sourceRevision: revision,
+    });
+  }
+
+  private updatePositionFromDerivedRow(
+    position: ImportedPositionRow,
+    derived: DerivedPosition,
+    instrument: InstrumentRecord,
+    accountId: string,
+    revision: number,
+  ): void {
+    const account = this.deps.accounts.get(accountId);
+    const currencyMismatch = Boolean(account && account.baseCurrency !== instrument.currency);
+    this.deps.integration.updatePositionFromDerived(position.id, {
+      openedAtUtc: derived.openedAtUtc,
+      closedAtUtc: derived.closedAtUtc,
+      quantityOpenedMicros: derived.quantityOpenedMicros,
+      quantityClosedMicros: derived.quantityClosedMicros,
+      averageEntryPriceMicros: derived.averageEntryPriceMicros,
+      averageExitPriceMicros: derived.averageExitPriceMicros,
+      initialStopPriceMicros: position.initial_stop_price_micros,
+      initialRiskMicros: derived.initialRiskMicros,
+      grossPnlMicros: currencyMismatch ? null : derived.grossPnlMicros,
+      commissionMicros: currencyMismatch ? null : derived.commissionMicros,
+      feeMicros: currencyMismatch ? null : derived.feeMicros,
+      swapMicros: currencyMismatch ? null : derived.swapMicros,
+      netPnlMicros: currencyMismatch ? null : derived.netPnlMicros,
+      status: derived.status,
+      sourceRevision: revision,
+    });
+  }
+
+  private resolveOutboxPath(input: string | null): string {
+    const fallback = this.defaultOutboxPath();
+    if (!input || input.trim() === '') return fallback;
+    const trimmed = input.trim();
+    if (
+      trimmed.includes('\0') ||
+      /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ||
+      trimmed.startsWith('\\\\')
+    ) {
+      throw new ServiceError(
+        'INTEGRATION_INVALID_PATH',
+        'The outbox path must be a local absolute folder, not a URL or network share.',
+      );
+    }
+    if (!isAbsolute(trimmed)) {
+      throw new ServiceError(
+        'INTEGRATION_INVALID_PATH',
+        'The outbox path must be an absolute local folder.',
+      );
+    }
+    return trimmed;
+  }
+
+  private listJsonlFiles(outboxPath: string): string[] {
+    if (!existsSync(outboxPath)) return [];
+    return readdirSync(outboxPath, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          entry.name.endsWith('.jsonl') &&
+          !entry.name.startsWith('.') &&
+          !entry.name.endsWith('.tmp'),
+      )
+      .map((entry) => entry.name)
+      .sort();
+  }
+
+  private queueDepth(outboxPath: string, sourceId: string): number {
+    if (!existsSync(outboxPath)) return 0;
+    let depth = 0;
+    try {
+      for (const fileName of this.listJsonlFiles(outboxPath)) {
+        try {
+          const stats = statSync(join(outboxPath, fileName));
+          const queue = this.deps.integration.getQueueFile(sourceId, fileName);
+          let offset = queue?.lastOffset ?? 0;
+          if (offset > stats.size) offset = 0;
+          const buffer = readFileSync(join(outboxPath, fileName));
+          const remainder = buffer.subarray(Math.min(offset, buffer.length));
+          for (const byte of remainder) {
+            if (byte === 0x0a) depth += 1;
+          }
+        } catch {
+          // A file may rotate between listing and reading. The next status call retries.
+        }
+      }
+    } catch {
+      return 0;
+    }
+    return depth;
+  }
+
+  private quarantineLine(fileName: string, offset: number, line: string, reason: string): void {
+    try {
+      const directory = join(this.deps.dataRoot, 'integration', 'quarantine');
+      ensureDirectory(directory);
+      const safeName = `${basename(fileName)}.${offset}.json`;
+      let payload: string | null = null;
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (!containsSensitiveField(parsed) && !containsSensitiveText(parsed)) {
+          payload = JSON.stringify(redactSecrets(parsed));
+        }
+      } catch {
+        // Invalid JSON is hashed but not copied; it may contain unknown secrets.
+      }
+      writeFileAtomic(
+        join(directory, safeName),
+        `${JSON.stringify(
+          {
+            fileName,
+            offset,
+            reason: redactText(reason),
+            receivedAtUtc: new Date().toISOString(),
+            payloadSha256: sha256Buffer(line),
+            payload,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    } catch {
+      // Quarantine is best-effort; the event is still counted as rejected.
+    }
+  }
+}

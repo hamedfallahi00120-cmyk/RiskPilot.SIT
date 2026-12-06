@@ -12,11 +12,13 @@ import type { AppInfo, PreferencesSnapshot } from '@shared/ipc';
 import type { AppPreferences, ThemePreference } from '@domain/settings/preferences';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { preferencesPatchSchema } from '@shared/preferences-schema';
+import { redactText } from '@domain/integration/redact';
 import { registerTradeIpcHandlers } from './trade-handlers';
 import { registerPreparationIpcHandlers } from './preparation-handlers';
 import { registerReviewIpcHandlers } from './review-handlers';
 import { registerAnalyticsIpcHandlers } from './analytics-handlers';
 import { registerDataManagementIpcHandlers } from './data-management-handlers';
+import { registerIntegrationIpcHandlers } from './integration-handlers';
 import {
   applyPendingRestoreIfAny,
   finalizePendingRestore,
@@ -25,6 +27,30 @@ import {
 
 let runtime: JournalRuntime | null = null;
 let mainWindow: BrowserWindow | null = null;
+let integrationTimer: NodeJS.Timeout | null = null;
+let integrationScanRunning = false;
+
+const INTEGRATION_POLL_MS = 60_000;
+
+function startIntegrationPolling(current: JournalRuntime): void {
+  if (integrationTimer) clearInterval(integrationTimer);
+  integrationTimer = setInterval(() => {
+    if (integrationScanRunning) return;
+    const status = current.integration.status();
+    if (!status.source?.isEnabled) return;
+    integrationScanRunning = true;
+    try {
+      current.integration.scan();
+    } catch (error) {
+      const message = redactText(
+        error instanceof Error ? error.message : 'Unknown integration scan error',
+      );
+      console.error(`[integration] ${message}`);
+    } finally {
+      integrationScanRunning = false;
+    }
+  }, INTEGRATION_POLL_MS);
+}
 
 function resolveDataRoot(): string {
   const localAppData = process.env.LOCALAPPDATA;
@@ -169,6 +195,8 @@ async function bootstrap(): Promise<void> {
   registerReviewIpcHandlers(runtime);
   registerAnalyticsIpcHandlers(runtime);
   registerDataManagementIpcHandlers(runtime);
+  registerIntegrationIpcHandlers(runtime);
+  startIntegrationPolling(runtime);
   createWindow(initialPreferences);
 
   app.on('activate', () => {
@@ -204,6 +232,10 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (integrationTimer) {
+    clearInterval(integrationTimer);
+    integrationTimer = null;
+  }
   runtime?.db.close();
   runtime = null;
 });

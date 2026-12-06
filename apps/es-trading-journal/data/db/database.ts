@@ -23,6 +23,7 @@ import { EvidenceRepository } from '../repositories/evidence-repository';
 import { PsychologyRepository } from '../repositories/psychology-repository';
 import { AnalyticsRepository } from '../repositories/analytics-repository';
 import { AuditRepository } from '../repositories/audit-repository';
+import { IntegrationRepository } from '../repositories/integration-repository';
 import { PreferencesService } from '../services/preferences-service';
 import { AccountService } from '../services/account-service';
 import { InstrumentService } from '../services/instrument-service';
@@ -35,6 +36,7 @@ import { PsychologyService } from '../services/psychology-service';
 import { ReviewService } from '../services/review-service';
 import { AnalyticsService } from '../services/analytics-service';
 import { DataManagementService } from '../services/data-management-service';
+import { IntegrationService } from '../services/integration-service';
 import { ensureReferenceCatalog } from '../services/catalog-bootstrap';
 
 export interface JournalRuntime {
@@ -51,6 +53,7 @@ export interface JournalRuntime {
   evidence: EvidenceService;
   analytics: AnalyticsService;
   data: DataManagementService;
+  integration: IntegrationService;
   audit: AuditRepository;
   schemaVersion: number;
   appliedMigrations: number[];
@@ -92,6 +95,7 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
     const analyticsRepository = new AnalyticsRepository(db);
     const catalogTerms = new CatalogTermRepository(db);
     const dailyPlans = new DailyPlanRepository(db);
+    const integrationRepository = new IntegrationRepository(db);
     const audit = new AuditRepository(db);
 
     ensureReferenceCatalog({
@@ -170,6 +174,16 @@ export function initializeDatabase(options: InitializeDatabaseOptions): JournalR
         appVersion,
         schemaVersion,
         audit,
+      }),
+      integration: new IntegrationService({
+        db,
+        dataRoot: options.dataRoot,
+        audit,
+        integration: integrationRepository,
+        accounts,
+        instruments,
+        tradingDays,
+        trades: tradeRepository,
       }),
       audit,
       schemaVersion,

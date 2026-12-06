@@ -1,68 +1,789 @@
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScreenProps } from '@/app/AppShell';
+import { useFormatting } from '@/app/providers/FormattingProvider';
+import { useToast } from '@/app/providers/ToastProvider';
 import { Badge } from '@/components/Badge';
+import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { Field } from '@/components/Field';
+import { Ltr } from '@/components/Ltr';
+import { MetricCard } from '@/components/MetricCard';
 import { PageHeader } from '@/components/PageHeader';
+import { getBridge } from '@/services/bridge';
+import type {
+  IntegrationImportRunRecord,
+  IntegrationReconcileResult,
+  IntegrationScanResult,
+  IntegrationStatusSnapshot,
+} from '@domain/integration/types';
+import type { AssetClass } from '@domain/trading/types';
+import type { TradeOptions } from '@shared/trade-types';
 
 const EVENT_CONTRACT = `{
-  "schema_version": "1.0",
-  "event_id": "uuid-generated-at-source",
-  "event_type": "position.closed",
+  "schema_version": "mt5-riskpilot/1.0",
+  "event_id": "9f4c2c6e-7a10-4a2e-9b2a-2f7f0b7c1d22",
+  "event_type": "deal.executed",
   "source": "MetaTrader5",
-  "account": { "account_alias": "My-Demo" },
-  "instrument": { "symbol": "US500.i", "asset_class": "index_cfd" },
-  "position": { "position_id": "ext-pos", "volume": 0.10, "realized_pnl": 8.00 },
+  "ea_name": "RiskPilot",
+  "ea_version": "2.x",
   "occurred_at": "2026-12-05T08:30:00Z",
-  "idempotency_key": "broker-server-account-deal-id"
+  "idempotency_key": "broker-server-account-deal-ticket-revision",
+  "revision": 0,
+  "account": { "broker": "BrokerName", "server": "BrokerServer",
+               "account_alias": "RiskPilot-Account", "currency": "USD" },
+  "instrument": { "symbol": "US500.i", "asset_class": "index_cfd", "currency": "USD" },
+  "deal": { "ticket": "123456", "order_ticket": "123450",
+            "position_ticket": "98765", "symbol": "US500.i", "type": "buy",
+            "entry": "in", "volume": "0.10", "price": "6000.0",
+            "commission": "0.0", "fee": "0.0", "swap": "0.0", "profit": "0.0" }
 }`;
+
+function badgeTone(status: string): 'success' | 'warning' | 'danger' | 'muted' | 'neutral' {
+  if (status === 'connected' || status === 'applied' || status === 'reconciled') return 'success';
+  if (status === 'error' || status === 'failed') return 'danger';
+  if (status === 'offline' || status === 'rejected' || status === 'partial') return 'warning';
+  if (status === 'duplicate' || status === 'disabled') return 'muted';
+  return 'neutral';
+}
+
+function runLabel(
+  run: IntegrationImportRunRecord,
+  translate: (key: string, values?: Record<string, unknown>) => string,
+): string {
+  return translate('integration.runSummary', {
+    read: run.eventsRead,
+    applied: run.eventsApplied,
+    duplicate: run.eventsDuplicate,
+    rejected: run.eventsRejected,
+    failed: run.eventsFailed,
+  });
+}
 
 export function IntegrationScreen(_props: ScreenProps) {
   const { t } = useTranslation();
-  const layers = [
-    ['renderer', 'rendererBody'],
-    ['bridge', 'bridgeBody'],
-    ['application', 'applicationBody'],
-    ['domain', 'domainBody'],
-    ['data', 'dataBody'],
-  ] as const;
+  const translate = t as unknown as (key: string, values?: Record<string, unknown>) => string;
+  const formatting = useFormatting();
+  const { notify } = useToast();
+  const [snapshot, setSnapshot] = useState<IntegrationStatusSnapshot | null>(null);
+  const [options, setOptions] = useState<TradeOptions | null>(null);
+  const [outboxPath, setOutboxPath] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [lastRun, setLastRun] = useState<IntegrationImportRunRecord | null>(null);
+  const [lastReconcile, setLastReconcile] = useState<IntegrationReconcileResult | null>(null);
+  const [accountChoices, setAccountChoices] = useState<Record<string, string>>({});
+  const [instrumentChoices, setInstrumentChoices] = useState<Record<string, string>>({});
+
+  const bridge = getBridge();
+
+  const load = async () => {
+    const [nextStatus, tradeOptions] = await Promise.all([
+      bridge.integration.status(),
+      bridge.trades.options(),
+    ]);
+    setSnapshot(nextStatus);
+    setOptions(tradeOptions.options);
+    setOutboxPath(nextStatus.source?.outboxPath ?? '');
+    setEnabled(Boolean(nextStatus.source?.isEnabled));
+  };
+
+  useEffect(() => {
+    void load().catch(() => {
+      notify({ type: 'error', messageKey: 'integration.toastLoadFailed' });
+    });
+    // The bridge is stable for the lifetime of the app.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const eligibleAccounts = useMemo(
+    () => (options?.accounts ?? []).filter((account) => !account.isDemo),
+    [options],
+  );
+  const eligibleInstruments = useMemo(
+    () => (options?.instruments ?? []).filter((instrument) => instrument.assetClass !== 'futures'),
+    [options],
+  );
+
+  const runAction = async (name: string, action: () => Promise<unknown>, successKey: string) => {
+    setBusy(name);
+    try {
+      const result = await action();
+      await load();
+      const run = (result as { run?: IntegrationImportRunRecord } | null)?.run;
+      if (run?.status === 'failed') {
+        notify({ type: 'error', messageKey: 'integration.toastActionFailed' });
+        return;
+      }
+      if (run?.status === 'partial') {
+        notify({ type: 'info', messageKey: 'integration.toastActionPartial' });
+        return;
+      }
+      const opened = (result as { opened?: boolean } | null)?.opened;
+      if (opened === false) {
+        notify({ type: 'error', messageKey: 'integration.toastOutboxOpenFailed' });
+        return;
+      }
+      notify({ type: 'success', messageKey: successKey });
+    } catch {
+      notify({ type: 'error', messageKey: 'integration.toastActionFailed' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveConfig = () =>
+    runAction(
+      'configure',
+      () =>
+        bridge.integration.configure({
+          outboxPath: outboxPath.trim() || null,
+          isEnabled: enabled,
+        }),
+      'integration.toastConfigSaved',
+    );
+
+  const scan = () =>
+    runAction(
+      'scan',
+      async () => {
+        const result: IntegrationScanResult = await bridge.integration.scan();
+        setLastRun(result.run);
+        setLastReconcile(null);
+        return result;
+      },
+      'integration.toastScanDone',
+    );
+
+  const backfill = () =>
+    runAction(
+      'backfill',
+      async () => {
+        const result: IntegrationScanResult = await bridge.integration.backfill();
+        setLastRun(result.run);
+        setLastReconcile(null);
+        return result;
+      },
+      'integration.toastBackfillDone',
+    );
+
+  const reconcile = () =>
+    runAction(
+      'reconcile',
+      async () => {
+        const result = await bridge.integration.reconcile();
+        setLastReconcile(result);
+        setLastRun(result.run);
+        return result;
+      },
+      'integration.toastReconcileDone',
+    );
+
+  const retryRejected = () =>
+    runAction(
+      'retry',
+      async () => {
+        const result = await bridge.integration.retryRejected();
+        setLastRun(result.run);
+        return result;
+      },
+      'integration.toastRetryDone',
+    );
+
+  const openOutbox = () =>
+    runAction('open', () => bridge.integration.openOutboxFolder(), 'integration.toastOutboxOpened');
+
+  const mapAccount = (unmapped: { broker: string; server: string; accountAlias: string }) => {
+    const key = `${unmapped.broker}|${unmapped.server}|${unmapped.accountAlias}`;
+    const accountId = accountChoices[key];
+    if (!accountId) return;
+    void runAction(
+      `account-${key}`,
+      () =>
+        bridge.integration.saveAccountMapping({
+          broker: unmapped.broker,
+          server: unmapped.server,
+          accountAlias: unmapped.accountAlias,
+          accountId,
+        }),
+      'integration.toastMappingSaved',
+    );
+  };
+
+  const mapInstrument = (unmapped: { symbol: string; assetClass: string }) => {
+    const instrumentId = instrumentChoices[unmapped.symbol];
+    if (!instrumentId) return;
+    void runAction(
+      `instrument-${unmapped.symbol}`,
+      () =>
+        bridge.integration.saveInstrumentMapping({
+          symbol: unmapped.symbol,
+          assetClass: unmapped.assetClass as AssetClass,
+          instrumentId,
+        }),
+      'integration.toastMappingSaved',
+    );
+  };
+
+  const status = snapshot?.source?.status ?? 'disabled';
+  const statusKey = `integration.status.${status}`;
+  const accountName = (id: string) =>
+    options?.accounts.find((account) => account.id === id)?.displayName ?? id;
+  const instrumentName = (id: string) =>
+    options?.instruments.find((instrument) => instrument.id === id)?.symbol ?? id;
 
   return (
     <>
       <PageHeader
-        eyebrow={t('integration.eyebrow')}
-        title={t('integration.title')}
-        description={t('integration.description')}
+        eyebrow={t('integration.eyebrow' as never)}
+        title={t('integration.title' as never)}
+        description={t('integration.description' as never)}
       />
 
       <div className="integration-grid">
         <Card
-          title={t('integration.statusTitle')}
-          action={<Badge tone="warning">{t('integration.statusDisabled')}</Badge>}
+          title={t('integration.statusTitle' as never)}
+          action={<Badge tone={badgeTone(status)}>{t(statusKey as never)}</Badge>}
         >
-          <p>{t('integration.statusBody')}</p>
+          {snapshot?.source ? (
+            <dl className="kv-list">
+              <div>
+                <dt>{t('integration.sourceName' as never)}</dt>
+                <dd>{snapshot.source.displayName}</dd>
+              </div>
+              <div>
+                <dt>{t('integration.sourcePlatform' as never)}</dt>
+                <dd>
+                  <Ltr>{snapshot.source.platform}</Ltr>
+                </dd>
+              </div>
+              <div>
+                <dt>{t('integration.outboxPath' as never)}</dt>
+                <dd>
+                  <Ltr>{snapshot.source.outboxPath ?? t('integration.defaultOutbox' as never)}</Ltr>
+                </dd>
+              </div>
+              <div>
+                <dt>{t('integration.lastSeen' as never)}</dt>
+                <dd>
+                  {snapshot.source.lastSeenAtUtc
+                    ? formatting.dateTime(snapshot.source.lastSeenAtUtc)
+                    : t('common.notAvailable' as never)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('integration.lastEvent' as never)}</dt>
+                <dd>
+                  {snapshot.source.lastEventAtUtc
+                    ? formatting.dateTime(snapshot.source.lastEventAtUtc)
+                    : t('common.notAvailable' as never)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('integration.lastImport' as never)}</dt>
+                <dd>
+                  {snapshot.lastSuccessfulImportAtUtc
+                    ? formatting.dateTime(snapshot.lastSuccessfulImportAtUtc)
+                    : t('common.notAvailable' as never)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('integration.consecutiveFailures' as never)}</dt>
+                <dd>{formatting.integer(snapshot.source.consecutiveFailures)}</dd>
+              </div>
+              <div>
+                <dt>{t('integration.lastError' as never)}</dt>
+                <dd>{snapshot.source.lastError ?? t('integration.noError' as never)}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p>{t('integration.notConfigured' as never)}</p>
+          )}
         </Card>
 
-        <Card title={t('integration.separationTitle')} tone="warning">
-          <p>{t('integration.separationBody')}</p>
+        <Card title={t('integration.actionsTitle' as never)}>
+          <p className="note">{t('integration.actionsBody' as never)}</p>
+          <div className="table-actions">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void scan()}
+              disabled={busy !== null || !snapshot?.source?.isEnabled}
+              data-testid="integration-scan"
+            >
+              {t('integration.scanNow' as never)}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void backfill()}
+              disabled={busy !== null || !snapshot?.source?.isEnabled}
+              data-testid="integration-backfill"
+            >
+              {t('integration.backfillNow' as never)}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void reconcile()}
+              disabled={busy !== null}
+              data-testid="integration-reconcile"
+            >
+              {t('integration.reconcileNow' as never)}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void retryRejected()}
+              disabled={busy !== null || !snapshot?.source?.isEnabled}
+              data-testid="integration-retry"
+            >
+              {t('integration.retryRejected' as never)}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                void load().catch(() =>
+                  notify({ type: 'error', messageKey: 'integration.toastLoadFailed' }),
+                )
+              }
+              disabled={busy !== null}
+              data-testid="integration-refresh"
+            >
+              {t('integration.refresh' as never)}
+            </Button>
+          </div>
+          {lastRun ? (
+            <p className="note" data-testid="integration-last-run">
+              {t('integration.lastRun' as never)}: {runLabel(lastRun, translate)}
+            </p>
+          ) : null}
+          {lastReconcile ? (
+            <>
+              <p className="note" data-testid="integration-reconcile-result">
+                {t('integration.reconcileSummary' as never, {
+                  checked: lastReconcile.positionsChecked,
+                  issues: lastReconcile.positionsWithIssues,
+                })}
+              </p>
+              {lastReconcile.issues.length > 0 ? (
+                <ul className="issue-list" data-testid="integration-reconcile-issues">
+                  {lastReconcile.issues.slice(0, 10).map((issue, index) => (
+                    <li key={`${index}-${issue}`} className="issue-warning">
+                      {issue}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </>
+          ) : null}
         </Card>
       </div>
 
-      <Card title={t('integration.architectureTitle')}>
-        <div className="layer-flow" role="list">
-          {layers.map(([title, body], index) => (
-            <div className="layer-node" role="listitem" key={title}>
-              <span className="layer-index" aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <strong>{t(`integration.layers.${title}` as never)}</strong>
-              <small>{t(`integration.layers.${body}` as never)}</small>
-            </div>
-          ))}
+      <div className="metrics-grid">
+        <MetricCard
+          label={t('integration.queueDepth' as never)}
+          value={formatting.integer(snapshot?.queueDepth ?? 0)}
+          testId="integration-queue-depth"
+        />
+        <MetricCard
+          label={t('integration.totalEvents' as never)}
+          value={formatting.integer(snapshot?.totalEvents ?? 0)}
+          testId="integration-total-events"
+        />
+        <MetricCard
+          label={t('integration.appliedEvents' as never)}
+          value={formatting.integer(snapshot?.eventCounts.applied ?? 0)}
+          testId="integration-applied-events"
+        />
+        <MetricCard
+          label={t('integration.rejectedEvents' as never)}
+          value={formatting.integer(
+            (snapshot?.eventCounts.rejected ?? 0) + (snapshot?.eventCounts.failed ?? 0),
+          )}
+          testId="integration-rejected-events"
+        />
+      </div>
+
+      <Card
+        title={t('integration.configTitle' as never)}
+        subtitle={t('integration.configBody' as never)}
+      >
+        <div className="form-grid">
+          <Field
+            label={t('integration.outboxPath' as never)}
+            htmlFor="integration-outbox-path"
+            hint={t('integration.outboxPathHint' as never)}
+          >
+            <input
+              id="integration-outbox-path"
+              value={outboxPath}
+              onChange={(event) => setOutboxPath(event.target.value)}
+              placeholder={t('integration.outboxPathPlaceholder' as never)}
+              dir="ltr"
+            />
+          </Field>
+          <div className="field">
+            <span className="field-label">{t('integration.enabledLabel' as never)}</span>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(event) => setEnabled(event.target.checked)}
+                data-testid="integration-enabled"
+              />
+              <span>{t('integration.enabledHint' as never)}</span>
+            </label>
+          </div>
+        </div>
+        <div className="table-actions">
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => void saveConfig()}
+            disabled={busy !== null}
+            data-testid="integration-save-config"
+          >
+            {t('integration.saveConfig' as never)}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void openOutbox()}
+            disabled={busy !== null}
+            data-testid="integration-open-outbox"
+          >
+            {t('integration.openOutbox' as never)}
+          </Button>
         </div>
       </Card>
 
+      <Card
+        title={t('integration.mappingsTitle' as never)}
+        subtitle={t('integration.mappingsBody' as never)}
+      >
+        <h3 className="card-title">{t('integration.unmappedAccounts' as never)}</h3>
+        {snapshot && snapshot.unmappedAccounts.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table" data-testid="integration-unmapped-accounts">
+              <thead>
+                <tr>
+                  <th>{t('integration.broker' as never)}</th>
+                  <th>{t('integration.server' as never)}</th>
+                  <th>{t('integration.accountAlias' as never)}</th>
+                  <th>{t('integration.eventCount' as never)}</th>
+                  <th>{t('integration.mapToAccount' as never)}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.unmappedAccounts.map((unmapped) => {
+                  const key = `${unmapped.broker}|${unmapped.server}|${unmapped.accountAlias}`;
+                  return (
+                    <tr key={key}>
+                      <td>
+                        <Ltr>{unmapped.broker}</Ltr>
+                      </td>
+                      <td>
+                        <Ltr>{unmapped.server}</Ltr>
+                      </td>
+                      <td>
+                        <Ltr>{unmapped.accountAlias}</Ltr>
+                      </td>
+                      <td className="numeric">{formatting.integer(unmapped.count)}</td>
+                      <td>
+                        <select
+                          value={accountChoices[key] ?? ''}
+                          onChange={(event) =>
+                            setAccountChoices((current) => ({
+                              ...current,
+                              [key]: event.target.value,
+                            }))
+                          }
+                          aria-label={t('integration.mapToAccount' as never)}
+                        >
+                          <option value="">{t('integration.chooseAccount' as never)}</option>
+                          {eligibleAccounts.map((account) => (
+                            <option key={account.id} value={account.id}>
+                              {account.displayName} ({account.accountAlias})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => mapAccount(unmapped)}
+                          disabled={busy !== null || !accountChoices[key]}
+                        >
+                          {t('integration.mapAction' as never)}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="note">{t('integration.noUnmappedAccounts' as never)}</p>
+        )}
+
+        <h3 className="card-title">{t('integration.unmappedInstruments' as never)}</h3>
+        {snapshot && snapshot.unmappedInstruments.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table" data-testid="integration-unmapped-instruments">
+              <thead>
+                <tr>
+                  <th>{t('integration.symbol' as never)}</th>
+                  <th>{t('integration.assetClass' as never)}</th>
+                  <th>{t('integration.eventCount' as never)}</th>
+                  <th>{t('integration.mapToInstrument' as never)}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.unmappedInstruments.map((unmapped) => {
+                  const candidates = eligibleInstruments.filter(
+                    (instrument) => instrument.assetClass === unmapped.assetClass,
+                  );
+                  return (
+                    <tr key={unmapped.symbol}>
+                      <td>
+                        <Ltr>{unmapped.symbol}</Ltr>
+                      </td>
+                      <td>
+                        <Ltr>{unmapped.assetClass}</Ltr>
+                      </td>
+                      <td className="numeric">{formatting.integer(unmapped.count)}</td>
+                      <td>
+                        <select
+                          value={instrumentChoices[unmapped.symbol] ?? ''}
+                          onChange={(event) =>
+                            setInstrumentChoices((current) => ({
+                              ...current,
+                              [unmapped.symbol]: event.target.value,
+                            }))
+                          }
+                          aria-label={t('integration.mapToInstrument' as never)}
+                        >
+                          <option value="">{t('integration.chooseInstrument' as never)}</option>
+                          {candidates.map((instrument) => (
+                            <option key={instrument.id} value={instrument.id}>
+                              {instrument.symbol} · {instrument.displayName}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => mapInstrument(unmapped)}
+                          disabled={busy !== null || !instrumentChoices[unmapped.symbol]}
+                        >
+                          {t('integration.mapAction' as never)}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="note">{t('integration.noUnmappedInstruments' as never)}</p>
+        )}
+
+        <h3 className="card-title">{t('integration.accountMappings' as never)}</h3>
+        {snapshot && snapshot.accountMappings.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table" data-testid="integration-account-mappings">
+              <thead>
+                <tr>
+                  <th>{t('integration.accountAlias' as never)}</th>
+                  <th>{t('integration.account' as never)}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.accountMappings.map((mapping) => (
+                  <tr key={mapping.id}>
+                    <td>
+                      <Ltr>{mapping.accountAlias}</Ltr>
+                    </td>
+                    <td>{accountName(mapping.accountId)}</td>
+                    <td>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void runAction(
+                            `remove-account-${mapping.id}`,
+                            () => bridge.integration.removeAccountMapping(mapping.id),
+                            'integration.toastMappingRemoved',
+                          )
+                        }
+                        disabled={busy !== null}
+                      >
+                        {t('integration.remove' as never)}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="note">{t('integration.noAccountMappings' as never)}</p>
+        )}
+
+        <h3 className="card-title">{t('integration.instrumentMappings' as never)}</h3>
+        {snapshot && snapshot.instrumentMappings.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table" data-testid="integration-instrument-mappings">
+              <thead>
+                <tr>
+                  <th>{t('integration.symbol' as never)}</th>
+                  <th>{t('integration.assetClass' as never)}</th>
+                  <th>{t('integration.instrument' as never)}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.instrumentMappings.map((mapping) => (
+                  <tr key={mapping.id}>
+                    <td>
+                      <Ltr>{mapping.symbol}</Ltr>
+                    </td>
+                    <td>
+                      <Ltr>{mapping.assetClass}</Ltr>
+                    </td>
+                    <td>{instrumentName(mapping.instrumentId)}</td>
+                    <td>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void runAction(
+                            `remove-instrument-${mapping.id}`,
+                            () => bridge.integration.removeInstrumentMapping(mapping.id),
+                            'integration.toastMappingRemoved',
+                          )
+                        }
+                        disabled={busy !== null}
+                      >
+                        {t('integration.remove' as never)}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="note">{t('integration.noInstrumentMappings' as never)}</p>
+        )}
+      </Card>
+
+      <Card
+        title={t('integration.eventsTitle' as never)}
+        subtitle={t('integration.eventsBody' as never)}
+      >
+        {snapshot && snapshot.recentEvents.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table" data-testid="integration-events">
+              <thead>
+                <tr>
+                  <th>{t('integration.eventReceived' as never)}</th>
+                  <th>{t('integration.eventType' as never)}</th>
+                  <th>{t('integration.symbol' as never)}</th>
+                  <th>{t('integration.eventRevision' as never)}</th>
+                  <th>{t('integration.eventAttempts' as never)}</th>
+                  <th>{t('integration.eventStatus' as never)}</th>
+                  <th>{t('integration.eventError' as never)}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.recentEvents.map((event) => (
+                  <tr key={event.id}>
+                    <td>{formatting.dateTime(event.receivedAtUtc)}</td>
+                    <td>
+                      <Ltr>{event.eventType}</Ltr>
+                    </td>
+                    <td>
+                      <Ltr>{event.symbol ?? '—'}</Ltr>
+                    </td>
+                    <td className="numeric">{event.revision}</td>
+                    <td className="numeric">{formatting.integer(event.attempts)}</td>
+                    <td>
+                      <Badge tone={badgeTone(event.processingStatus)}>
+                        {t(`integration.eventStatuses.${event.processingStatus}` as never)}
+                      </Badge>
+                    </td>
+                    <td>{event.processingError ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="note">{t('integration.noEvents' as never)}</p>
+        )}
+      </Card>
+
+      <Card
+        title={t('integration.runsTitle' as never)}
+        subtitle={t('integration.runsBody' as never)}
+      >
+        {snapshot && snapshot.recentRuns.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table" data-testid="integration-runs">
+              <thead>
+                <tr>
+                  <th>{t('integration.runStarted' as never)}</th>
+                  <th>{t('integration.runMode' as never)}</th>
+                  <th>{t('integration.runStatus' as never)}</th>
+                  <th>{t('integration.runRead' as never)}</th>
+                  <th>{t('integration.runApplied' as never)}</th>
+                  <th>{t('integration.runDuplicate' as never)}</th>
+                  <th>{t('integration.runRejected' as never)}</th>
+                  <th>{t('integration.runFailed' as never)}</th>
+                  <th>{t('integration.runError' as never)}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.recentRuns.map((run) => (
+                  <tr key={run.id}>
+                    <td>{formatting.dateTime(run.startedAtUtc)}</td>
+                    <td>
+                      <Ltr>{run.mode}</Ltr>
+                    </td>
+                    <td>
+                      <Badge tone={badgeTone(run.status)}>
+                        {t(`integration.runStatuses.${run.status}` as never)}
+                      </Badge>
+                    </td>
+                    <td className="numeric">{formatting.integer(run.eventsRead)}</td>
+                    <td className="numeric">{formatting.integer(run.eventsApplied)}</td>
+                    <td className="numeric">{formatting.integer(run.eventsDuplicate)}</td>
+                    <td className="numeric">{formatting.integer(run.eventsRejected)}</td>
+                    <td className="numeric">{formatting.integer(run.eventsFailed)}</td>
+                    <td>{run.error ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="note">{t('integration.noRuns' as never)}</p>
+        )}
+      </Card>
+
       <div className="integration-grid">
-        <Card title={t('integration.securityTitle')}>
+        <Card title={t('integration.securityTitle' as never)}>
           <ul className="check-list">
             {(
               t('integration.security', {
@@ -78,13 +799,21 @@ export function IntegrationScreen(_props: ScreenProps) {
             ))}
           </ul>
         </Card>
-        <Card title={t('integration.exclusionsTitle')} tone="warning">
-          <p>{t('integration.exclusionsBody')}</p>
+        <Card title={t('integration.separationTitle' as never)} tone="warning">
+          <p>{t('integration.separationBody' as never)}</p>
+          <p className="note">{t('integration.readOnlyNote' as never)}</p>
         </Card>
       </div>
 
-      <Card title={t('integration.contractTitle')} subtitle={t('integration.contractNote')}>
-        <pre className="code-block" dir="ltr" aria-label={t('integration.contractTitle')}>
+      <Card title={t('integration.exclusionsTitle' as never)} tone="warning">
+        <p>{t('integration.exclusionsBody' as never)}</p>
+      </Card>
+
+      <Card
+        title={t('integration.contractTitle' as never)}
+        subtitle={t('integration.contractNote' as never)}
+      >
+        <pre className="code-block" dir="ltr" aria-label={t('integration.contractTitle' as never)}>
           {EVENT_CONTRACT}
         </pre>
       </Card>

@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Phases 1–5 are merged on `main`. Phase 6 data management, backup, restore, and recovery is implemented on `feature/es-journal-phase-06-data-management` and awaits owner review.
+**Status:** Phases 1–6 are merged on `main`. Phase 7 read-only MT5/RiskPilot integration is implemented on `feature/es-journal-phase-07-mt5-readonly-integration` and awaits owner review. The EA-side emitter remains blocked on the owner-provided RiskPilot MQL5 source.
 
 ## Purpose
 
