@@ -29,21 +29,28 @@ The Phase 8 workspace is Linux x64. `better-sqlite3` 13.2 ships Node-API prebuil
 the Windows prebuild can be packaged without running `node-gyp` for Windows. The earlier
 attempt failed only because Electron Builder tried to rebuild the module from source.
 
-Verified cross-build command (requires `wine64`, `wine32:i386`, and `xvfb`):
+Verified cross-build command (requires `wine`, `wine32:i386`, and an initialized Wine
+prefix; `xvfb` is not needed for the NSIS target):
 
 ```bash
 sudo dpkg --add-architecture i386
 sudo apt-get update
-sudo apt-get install -y wine64 wine32:i386 xvfb
+sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386
+export WINEPREFIX=$HOME/.eswine WINEARCH=win64
+wineboot -u
 
 cd apps/es-trading-journal
 npm run build
-xvfb-run -a npx electron-builder --win nsis --x64 --publish never \
+npx electron-builder --win nsis --x64 --publish never \
   -c.npmRebuild=false \
   -c.directories.output=release-win \
   -c.publish.provider=generic \
   -c.publish.url=https://example.invalid/es-journal/
 ```
+
+`wine32:i386` is required because Electron Builder runs the 32-bit `rcedit` under Wine to
+stamp the installer's version resources. Without it the build fails with
+`wine: failed to load ... ntdll.dll` or `spawn wine ENOENT`.
 
 `-c.npmRebuild=false` is safe here because the package contains
 `app.asar.unpacked/node_modules/better-sqlite3/prebuilds/win32-x64.node`, a Node-API
@@ -57,11 +64,15 @@ The build produced:
 
 | Artifact                             | Size          | SHA-256                                                            |
 | ------------------------------------ | ------------- | ------------------------------------------------------------------ |
-| `ES Trading Journal Setup 0.1.0.exe` | 134,496,628 B | `e7feec422931eac6b15feb101f204d8d1e5bcb45df313e74e543f0cfe0e6544d` |
+| `ES Trading Journal Setup 0.1.0.exe` | 134,498,950 B | `877fa43000c4a6f85c377ce2d3886dd86b74b3e26fa5035e8d74dac1e51dbbf6` |
+
+The NSIS target is not byte-reproducible: it embeds build timestamps and a block map. Each
+rebuild of the same source yields a different SHA-256. The hash above identifies one
+artifact only; record the hash of the exact file you release.
 
 This artifact was built and structurally inspected in the Linux workspace. It was not
-launched on Windows; Windows install/update/uninstall and first-launch checks remain an
-owner/CI gate. The recommended release build is still `npm run dist` on Windows x64.
+launched on Windows; every Windows install/launch/update/uninstall and ACL check remains an
+owner gate. The recommended release build is still `npm run dist` on Windows x64.
 
 ## 2. What was verified in this workspace
 
@@ -72,7 +83,7 @@ owner/CI gate. The recommended release build is still `npm run dist` on Windows 
 | Launch `release/linux-unpacked/es-trading-journal` under Xvfb | Pass; process stayed alive and created the database |
 | Data root permissions                                         | `0700`                                              |
 | Database and WAL permissions                                  | `0600`                                              |
-| Windows NSIS cross-build                                      | Pass; 129 MiB installer, PE header verified         |
+| Windows NSIS cross-build                                      | Pass; 134,498,950 B installer, PE header verified   |
 | Windows installer launch/install on Windows                   | Not verified; requires a Windows host               |
 
 The Linux package is a development verification artifact. The Windows installer is the
@@ -146,17 +157,19 @@ the matching or newer app instead.
 
 ## 8. Release checklist for the Windows host
 
-`✔` = run in the Linux workspace during Phase 8. `[ ]` = still requires a Windows x64 host.
+`[x]` = run and observed in the Linux workspace during Phase 8. `[ ]` = not executed; requires
+a Windows x64 host. The detailed owner procedure is in `WINDOWS_ACCEPTANCE.md`.
 
 - [x] `npm ci` and all quality gates (Linux workspace).
 - [x] `npm run typecheck`.
 - [x] `npm run lint`.
 - [x] `npm run format:check`.
-- [x] `npm test` — 28 files, 239 tests.
-- [x] `npm run test:perf`.
-- [x] `npm run test:ui-release`.
+- [x] `npm test` — 30 files, 271 tests.
+- [x] `npm run test:perf` — pass on re-run.
+- [x] `npm run test:ui-release` — 36 checks, 0 failures.
 - [x] `npm run build`.
 - [x] Windows NSIS cross-build; SHA-256 recorded in §1.
+- [ ] GitHub Actions / CI verification. None exists for this branch; see `RELEASE_GATE.md` §2.
 - [ ] `npm run dist` on Windows x64 (recommended release build).
 - [ ] Install the NSIS package on a clean Windows user profile.
 - [ ] Verify first launch, language switch, theme switch, and OS theme change.
@@ -164,4 +177,5 @@ the matching or newer app instead.
 - [ ] Verify backup, restore, and a schema 4 backup upgrade.
 - [ ] Verify uninstall keeps data and manual deletion removes it.
 - [ ] Verify the app launches with the network adapter disabled.
+- [ ] Verify Windows data-directory and database ACL behavior.
 - [ ] Recompute and attach the installer SHA-256 and QA evidence to the release.

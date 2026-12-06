@@ -93,16 +93,26 @@ Schema migration path for a clean install: `0001 → 0002 → 0003 → 0004 → 
 
 ## Known limitations
 
-- A Windows x64 NSIS installer was cross-built in the Linux workspace from the
-  `better-sqlite3` 13.2 Node-API prebuild. It was not launched on Windows; install, first
-  launch, update, and uninstall remain owner/CI gates. The recommended release build is
-  `npm run dist` on Windows x64.
-- Windows file ACL behavior and installer/uninstaller behavior are not verified here.
-- Live MT5 terminal and EA payloads are not verified; the EA-side emitter is blocked on the
-  owner's MQL5 source.
-- Disk-full and abrupt-power-loss behavior is implemented defensively but not fault-injected.
-- No code signing; Windows SmartScreen may warn.
-- No encryption at rest; rely on OS full-disk encryption and account separation.
+- **Native Windows x64 acceptance is not complete.** A Windows NSIS installer was cross-built
+  in the Linux workspace from the `better-sqlite3` 13.2 Node-API prebuild and structurally
+  inspected, but it was never run on Windows. Install, first launch, language and theme
+  switching, trade workflow, evidence preview, analytics, backup/restore, offline launch,
+  update, uninstall data retention, and Windows data-directory/database ACL behavior are all
+  unverified. See `WINDOWS_ACCEPTANCE.md`. The recommended release build is `npm run dist` on
+  Windows x64.
+- **No GitHub CI signal.** No check runs or Actions runs exist for the Phase 8 branch, and the
+  workflow file is absent from the repository. Local command results are not CI results. See
+  `RELEASE_GATE.md` §2.
+- **Code signing is deferred.** No certificate is configured; Windows SmartScreen may warn and
+  the publisher is unverified. The owner must sign before distribution.
+- **Encryption at rest is deferred.** The database and evidence files rely on OS full-disk
+  encryption and account separation. There is no application-level encryption.
+- **Fault injection is deferred.** Disk-full and abrupt-power-loss behavior is implemented
+  defensively (`synchronous=FULL`, WAL, atomic file helpers) but was never exercised under an
+  injected fault.
+- **Live MT5 integration is deferred.** Phase 7 is validated with synthetic fixtures only. The
+  EA-side emitter is blocked on the owner's separate `.mq5`/`.mqh` source; do not describe it
+  as complete.
 - `style-src 'unsafe-inline'` remains for current inline styling.
 - Evidence-heavy performance and multi-hour soak testing are not measured.
 - NinjaTrader and Rithmic are not implemented.

@@ -8,6 +8,8 @@ order capability.
 
 | Document                                             | Purpose                                                                 |
 | ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| [RELEASE_GATE.md](RELEASE_GATE.md)                   | Release decision: local vs Windows vs owner-only gates, CI status.      |
+| [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md)       | Windows x64 status and the owner-execution checklist.                   |
 | [RELEASE_QA_REPORT.md](RELEASE_QA_REPORT.md)         | Test matrix, exact commands, pass/fail evidence, and unverified items.  |
 | [SECURITY_REVIEW.md](SECURITY_REVIEW.md)             | Threat model, findings, remediation, and residual risk.                 |
 | [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md)       | Documented 2,000-trade benchmark and budgets.                           |
@@ -27,8 +29,15 @@ order capability.
 
 ## Release status
 
-The application and its automated gates are green on Linux x64. A Windows x64 NSIS
-installer was cross-built from the `better-sqlite3` 13.2 Node-API prebuild and structurally
-inspected. It has not been launched on Windows, so install/first-launch/update/uninstall
-remain owner/CI gates. Run `npm run dist` on a Windows x64 build host before publishing.
-See [PACKAGING.md](PACKAGING.md) and [RELEASE_QA_REPORT.md](RELEASE_QA_REPORT.md).
+Read [RELEASE_GATE.md](RELEASE_GATE.md) for the authoritative decision. In short:
+
+- **Automated and local checks**: pass on Linux x64 in the Phase 8 workspace.
+- **Native Windows x64 acceptance**: not executed. No Windows host or runner was available.
+  Every Windows gate is open; see [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md).
+- **GitHub CI**: no check runs or Actions runs exist for the Phase 8 branch, and the workflow
+  file is absent from the repository. This PR is **not** CI-green.
+- **Packaging**: a Windows NSIS installer was cross-built on Linux and structurally inspected.
+  It was never run on Windows. The recommended release build is `npm run dist` on Windows x64.
+
+PR #16 stays open and in Draft until the owner completes the Windows acceptance checklist or
+explicitly accepts those gates as a post-merge risk in writing.
