@@ -25,7 +25,7 @@ not replaced or regressed.
 | `npm run typecheck`                                | Pass (`tsc` renderer + Electron)                                  |
 | `npm run lint`                                     | Pass (`eslint .`)                                                 |
 | `npm run format:check`                             | Pass (`prettier --check`)                                         |
-| `npm test`                                         | Pass: 28 files, 239 tests                                         |
+| `npm test`                                         | Pass: 30 files, 271 tests                                         |
 | `npm run test:perf`                                | Pass: 1 file, 1 test; results in `performance-results.json`       |
 | `npm run test:ui-release`                          | Pass: 36 checks, 0 failures; `narrow-window-results.json`         |
 | `npm run build`                                    | Pass: Vite renderer, Electron main/preload                        |
@@ -42,55 +42,62 @@ Legend: **Pass** = exercised automatically and observed; **Pass (manual smoke)**
 by launching the packaged app; **Partial** = code path covered but not fault-injected;
 **Not verified** = environment or hardware unavailable.
 
-| Area                       | Scenario                                                                | Result              | Evidence                                                                  |
-| -------------------------- | ----------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------- |
-| First launch               | Clean data root, migrations, DB, preferences                            | Pass (manual smoke) | Packaged app created `journal.db`; new DB test                            |
-| Dev server                 | Vite + Electron launch without CSP violations                           | Pass (manual smoke) | `vite` + `electron . --no-sandbox` under Xvfb; no refused scripts         |
-| Language / direction       | English LTR and Persian RTL on all 9 screens                            | Pass                | `tests/integration/release-qa.test.tsx` (6 matrix tests)                  |
-| Theme                      | Light, Dark, System, and OS change reaction                             | Pass                | Matrix tests plus existing `app-shell` OS-change test                     |
-| Navigation                 | Every screen renders with a non-empty H1 and no error surface           | Pass                | Matrix test, 54 navigations                                               |
-| Empty states               | Journal, analytics, and evidence show explicit empty messages           | Pass                | `release-qa.test.tsx` empty-state test                                    |
-| Narrow window              | 1024×700, 9 screens, en/fa, light/dark, no horizontal overflow          | Pass                | `npm run test:ui-release`, 36/36 checks; `narrow-window-results.json`     |
-| Account / instrument setup | Create, update, archive, version spec                                   | Pass                | Existing Phase 2 integration tests                                        |
-| Daily preparation          | Sessions, catalog terms, preparation save/load                          | Pass                | Existing Phase 3 tests                                                    |
-| Manual trade lifecycle     | Create, edit, archive, restore, open/closed/partial                     | Pass                | Existing Phase 2 tests                                                    |
-| Partial fills / exits      | Quantity opened/closed, remaining, over-close handling                  | Pass                | Existing trade and analytics tests                                        |
-| Review / psychology        | Review save, scores, psychology frequencies                             | Pass                | Existing Phase 4 tests                                                    |
-| Evidence                   | Add, hash, open, missing/orphan handling, path traversal rejection      | Pass                | Existing Phase 4/6 tests                                                  |
-| Analytics                  | Golden fixtures, filters, sample counts, currency, missing data         | Pass                | Existing Phase 5 tests                                                    |
-| ES / CFD separation        | Futures and index CFDs stay separate                                    | Pass                | Existing analytics and integration tests                                  |
-| Backup / restore           | Round trip, hash validation, incompatible format, interrupted restore   | Pass                | Existing Phase 6 tests                                                    |
-| MT5 read-only, disabled    | Manual journaling works without source or outbox                        | Pass                | Existing Phase 7 tests                                                    |
-| MT5 read-only, enabled     | Mapping, duplicate events, corrections, partial close                   | Pass                | Existing Phase 7 tests with synthetic fixtures                            |
-| Live MT5                   | Real terminal, real EA payload, server-time conversion                  | Not verified        | EA source and terminal unavailable                                        |
-| Migration, clean           | Schema 1→5 on a new data root                                           | Pass                | Existing migration test                                                   |
-| Migration, real records    | Schema 4→5 with account, instrument, position, executions, review       | Pass                | New `database.test.ts` migration test                                     |
-| Referential integrity      | `foreign_key_check` empty, `integrity_check` `ok` after migration       | Pass                | New migration test                                                        |
-| Rollback / recovery        | Pending restore recovery and interrupted swap                           | Pass                | Existing Phase 6 restore tests                                            |
-| File permissions           | Data root `0700`, DB/WAL `0600`                                         | Pass                | New permission test; packaged smoke `stat` output                         |
-| Credential export          | Credential field and free-text secret blocked in JSON/CSV/backup        | Pass                | New unit and integration tests                                            |
-| IPC trust                  | Non-app URL and subframe rejected; all handlers use wrapper             | Pass                | `tests/unit/security.test.ts`                                             |
-| CSP / sandbox              | CSP, `sandbox`, `contextIsolation`, no webview, no external navigation  | Pass                | Static security test; packaged smoke                                      |
-| Network listeners          | No `createServer`, `.listen`, `child_process`, `eval`, `openExternal`   | Pass                | Static security test                                                      |
-| Keyboard focus             | Dialog initial focus, Tab trap, Escape, focus restore                   | Pass                | `release-qa.test.tsx` modal test                                          |
-| Error state                | Preference load failure shows a retryable alert                         | Pass                | New `release-qa.test.tsx` test                                            |
-| Charts                     | Equity chart renders in Persian RTL with demo data                      | Pass                | New `release-qa.test.tsx` test                                            |
-| Long labels                | Long Persian account label renders without failure                      | Pass                | New `release-qa.test.tsx` test; 1024 px overflow check                    |
-| Performance                | 2,000 trades + 100 evidence files: list, analytics, CSV, backup, memory | Pass                | `PERFORMANCE_REPORT.md`                                                   |
-| Disk full                  | Write failure during import/backup                                      | Not verified        | No reliable fault injection in this workspace                             |
-| Abrupt power loss          | Crash during SQLite write                                               | Partial             | SQLite `synchronous=FULL`, WAL, atomic file helpers; not power-cut tested |
-| Windows package            | NSIS `.exe` cross-built on Linux                                        | Pass                | 129 MiB PE installer; see `PACKAGING.md`                                  |
-| Windows install/launch     | Install, first launch, update, uninstall on Windows x64                 | Not verified        | Requires a Windows host                                                   |
-| Offline mode               | No network required for manual use                                      | Pass (manual smoke) | Packaged app runs from local files; no network code found                 |
+| Area                       | Scenario                                                                                                       | Result              | Evidence                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------- |
+| First launch               | Clean data root, migrations, DB, preferences                                                                   | Pass (manual smoke) | Packaged app created `journal.db`; new DB test                            |
+| Dev server                 | Vite + Electron launch without CSP violations                                                                  | Pass (manual smoke) | `vite` + `electron . --no-sandbox` under Xvfb; no refused scripts         |
+| Language / direction       | English LTR and Persian RTL on all 9 screens                                                                   | Pass                | `tests/integration/release-qa.test.tsx` (6 matrix tests)                  |
+| Theme                      | Light, Dark, System, and OS change reaction                                                                    | Pass                | Matrix tests plus existing `app-shell` OS-change test                     |
+| Navigation                 | Every screen renders with a non-empty H1 and no error surface                                                  | Pass                | Matrix test, 54 navigations                                               |
+| Empty states               | Journal, analytics, and evidence show explicit empty messages                                                  | Pass                | `release-qa.test.tsx` empty-state test                                    |
+| Narrow window              | 1024×700, 9 screens, en/fa, light/dark, no horizontal overflow                                                 | Pass                | `npm run test:ui-release`, 36/36 checks; `narrow-window-results.json`     |
+| Account / instrument setup | Create, update, archive, version spec                                                                          | Pass                | Existing Phase 2 integration tests                                        |
+| Daily preparation          | Sessions, catalog terms, preparation save/load                                                                 | Pass                | Existing Phase 3 tests                                                    |
+| Manual trade lifecycle     | Create, edit, archive, restore, open/closed/partial                                                            | Pass                | Existing Phase 2 tests                                                    |
+| Partial fills / exits      | Quantity opened/closed, remaining, over-close handling                                                         | Pass                | Existing trade and analytics tests                                        |
+| Review / psychology        | Review save, scores, psychology frequencies                                                                    | Pass                | Existing Phase 4 tests                                                    |
+| Evidence                   | Add, hash, open, missing/orphan handling, path traversal rejection                                             | Pass                | Existing Phase 4/6 tests                                                  |
+| Analytics                  | Golden fixtures, filters, sample counts, currency, missing data                                                | Pass                | Existing Phase 5 tests                                                    |
+| ES / CFD separation        | Futures and index CFDs stay separate                                                                           | Pass                | Existing analytics and integration tests                                  |
+| Backup / restore           | Round trip, hash validation, incompatible format, interrupted restore                                          | Pass                | Existing Phase 6 tests                                                    |
+| MT5 read-only, disabled    | Manual journaling works without source or outbox                                                               | Pass                | Existing Phase 7 tests                                                    |
+| MT5 read-only, enabled     | Mapping, duplicate events, corrections, partial close                                                          | Pass                | Existing Phase 7 tests with synthetic fixtures                            |
+| Live MT5                   | Real terminal, real EA payload, server-time conversion                                                         | Not verified        | EA source and terminal unavailable                                        |
+| Migration, clean           | Schema 1→5 on a new data root                                                                                  | Pass                | Existing migration test                                                   |
+| Migration, real records    | Schema 4→5 with account, instrument, position, executions, review                                              | Pass                | New `database.test.ts` migration test                                     |
+| Referential integrity      | `foreign_key_check` empty, `integrity_check` `ok` after migration                                              | Pass                | New migration test                                                        |
+| Rollback / recovery        | Pending restore recovery and interrupted swap                                                                  | Pass                | Existing Phase 6 restore tests                                            |
+| File permissions           | Data root `0700`, DB/WAL `0600`                                                                                | Pass                | New permission test; packaged smoke `stat` output                         |
+| Credential export          | Credential field (`token`, `api_token`) and free-text secret blocked in JSON/CSV/backup                        | Pass                | New unit and integration tests; JSON, CSV, and backup each exercised      |
+| IPC trust                  | Valid app main frame accepted; non-app renderer, subframe, packaged dev URL rejected; all handlers use wrapper | Pass                | `tests/unit/ipc-security.test.ts`; `tests/unit/security.test.ts`          |
+| CSP / sandbox              | CSP, `sandbox`, `contextIsolation`, no webview, no external navigation                                         | Pass                | Static security test; packaged smoke                                      |
+| Network listeners          | No `createServer`, `.listen`, `child_process`, `eval`, `openExternal`                                          | Pass                | Static security test                                                      |
+| Keyboard focus             | Dialog initial focus, Tab trap, Escape, focus restore                                                          | Pass                | `release-qa.test.tsx` modal test                                          |
+| Error state                | Preference load failure shows a retryable alert                                                                | Pass                | New `release-qa.test.tsx` test                                            |
+| Charts                     | Equity chart renders in Persian RTL with demo data                                                             | Pass                | New `release-qa.test.tsx` test                                            |
+| Long labels                | Long Persian account label renders without failure                                                             | Pass                | New `release-qa.test.tsx` test; 1024 px overflow check                    |
+| Performance                | 2,000 trades + 100 evidence files: list, analytics, CSV, backup, memory                                        | Pass                | `PERFORMANCE_REPORT.md`                                                   |
+| Disk full                  | Write failure during import/backup                                                                             | Not verified        | No reliable fault injection in this workspace                             |
+| Abrupt power loss          | Crash during SQLite write                                                                                      | Partial             | SQLite `synchronous=FULL`, WAL, atomic file helpers; not power-cut tested |
+| Windows package            | NSIS `.exe` cross-built on Linux                                                                               | Pass                | 129 MiB PE installer; see `PACKAGING.md`                                  |
+| Windows install/launch     | Install, first launch, update, uninstall on Windows x64                                                        | Not verified        | Requires a Windows host                                                   |
+| Offline mode               | No network required for manual use                                                                             | Pass (manual smoke) | Packaged app runs from local files; no network code found                 |
 
 ## 4. New Phase 8 automated coverage
 
 - `tests/unit/security.test.ts`
   - packaged entry file and dev origin trust rules;
   - rejection of remote, sibling-file, credentialed, `javascript:`, `data:`, and malformed URLs;
-  - every Electron handler uses `secureHandle` (no direct `ipcMain.handle`);
+  - every bridge module registers through `secureHandle` and no handler file touches `ipcMain`;
   - no network listener, external app launch, dynamic code, or `child_process`;
   - CSP and sandbox invariants.
+- `tests/unit/ipc-security.test.ts`
+  - `assertTrustedIpcSender` accepts the application main frame;
+  - a non-application main frame is rejected;
+  - a subframe with a trusted-looking URL is rejected;
+  - a packaged app ignores `VITE_DEV_SERVER_URL`;
+  - the dev origin is trusted only while the app is unpackaged;
+  - `secureHandle` validates the sender before invoking the handler.
 - `tests/integration/release-qa.test.tsx`
   - English/Persian × Light/Dark/System × all 9 screens;
   - explicit empty states for journal, analytics, and evidence;
@@ -103,9 +110,13 @@ by launching the packaged app; **Partial** = code path covered but not fault-inj
   - `foreign_key_check` and `integrity_check`;
   - POSIX `0700`/`0600` permissions.
 - `tests/unit/data-management.test.ts`
-  - free-text credential detection and ordinary-prose non-detection.
+  - `token` and `api_token` keys detected recursively and inside JSON-encoded objects;
+  - `token` and `api_token` assignments detected in free text;
+  - malformed JSON text is scanned rather than skipped;
+  - ordinary-prose non-detection, including "the token: pullback" and "the secret sauce".
 - `tests/integration/data-management.test.ts`
-  - export and backup blocked when free text contains a credential-like value.
+  - `token`/`api_token` free text blocks JSON export, CSV export, and backup;
+  - a `token`-named credential field blocks JSON export and backup.
 - `tests/perf/release-perf.test.ts`
   - documented 2,000-trade dataset with startup, list, analytics, CSV, and backup timings.
 - `scripts/check-release-ui.mjs` (`npm run test:ui-release`)
@@ -175,6 +186,10 @@ still owner/CI gates. The recommended release build remains `npm run dist` on Wi
   render test, but not by a pixel-level visual regression suite.
 - Evidence-heavy browsing performance and multi-hour soak testing beyond the 2,000-trade
   benchmark.
+- The packaged-mode window-load and CSP branches of the `VITE_DEV_SERVER_URL` guard are
+  code-inspected, not directly exercised; only the IPC-trust branch has a test.
+- Credential detection is heuristic. Unusual key names, or an all-letter value after a
+  bare `token:`/`secret:` label, may not be detected.
 
 These items are release gates for the owner's Windows environment and are not claimed as
 verified here.

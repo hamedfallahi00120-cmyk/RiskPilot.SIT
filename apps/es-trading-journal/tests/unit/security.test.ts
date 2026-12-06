@@ -59,6 +59,20 @@ describe('IPC and shell security invariants', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('registers every bridge handler through secureHandle', () => {
+    const electronDir = join(appRoot, 'electron');
+    const files = readdirSync(electronDir).filter((name) => name.endsWith('.ts'));
+    const offenders = files.filter((name) => {
+      if (name === 'ipc-security.ts' || name === 'preload.ts') return false;
+      const source = readFileSync(join(electronDir, name), 'utf8');
+      return /ipcMain\s*\./.test(source) || !source.includes('secureHandle(');
+    });
+    expect(offenders).toEqual([]);
+
+    const wrapper = readFileSync(join(electronDir, 'ipc-security.ts'), 'utf8');
+    expect(wrapper).toContain('assertTrustedIpcSender(event)');
+  });
+
   it('does not open network listeners, external apps, or dynamic code paths', () => {
     const forbidden = [
       /createServer\s*\(/,

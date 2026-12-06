@@ -78,6 +78,21 @@ describe('credential detection', () => {
     expect(findSensitiveKeys({ notes: 'No credential here.' })).toEqual([]);
   });
 
+  it('finds token and api_token keys recursively, including JSON-encoded objects', () => {
+    expect(findSensitiveKeys({ token: 'abc' })).toEqual(['$.token']);
+    expect(findSensitiveKeys({ api_token: 'abc' })).toEqual(['$.api_token']);
+    expect(findSensitiveKeys({ apiToken: 'abc' })).toEqual(['$.apiToken']);
+    expect(findSensitiveKeys({ nested: [{ token: 'abc' }] })).toEqual(['$.nested[0].token']);
+    expect(findSensitiveKeys({ configuration_json: '{"api_token":"abc"}' })).toEqual([
+      '$.configuration_json.api_token',
+    ]);
+  });
+
+  it('does not flag keys that merely contain credential-like letters', () => {
+    expect(findSensitiveKeys({ tokenizer: 'x', tokens: 3, secretary: 'x' })).toEqual([]);
+    expect(findSensitiveKeys({ api_keynote: 'x', private_keynote: 'x' })).toEqual([]);
+  });
+
   it('finds credential-like values embedded in free text', () => {
     expect(findSensitiveText({ notes: 'login password=hunter2hunter2' })).toEqual(['$.notes']);
     expect(findSensitiveText({ notes: 'api_key: sk-live-abcdef123456' })).toEqual(['$.notes']);
@@ -92,10 +107,28 @@ describe('credential detection', () => {
     ).toEqual(['$.configuration_json.note']);
   });
 
+  it('finds token and api_token assignments in free text', () => {
+    expect(findSensitiveText({ notes: 'token=abc123' })).toEqual(['$.notes']);
+    expect(findSensitiveText({ notes: 'api_token=abc123456' })).toEqual(['$.notes']);
+    expect(findSensitiveText({ notes: 'apiToken: abc123456' })).toEqual(['$.notes']);
+    expect(findSensitiveText({ notes: 'my-token = "abc123456"' })).toEqual(['$.notes']);
+    expect(findSensitiveText({ notes: 'prefix my_api_token=abc123456' })).toEqual(['$.notes']);
+    expect(findSensitiveText({ notes: 'token: abc123def' })).toEqual(['$.notes']);
+  });
+
+  it('scans malformed JSON text instead of skipping it', () => {
+    expect(findSensitiveText({ notes: '{token=abc123}' })).toEqual(['$.notes']);
+  });
+
   it('does not flag ordinary trading notes', () => {
     expect(findSensitiveText({ notes: 'Waited for the token: pullback at VWAP.' })).toEqual([]);
     expect(findSensitiveText({ notes: 'The secret sauce was patience.' })).toEqual([]);
     expect(findSensitiveText({ notes: 'Password reset is not part of this journal.' })).toEqual([]);
+    expect(findSensitiveText({ notes: 'I kept a token budget of 3 trades.' })).toEqual([]);
+    expect(findSensitiveText({ notes: 'The token: pullback at VWAP.' })).toEqual([]);
+    expect(findSensitiveText({ notes: 'secret: patience' })).toEqual([]);
+    expect(findSensitiveText({ notes: 'tokenizer=abcdef123456' })).toEqual([]);
+    expect(findSensitiveText({ notes: 'The API token is not stored here.' })).toEqual([]);
     expect(findSensitiveText({ notes: null, count: 3 })).toEqual([]);
   });
 });
