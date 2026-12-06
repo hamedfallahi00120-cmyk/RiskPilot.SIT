@@ -1,8 +1,12 @@
-# Windows x64 acceptance status
+# Windows x64 acceptance
 
-## 1. Environment determination
+**Status as of this documentation update:** native Windows x64 acceptance has **not** been
+executed. Nothing in this document records a passing Windows result. Phase 8 is merged into
+`main`, but merging does not complete acceptance.
 
-The Phase 8 verification workspace is **Linux x64**, not Windows:
+## 1. Phase 8 verification environment (historical)
+
+The Phase 8 verification workspace was **Linux x64**, not Windows:
 
 | Item              | Observed value                             |
 | ----------------- | ------------------------------------------ |
@@ -13,7 +17,7 @@ The Phase 8 verification workspace is **Linux x64**, not Windows:
 | Windows CI runner | None configured (see `RELEASE_GATE.md` §2) |
 | Windows VM        | None available                             |
 
-No genuine Windows x64 execution environment was available for this review. Therefore:
+No genuine Windows x64 execution environment was available during Phase 8. Therefore:
 
 - **No native Windows check was executed.** Install, first launch, language/theme switching,
   trade workflow, evidence preview, analytics, backup/restore, offline launch, update,
@@ -24,17 +28,71 @@ No genuine Windows x64 execution environment was available for this review. Ther
 - Running the installer under Wine is **not** accepted as Windows evidence and was not used
   as such. Wine only ran `rcedit` to stamp version resources during the cross-build.
 
-## 2. Owner-execution checklist
+This section records why Phase 8 could not close the Windows gates. It is not a statement
+about the current repository and it is not a substitute for the checklist below.
 
-Run this on a real Windows 10 or Windows 11 x64 machine, in a clean user profile, from a
-fresh clone. Record the command output and the installer SHA-256 with the results.
+## 2. Current baseline (post-merge)
 
-### 2.1 Build from source
+PR #16 is merged. Start every acceptance run from the current `main`, not from the old Phase 8
+feature branch.
 
 ```powershell
 git clone https://github.com/hamedfallahi00120-cmyk/RiskPilot.SIT.git
 cd RiskPilot.SIT
-git checkout feature/es-journal-phase-08-release-hardening
+git fetch origin
+git switch main
+git pull --ff-only origin main
+git status --short
+git rev-parse HEAD
+```
+
+- `git status --short` must print nothing before testing begins.
+- `git rev-parse HEAD` must match the `main` HEAD currently shown on GitHub. Record it in
+  §2.1, and verify it again after the run.
+- If a clone already exists, skip `git clone` and `cd`, then start at `git fetch origin`.
+- Do not check out `feature/es-journal-phase-08-release-hardening`; it is merged and is no
+  longer the baseline.
+- Do not test from a stale local `main`. `git pull --ff-only` must succeed; if it fails,
+  resolve the divergence before testing.
+
+### 2.1 Baseline record
+
+Fill this in before running any gate. Leave a field blank if it was not observed; do not
+guess.
+
+| Field                                                             | Value |
+| ----------------------------------------------------------------- | ----- |
+| Tested `main` commit SHA (`git rev-parse HEAD`)                   |       |
+| `main` tree SHA (`git rev-parse HEAD^{tree}`, optional)           |       |
+| `git status --short` output                                       |       |
+| Date and time of test                                             |       |
+| Tester                                                            |       |
+| Windows edition and build (`winver`)                              |       |
+| Architecture (`Is64BitOperatingSystem`, `PROCESSOR_ARCHITECTURE`) |       |
+| Application version                                               |       |
+| Installer filename, size, and SHA-256                             |       |
+
+## 3. Requirements before testing
+
+- Native Windows 10 or Windows 11 x64 only. Linux results, Wine runs, and cross-builds are
+  not substitutes for native Windows acceptance.
+- Use a clean Windows user profile where the checklist requires it, so first-launch and
+  per-user install behavior are exercised honestly.
+- Protect existing application data before testing. If the machine already has
+  `%LOCALAPPDATA%\ES-Trading-Journal`, back it up first. Do not overwrite, delete, or migrate
+  real journal data during acceptance testing.
+- Record command output, logs, screenshots, and defects as you go. A gate is not passed
+  unless reproducible evidence is recorded in §5.
+
+## 4. Owner-execution checklist
+
+Run this on a real Windows 10 or Windows 11 x64 machine, in a clean user profile, from a
+fresh clone of the current `main`. Record the command output and the installer SHA-256 with
+the results.
+
+### 4.1 Build from source
+
+```powershell
 cd apps\es-trading-journal
 npm ci
 npm run rebuild:native
@@ -54,12 +112,12 @@ Get-FileHash "release\ES Trading Journal Setup 0.1.0.exe" -Algorithm SHA256
 | 3   | `npm run typecheck`        | Exit 0                                      | [ ]    |
 | 4   | `npm run lint`             | Exit 0                                      | [ ]    |
 | 5   | `npm run format:check`     | Exit 0                                      | [ ]    |
-| 6   | `npm test`                 | 30 files, 271 tests pass                    | [ ]    |
+| 6   | `npm test`                 | Exit 0 (Phase 8 run: 30 files, 271 tests)   | [ ]    |
 | 7   | `npm run build`            | Exit 0                                      | [ ]    |
 | 8   | `npm run dist`             | Exit 0; NSIS `.exe` produced                | [ ]    |
 | 9   | Installer SHA-256 recorded | 64 hex characters                           | [ ]    |
 
-### 2.2 Install and first launch
+### 4.2 Install and first launch
 
 | #   | Gate                                                                               | Result |
 | --- | ---------------------------------------------------------------------------------- | ------ |
@@ -69,7 +127,7 @@ Get-FileHash "release\ES Trading Journal Setup 0.1.0.exe" -Algorithm SHA256
 | 13  | Data directory ACL: only the current user (and `SYSTEM`/`Administrators`) can read | [ ]    |
 | 14  | `journal.db` inherits a restrictive ACL; no `Everyone`/`Users` write access        | [ ]    |
 
-### 2.3 Functional acceptance
+### 4.3 Functional acceptance
 
 | #   | Gate                                                                  | Result |
 | --- | --------------------------------------------------------------------- | ------ |
@@ -82,7 +140,7 @@ Get-FileHash "release\ES Trading Journal Setup 0.1.0.exe" -Algorithm SHA256
 | 21  | Create a backup; restore it; confirm the restored data matches        | [ ]    |
 | 22  | Launch with the network adapter disabled; app is fully usable         | [ ]    |
 
-### 2.4 Update, uninstall, and data retention
+### 4.4 Update, uninstall, and data retention
 
 | #   | Gate                                                                        | Result |
 | --- | --------------------------------------------------------------------------- | ------ |
@@ -92,9 +150,9 @@ Get-FileHash "release\ES Trading Journal Setup 0.1.0.exe" -Algorithm SHA256
 | 26  | Uninstall **preserves** `%LOCALAPPDATA%\ES-Trading-Journal`                 | [ ]    |
 | 27  | Manual deletion of the data root removes all journal data (documented path) | [ ]    |
 
-### 2.5 Recording the result
+### 4.5 Recording the result
 
-Attach to the PR:
+Attach to the acceptance PR or issue, and summarize in §5:
 
 - `Get-FileHash` output for the installer;
 - `winver` output (Windows version and build);
@@ -102,7 +160,33 @@ Attach to the PR:
 - the exact commands run and their exit codes;
 - a note for every gate marked `[ ]` above.
 
-## 3. What the Linux cross-build does and does not prove
+## 5. Evidence and result record
+
+Do not mark any gate passed without recorded, reproducible evidence. Attach or link:
+
+| Evidence item                                              | Value / location |
+| ---------------------------------------------------------- | ---------------- |
+| Tested `main` commit SHA                                   |                  |
+| `git status --short` output                                |                  |
+| Windows edition and build (`winver`)                       |                  |
+| Architecture                                               |                  |
+| Installer filename and SHA-256                             |                  |
+| Application build/artifact identity                        |                  |
+| Installation result (gates 10–14)                          |                  |
+| Database creation and persistence result                   |                  |
+| UI, language, RTL/LTR, and theme results                   |                  |
+| Trade entry/edit/review results                            |                  |
+| Evidence attachment and preview results                    |                  |
+| Analytics results                                          |                  |
+| Backup and restore results                                 |                  |
+| Offline launch result                                      |                  |
+| Update and uninstall data-retention results                |                  |
+| Logs (paths and relevant excerpts)                         |                  |
+| Screenshots and screen recordings                          |                  |
+| Observed defects (ID, severity, description, reproduction) |                  |
+| Overall result                                             |                  |
+
+## 6. What the Linux cross-build does and does not prove
 
 | Claim                                                | Status                                    |
 | ---------------------------------------------------- | ----------------------------------------- |

@@ -8,8 +8,8 @@ order capability.
 
 | Document                                             | Purpose                                                                 |
 | ---------------------------------------------------- | ----------------------------------------------------------------------- |
-| [RELEASE_GATE.md](RELEASE_GATE.md)                   | Release decision: local vs Windows vs owner-only gates, CI status.      |
-| [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md)       | Windows x64 status and the owner-execution checklist.                   |
+| [RELEASE_GATE.md](RELEASE_GATE.md)                   | Pre-merge release decision plus current post-merge status.              |
+| [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md)       | Current-main acceptance baseline and the owner-execution checklist.     |
 | [RELEASE_QA_REPORT.md](RELEASE_QA_REPORT.md)         | Test matrix, exact commands, pass/fail evidence, and unverified items.  |
 | [SECURITY_REVIEW.md](SECURITY_REVIEW.md)             | Threat model, findings, remediation, and residual risk.                 |
 | [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md)       | Documented 2,000-trade benchmark and budgets.                           |
@@ -27,17 +27,34 @@ order capability.
 - The MT5/RiskPilot integration remains read-only and optional.
 - NinjaTrader and Rithmic are not implemented and are not part of this release.
 
-## Release status
+## Status
 
-Read [RELEASE_GATE.md](RELEASE_GATE.md) for the authoritative decision. In short:
+### Implementation and merge
 
-- **Automated and local checks**: pass on Linux x64 in the Phase 8 workspace.
-- **Native Windows x64 acceptance**: not executed. No Windows host or runner was available.
-  Every Windows gate is open; see [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md).
-- **GitHub CI**: no check runs or Actions runs exist for the Phase 8 branch, and the workflow
-  file is absent from the repository. This PR is **not** CI-green.
-- **Packaging**: a Windows NSIS installer was cross-built on Linux and structurally inspected.
-  It was never run on Windows. The recommended release build is `npm run dist` on Windows x64.
+Phase 8 implementation is complete and merged into `main` through PR #16. PR #16 is
+**merged** — not open, draft, or awaiting review. The merge commit is
+`adf6a31a975c98807d5e2477dca7a34ec1f84e9d` (2026-12-06). The implementation described in this
+directory is therefore present in `main`.
 
-PR #16 stays open and in Draft until the owner completes the Windows acceptance checklist or
-explicitly accepts those gates as a post-merge risk in writing.
+### Verification performed
+
+Checks were run in the Phase 8 workspace on Linux x64 (Debian 13): `npm ci`, native rebuild,
+typecheck, lint, formatting checks, unit tests, UI release tests, build, and a packaged Linux
+smoke test passed. A Windows NSIS installer was cross-built on Linux with Wine and
+structurally inspected. See [RELEASE_GATE.md](RELEASE_GATE.md) §3 for the exact commands,
+results, and environment.
+
+These are local Linux results. The Windows cross-build proves only that the NSIS target
+produces a PE installer and that the `win32-x64` `better-sqlite3` binary is packaged; it does
+not prove that the installer runs or that the application launches on Windows.
+
+### Outstanding acceptance
+
+- Native Windows x64 acceptance has **not** been executed. Every Windows gate is open; see
+  [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md).
+- No GitHub Actions runs or check runs exist for Phase 8; see
+  [RELEASE_GATE.md](RELEASE_GATE.md) §2.
+- Merging PR #16 does not satisfy the release gate and does not make the application
+  release-ready. See [RELEASE_GATE.md](RELEASE_GATE.md) §7.
+
+The next activity is native Windows x64 acceptance testing from the current `main` branch.

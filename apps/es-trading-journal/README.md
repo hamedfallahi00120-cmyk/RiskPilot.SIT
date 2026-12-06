@@ -5,10 +5,10 @@ discretionary intraday trader.
 
 ## Current status
 
-Phases 1–7 are merged on `main`: foundation, manual trade core, daily preparation, trade
-review, psychology, chart evidence, performance analytics, data management, and read-only
-MT5/RiskPilot integration. Phase 8 release hardening is implemented on
-`feature/es-journal-phase-08-release-hardening` and awaits owner review:
+Phases 1–8 are merged on `main`: foundation, manual trade core, daily preparation, trade
+review, psychology, chart evidence, performance analytics, data management, read-only
+MT5/RiskPilot integration, and Phase 8 release hardening. Phase 8 was delivered through
+PR #16, which is merged — not open, draft, or awaiting review. The Phase 8 work adds:
 
 - Electron + React + TypeScript desktop shell with stable navigation.
 - English/Persian localization with runtime switching and RTL/LTR layout.
@@ -59,6 +59,12 @@ MT5/RiskPilot integration. Phase 8 release hardening is implemented on
   redacted main-process errors, credential detection in JSON/CSV/backup exports, release
   QA matrix tests, and a 2,000-trade performance benchmark. See `docs/phase-08/`.
 
+Merging Phase 8 does not make the application release-ready. Native Windows x64 acceptance
+testing is the next outstanding activity: install, first launch, language/theme, trade
+workflow, evidence, analytics, backup/restore, offline launch, update, and uninstall data
+retention must be verified on a real Windows x64 machine. Linux checks and the Windows
+cross-build are not substitutes. See `docs/phase-08/WINDOWS_ACCEPTANCE.md`.
+
 EA ingestion, cloud backup, remote sync, and account login are **not** implemented.
 MAE/MFE remain unavailable because no price-path data exists. No NinjaTrader, Rithmic,
 NT8 API, or trading-control feature exists.
@@ -99,8 +105,8 @@ npm run start
 ```
 
 The packaged Linux unpacked build was launched headlessly in this container and
-inspected through the Chrome DevTools Protocol. Windows desktop launch remains an
-owner acceptance step.
+inspected through the Chrome DevTools Protocol. That is Linux evidence only. Native Windows
+x64 desktop launch and installation remain an owner acceptance step.
 
 Windows installer:
 
@@ -111,10 +117,11 @@ npm run dist
 
 The NSIS target is configured. An unpacked Linux package was produced with
 `npx electron-builder --dir --linux`. A Windows x64 NSIS installer was cross-built from the
-`better-sqlite3` Node-API prebuild; it has not been launched on Windows. See
-`docs/phase-08/PACKAGING.md` for the verified command and SHA-256,
-`docs/phase-08/WINDOWS_ACCEPTANCE.md` for the owner checklist, and
-`docs/phase-08/RELEASE_GATE.md` for the release decision.
+`better-sqlite3` Node-API prebuild; it has not been launched on Windows, so native Windows x64
+acceptance remains outstanding. See `docs/phase-08/PACKAGING.md` for the verified command and
+SHA-256, `docs/phase-08/WINDOWS_ACCEPTANCE.md` for the acceptance baseline and owner
+checklist, and `docs/phase-08/RELEASE_GATE.md` for the release decision and its post-merge
+status.
 
 ## Verification commands
 
@@ -181,6 +188,8 @@ apps/es-trading-journal/
   docs/phase-04/         Phase 4 documentation and UI review
   docs/phase-05/         Phase 5 documentation and UI review
   docs/phase-06/         Phase 6 data management, backup format, recovery guide, UI review
+  docs/phase-07/         Phase 7 read-only MT5/RiskPilot integration
+  docs/phase-08/         Phase 8 release QA, security, packaging, and acceptance documents
 ```
 
 Boundaries:
@@ -267,6 +276,8 @@ Boundaries:
 - [Phase 6 backup format](docs/phase-06/BACKUP_FORMAT.md)
 - [Phase 6 recovery guide](docs/phase-06/RECOVERY_GUIDE.md)
 - [Phase 6 UI review package](docs/phase-06/UI_REVIEW.md)
+- [Phase 7 read-only MT5/RiskPilot integration](docs/phase-07/README.md)
+- [Phase 8 release documents](docs/phase-08/README.md)
 
 ## Data management
 
