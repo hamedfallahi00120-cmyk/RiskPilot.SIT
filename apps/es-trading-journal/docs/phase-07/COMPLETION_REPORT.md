@@ -207,6 +207,9 @@ These are explicitly deferred until the EA source and a target MT5 build are ava
 13. **Scanning is synchronous in the Electron main process.** A very large backfill or a
     very large unread queue can briefly make the journal UI less responsive. The EA runs
     in a separate process and is not affected.
+14. **Mapped network drives cannot be detected reliably.** The outbox path rejects URLs and
+    UNC paths, but a mapped drive or symlink can still point to a network share. The
+    deployment guide requires a genuinely local path.
 
 ## 8. Exclusions confirmed
 
