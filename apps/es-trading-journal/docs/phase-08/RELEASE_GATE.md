@@ -1,28 +1,58 @@
 # Phase 8 release gate decision
 
-This is the authoritative release-readiness record for the ES Trading Journal at PR #16
-(`feature/es-journal-phase-08-release-hardening`). It separates four categories that must
-not be conflated:
+This is the release-readiness record for the ES Trading Journal Phase 8 work delivered in
+PR #16 (`feature/es-journal-phase-08-release-hardening`). It separates four categories that
+must not be conflated:
 
 1. checks verified automatically or locally in this workspace;
 2. checks verified natively on Windows x64;
 3. remaining owner-only acceptance gates;
 4. known deferred limitations.
 
-## 1. Verification provenance
+## 0. Current status (post-merge)
+
+| Item                               | Value                                                                |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| PR #16                             | **Merged** into `main` on 2026-12-06T15:01:58Z                       |
+| Merge commit (current `main` HEAD) | `adf6a31a975c98807d5e2477dca7a34ec1f84e9d`                           |
+| Merge tree                         | `2b5bc01aff3a057525ebd45b05406e21b5a11031`                           |
+| PR tip at merge                    | `904800e22509f367a5d7500dd721679e20433321`                           |
+| Phase 8 implementation present     | Yes                                                                  |
+| Release gate                       | **NOT SATISFIED** — merging PR #16 does not complete Windows testing |
+| Native Windows x64 acceptance      | Outstanding; no verified evidence exists                             |
+| GitHub Actions / check runs        | None for the merge commit (re-checked 2026-12-06)                    |
+
+Sections 1–3 and 7 below are the **historical pre-merge record**. They describe PR head
+`ff88e5a54f787822c1046cc02e4a4d8abd495dbb` as reviewed on 2026-12-06 in the Phase 8
+workspace. The branch advanced one commit before merge (tip `904800e`), so §1–§3 are the
+review snapshot, not the final merged tip. They were not re-run against the post-merge `main`
+and must not be read as results obtained from it. New work must fetch the current `main` from
+GitHub and record its actual HEAD SHA; do not reuse the SHAs in this document as a starting
+baseline.
+
+## 1. Verification provenance (pre-merge snapshot)
+
+Recorded before the merge, against PR head `ff88e5a54f787822c1046cc02e4a4d8abd495dbb`. The
+"PR state" row describes that moment; PR #16 is now merged (see §0).
 
 | Question                           | Answer                                          |
 | ---------------------------------- | ----------------------------------------------- |
 | Where were local checks run?       | Linux x64, Debian 13, Node v24.22.3, npm 12.2.2 |
 | Is there a Windows x64 host?       | No                                              |
 | Does GitHub Actions verify PR #16? | No — see §2                                     |
-| PR state                           | Open, **Draft**                                 |
+| PR state (historical, at review)   | Open, **Draft**                                 |
 | PR head at review                  | `ff88e5a54f787822c1046cc02e4a4d8abd495dbb`      |
 
-## 2. GitHub CI status (Task B)
+## 2. GitHub CI status (Task B, pre-merge snapshot)
 
 The PR is **not** GitHub-CI-green. This is not a judgement about code quality; it is a
 statement that no GitHub verification exists.
+
+Re-checked after the merge on 2026-12-06: the merge commit
+`adf6a31a975c98807d5e2477dca7a34ec1f84e9d` also reports `total_count: 0` check runs and a
+combined status of `pending` with `total_count: 0`. The repository still has only the two
+2026-11-18 runs on `feat/riskpilot-core-v0.1.0`, and no `.github` directory exists in the
+`main` tree. No Phase 8 GitHub verification exists before or after the merge.
 
 Observed on 2026-12-06 for head `ff88e5a54f787822c1046cc02e4a4d8abd495dbb`:
 
@@ -47,9 +77,11 @@ Consequences:
 - Local command results in §3 are **local evidence only**. They were produced by a human
   equivalent run in this workspace, not by GitHub.
 
-## 3. Verified automated and local checks
+## 3. Verified automated and local checks (pre-merge, Linux x64)
 
-All commands were run in `apps/es-trading-journal` on the PR head in this workspace.
+All commands were run in `apps/es-trading-journal` on the PR head in this workspace. These
+results are Linux x64 evidence from the pre-merge Phase 8 workspace; they were not re-run
+against the post-merge `main`.
 
 | Command                              | Result                                                   | Evidence                     |
 | ------------------------------------ | -------------------------------------------------------- | ---------------------------- |
@@ -100,27 +132,31 @@ The only logged errors were `dbus` connection failures, expected in a headless c
 **None.**
 
 No Windows x64 execution environment was available. Every native Windows acceptance item is
-`NOT VERIFIED`. See `WINDOWS_ACCEPTANCE.md` for the owner-execution checklist and the full
-list of unexecuted gates.
+`NOT VERIFIED`. This is still true after the merge: no new Windows evidence has been
+recorded. See `WINDOWS_ACCEPTANCE.md` for the current-main acceptance baseline, the
+owner-execution checklist, and the full list of unexecuted gates.
 
 ## 5. Remaining owner-only acceptance gates
 
+These statuses are unchanged by the merge. The referenced sections are in
+`WINDOWS_ACCEPTANCE.md`.
+
 | Gate                                             | Status       | Owner action                                 |
 | ------------------------------------------------ | ------------ | -------------------------------------------- |
-| `npm run dist` on Windows x64                    | NOT VERIFIED | Run `WINDOWS_ACCEPTANCE.md` §2.1             |
-| Install NSIS package in a clean Windows profile  | NOT VERIFIED | §2.2                                         |
-| First launch and database creation on Windows    | NOT VERIFIED | §2.2                                         |
-| English/Persian language switching on Windows    | NOT VERIFIED | §2.3                                         |
-| Light/Dark/System theme behavior on Windows      | NOT VERIFIED | §2.3                                         |
-| Manual trade create/edit/review on Windows       | NOT VERIFIED | §2.3                                         |
-| Evidence attachment and preview on Windows       | NOT VERIFIED | §2.3                                         |
-| Analytics on Windows                             | NOT VERIFIED | §2.3                                         |
-| Backup and restore on Windows                    | NOT VERIFIED | §2.3                                         |
-| Launch with network disabled on Windows          | NOT VERIFIED | §2.3                                         |
-| Update installation on Windows                   | NOT VERIFIED | §2.4                                         |
-| Uninstall preserves user data on Windows         | NOT VERIFIED | §2.4                                         |
-| Windows data-directory and database ACL behavior | NOT VERIFIED | §2.2                                         |
-| Installer SHA-256 for the released build         | NOT VERIFIED | Record from `Get-FileHash` after §2.1        |
+| `npm run dist` on Windows x64                    | NOT VERIFIED | Run `WINDOWS_ACCEPTANCE.md` §4.1             |
+| Install NSIS package in a clean Windows profile  | NOT VERIFIED | §4.2                                         |
+| First launch and database creation on Windows    | NOT VERIFIED | §4.2                                         |
+| English/Persian language switching on Windows    | NOT VERIFIED | §4.3                                         |
+| Light/Dark/System theme behavior on Windows      | NOT VERIFIED | §4.3                                         |
+| Manual trade create/edit/review on Windows       | NOT VERIFIED | §4.3                                         |
+| Evidence attachment and preview on Windows       | NOT VERIFIED | §4.3                                         |
+| Analytics on Windows                             | NOT VERIFIED | §4.3                                         |
+| Backup and restore on Windows                    | NOT VERIFIED | §4.3                                         |
+| Launch with network disabled on Windows          | NOT VERIFIED | §4.3                                         |
+| Update installation on Windows                   | NOT VERIFIED | §4.4                                         |
+| Uninstall preserves user data on Windows         | NOT VERIFIED | §4.4                                         |
+| Windows data-directory and database ACL behavior | NOT VERIFIED | §4.2                                         |
+| Installer SHA-256 for the released build         | NOT VERIFIED | Record from `Get-FileHash` after §4.1        |
 | Code signing certificate                         | NOT VERIFIED | Owner must supply and sign                   |
 | Live MT5 terminal and real EA payloads           | NOT VERIFIED | Requires EA source and a broker demo account |
 
@@ -141,7 +177,7 @@ These are accepted gaps, not defects introduced by Phase 8.
 | `style-src 'unsafe-inline'` remains           | Inline styling still permitted in the renderer CSP                        |
 | Credential detection is heuristic             | Unusual key names or values may not be detected                           |
 
-## 7. Release decision
+## 7. Release decision (pre-merge)
 
 | Category                                   | Verdict                   |
 | ------------------------------------------ | ------------------------- |
@@ -154,10 +190,27 @@ These are accepted gaps, not defects introduced by Phase 8.
 | Fault injection                            | NOT VERIFIED (deferred)   |
 | Live MT5 integration                       | NOT VERIFIED (deferred)   |
 
-**Recommendation: do not approve or merge PR #16 yet.**
+**Historical recommendation (pre-merge): do not approve or merge PR #16 yet.**
 
 The code-level gates are green in this workspace and the Phase 8 hardening work is internally
 consistent. However, mandatory Windows x64 acceptance is outstanding, and there is no GitHub
-CI signal to substitute for it. PR #16 must stay open and in **Draft** until the owner
-completes `WINDOWS_ACCEPTANCE.md` and records the results, or explicitly accepts the Windows
-gates as a post-merge risk in writing.
+CI signal to substitute for it. The recommendation was that PR #16 stay open and in **Draft**
+until the owner completed `WINDOWS_ACCEPTANCE.md` and recorded the results, or explicitly
+accepted the Windows gates as a post-merge risk in writing.
+
+### Post-merge note
+
+PR #16 was subsequently merged into `main` on 2026-12-06T15:01:58Z as commit
+`adf6a31a975c98807d5e2477dca7a34ec1f84e9d`. That merge is a delivery decision, **not** a
+release-gate pass:
+
+- Phase 08 implementation is present in `main`.
+- Native Windows x64 acceptance is still outstanding, and no new Windows evidence exists.
+- No GitHub Actions or check-run evidence exists for the merge commit.
+- The release gate therefore remains **NOT SATISFIED**, and the application is not
+  release-ready.
+
+Do not change this gate to PASS merely because PR #16 is merged. The gate changes only when
+native Windows x64 acceptance is executed and recorded with reproducible evidence in
+`WINDOWS_ACCEPTANCE.md`, or when the owner explicitly accepts the outstanding gates as a
+documented risk.

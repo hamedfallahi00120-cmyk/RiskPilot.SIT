@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Phases 1–7 are merged on `main`. Phase 8 system QA, security hardening, and release packaging is implemented on `feature/es-journal-phase-08-release-hardening` and awaits owner review. A Windows x64 NSIS installer was cross-built and structurally inspected; it must still be installed and launched on a Windows x64 host for acceptance. The EA-side emitter remains blocked on the owner-provided RiskPilot MQL5 source.
+**Status:** Phases 00–08 are merged on `main`. Phase 8 system QA, security hardening, and release packaging was delivered through PR #16, which is **merged** — not open, draft, or awaiting review. Phase 8 implementation is present in `main`, but the merge does not mean native Windows acceptance is complete or that the application is release-ready. The next outstanding priority is native Windows x64 acceptance testing, run from the current `main` branch with the tested commit SHA recorded. The EA-side emitter remains blocked on the owner-provided RiskPilot MQL5 source.
 
 ## Purpose
 
@@ -71,6 +71,8 @@ Phase 00 must deliver PRD, technical design, data model, technology decision wit
 ## Final release expectations
 
 The release phase should produce a tested Windows installer (e.g. `.msi` or `.exe` as supported by chosen framework), app build artifacts, source, install/upgrade/uninstall guidance, test report, and validated backup/restore instructions.
+
+Phase 08 is merged, but the release is not complete until native Windows x64 acceptance passes. Start from the current `main` and follow `apps/es-trading-journal/docs/phase-08/WINDOWS_ACCEPTANCE.md`. Linux results and the Windows cross-build are not substitutes for native Windows acceptance.
 
 ## Security and safety
 
