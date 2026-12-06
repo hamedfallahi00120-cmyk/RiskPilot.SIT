@@ -29,21 +29,23 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(4);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4]);
+    expect(runtime.schemaVersion).toBe(5);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
     expect(rows[3]?.name).toBe('review_psychology_evidence');
+    expect(rows[4]?.name).toBe('mt5_readonly_integration');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[3]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(4);
+    expect(rows[4]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(5);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -51,8 +53,8 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '4' },
-        { key: 'ea_adapter_version', value: 'not_installed' },
+        { key: 'db_schema_version', value: '5' },
+        { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
       ]),
     );
 
@@ -62,12 +64,12 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(4);
+    expect(second.schemaVersion).toBe(5);
     second.db.close();
     runtime.db.close();
   });
 
-  it('upgrades a Phase 1 database through Phase 4 without losing data', () => {
+  it('upgrades a Phase 1 database through Phase 5 without losing data', () => {
     const root = tempRoot();
     const phaseOneMigrations = join(root, 'phase-one-migrations');
     mkdirSync(phaseOneMigrations, { recursive: true });
@@ -161,6 +163,39 @@ describe('SQLite bootstrap and migrations', () => {
       ]),
     );
     phaseFour.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0005_mt5_readonly_integration.up.sql'),
+      join(phaseOneMigrations, '0005_mt5_readonly_integration.up.sql'),
+    );
+    const phaseFive = initializeDatabase({
+      dataRoot: join(root, 'data'),
+      migrationsDir: phaseOneMigrations,
+    });
+    expect(phaseFive.schemaVersion).toBe(5);
+    expect(phaseFive.appliedMigrations).toEqual([5]);
+    expect(phaseFive.preferences.get().preferences).toMatchObject({
+      language: 'fa',
+      lastScreen: 'journal',
+    });
+    const integrationTables = phaseFive.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all() as { name: string }[];
+    expect(integrationTables.map((row) => row.name)).toEqual(
+      expect.arrayContaining([
+        'integration_account_maps',
+        'integration_instrument_maps',
+        'integration_outbox_files',
+        'integration_import_runs',
+      ]),
+    );
+    const dealColumns = phaseFive.db.prepare('PRAGMA table_info(deals)').all() as {
+      name: string;
+    }[];
+    expect(dealColumns.map((column) => column.name)).toEqual(
+      expect.arrayContaining(['entry_type', 'external_position_id', 'source_revision']),
+    );
+    phaseFive.db.close();
   });
 
   it('rejects a changed migration file after it was applied', () => {

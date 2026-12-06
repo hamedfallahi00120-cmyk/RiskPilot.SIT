@@ -18,10 +18,11 @@ import { createPreviewPreparationStore } from './preview-preparation';
 import { createPreviewReviewStore } from './preview-review';
 import { createPreviewAnalyticsStore } from './preview-analytics';
 import { createPreviewDataManagement } from './preview-data-management';
+import { createPreviewIntegration } from './preview-integration';
 
 const PREVIEW_APP_INFO: AppInfo = {
   appVersion: APP_VERSION,
-  dbSchemaVersion: 4,
+  dbSchemaVersion: 5,
   exportVersion: EXPORT_VERSION,
   metricDefinitionVersion: METRIC_DEFINITION_VERSION,
   eaAdapterVersion: EA_ADAPTER_VERSION,
@@ -49,6 +50,7 @@ export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJourna
   });
   const analyticsStore = createPreviewAnalyticsStore(tradeStore, reviewStore);
   const dataManagement = createPreviewDataManagement();
+  const integration = createPreviewIntegration();
 
   return {
     trades: tradeStore.trades,
@@ -62,6 +64,7 @@ export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJourna
     evidence: reviewStore.evidence,
     analytics: analyticsStore,
     dataManagement,
+    integration,
     preferences: {
       get: async () => snapshot(),
       update: async (patch: PreferencesPatch) => {

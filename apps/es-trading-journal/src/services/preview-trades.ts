@@ -98,6 +98,19 @@ function referenceInstruments(): InstrumentRecord[] {
       createdAtUtc: NOW(),
       updatedAtUtc: NOW(),
     },
+    {
+      id: '018f0000-0000-7000-8000-000000000013',
+      symbol: 'US500.i',
+      displayName: 'US 500 Index CFD',
+      assetClass: 'index_cfd',
+      marketVenue: 'MT5',
+      currency: 'USD',
+      quantityUnit: 'lot',
+      isActive: true,
+      spec: spec('018f0000-0000-7000-8000-000000000014', 1_000_000, 1_000_000, 100_000_000),
+      createdAtUtc: NOW(),
+      updatedAtUtc: NOW(),
+    },
   ];
 }
 

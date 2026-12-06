@@ -4,6 +4,7 @@ import type { CatalogueBridge, PreparationBridge } from './preparation-ipc';
 import type { EvidenceBridge, PsychologyBridge, ReviewBridge } from './review-ipc';
 import type { AnalyticsBridge } from './analytics-ipc';
 import type { DataManagementBridge } from './data-management-types';
+import type { IntegrationBridge } from './integration-types';
 
 export interface AppInfo {
   appVersion: string;
@@ -40,6 +41,7 @@ export interface EsJournalBridge {
   evidence: EvidenceBridge;
   analytics: AnalyticsBridge;
   dataManagement: DataManagementBridge;
+  integration: IntegrationBridge;
   ping(): Promise<{ ok: true; atUtc: string }>;
 }
 

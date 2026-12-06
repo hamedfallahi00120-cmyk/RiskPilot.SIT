@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import {
+  derivePositionFromDeals,
+  latestDealRevisions,
+  reconcileSnapshot,
+  type DealFact,
+} from '@domain/integration/reconcile';
+import { containsSensitiveField, redactSecrets, redactText } from '@domain/integration/redact';
+
+const spec = {
+  tickSizeMicros: 10_000,
+  tickValueMicros: 1_000_000,
+  contractMultiplierMicros: 100_000_000,
+};
+
+function deal(overrides: Partial<DealFact> = {}): DealFact {
+  return {
+    dealId: '1001',
+    entry: 'in',
+    side: 'buy',
+    quantityMicros: 1_000_000,
+    priceMicros: 6_000_000_000,
+    profitMicros: 0,
+    commissionMicros: 1_000_000,
+    feeMicros: 0,
+    swapMicros: 0,
+    occurredAtUtc: '2026-12-05T08:30:00.000Z',
+    revision: 0,
+    ...overrides,
+  };
+}
+
+describe('MT5 deal reconciliation', () => {
+  it('keeps only the highest revision of each deal', () => {
+    const result = latestDealRevisions([
+      deal({ revision: 0, priceMicros: 6_000_000_000 }),
+      deal({ revision: 2, priceMicros: 6_002_000_000 }),
+      deal({ revision: 1, priceMicros: 6_001_000_000 }),
+    ]);
+    expect(result.deals).toHaveLength(1);
+    expect(result.deals[0]?.revision).toBe(2);
+    expect(result.deals[0]?.priceMicros).toBe(6_002_000_000);
+    expect(result.issues).toHaveLength(0);
+  });
+
+  it('reports a conflicting duplicate revision without overwriting the first value', () => {
+    const result = latestDealRevisions([
+      deal({ revision: 0, priceMicros: 6_000_000_000 }),
+      deal({ revision: 0, priceMicros: 6_001_000_000 }),
+    ]);
+    expect(result.deals[0]?.priceMicros).toBe(6_000_000_000);
+    expect(result.issues[0]?.code).toBe('DUPLICATE_DEAL_REVISION');
+  });
+
+  it('recomputes a partial close from an out-of-order deal set', () => {
+    const derived = derivePositionFromDeals(
+      [
+        deal({
+          dealId: '1002',
+          entry: 'out',
+          side: 'sell',
+          quantityMicros: 400_000,
+          priceMicros: 6_010_000_000,
+          profitMicros: 400_000_000,
+          occurredAtUtc: '2026-12-05T09:00:00.000Z',
+        }),
+        deal({ dealId: '1001' }),
+      ],
+      { stopLossPriceMicros: 5_990_000_000, spec },
+    );
+    expect(derived.side).toBe('long');
+    expect(derived.status).toBe('partially_closed');
+    expect(derived.quantityOpenedMicros).toBe(1_000_000);
+    expect(derived.quantityClosedMicros).toBe(400_000);
+    expect(derived.grossPnlMicros).toBe(400_000_000);
+    expect(derived.initialRiskMicros).toBe(1_000_000_000);
+  });
+
+  it('reports over-closing instead of silently inventing a quantity', () => {
+    const derived = derivePositionFromDeals(
+      [
+        deal(),
+        deal({
+          dealId: '1002',
+          entry: 'out',
+          side: 'sell',
+          quantityMicros: 1_200_000,
+          priceMicros: 6_010_000_000,
+          occurredAtUtc: '2026-12-05T09:00:00.000Z',
+        }),
+      ],
+      { spec },
+    );
+    expect(derived.issues.some((issue) => issue.code === 'OVER_CLOSED')).toBe(true);
+    expect(derived.quantityClosedMicros).toBe(1_200_000);
+  });
+
+  it('reports snapshot mismatches without changing the deal-derived values', () => {
+    const derived = derivePositionFromDeals([deal()], { spec });
+    const issues = reconcileSnapshot(derived, {
+      externalPositionId: '7001',
+      side: 'short',
+      volumeInitialMicros: 2_000_000,
+      volumeCurrentMicros: null,
+      volumeClosedMicros: 0,
+      entryPriceMicros: 6_000_000_000,
+      exitPriceMicros: null,
+      stopLossPriceMicros: null,
+      takeProfitPriceMicros: null,
+      realizedPnlMicros: null,
+      commissionMicros: null,
+      feeMicros: null,
+      swapMicros: null,
+      status: 'open',
+      occurredAtUtc: '2026-12-05T08:30:00.000Z',
+    });
+    expect(issues.map((issue) => issue.code)).toEqual(
+      expect.arrayContaining(['SNAPSHOT_SIDE_MISMATCH', 'SNAPSHOT_VOLUME_MISMATCH']),
+    );
+    expect(derived.side).toBe('long');
+  });
+});
+
+describe('integration redaction', () => {
+  it('redacts secret keys from structured payloads', () => {
+    const redacted = redactSecrets({
+      broker: 'BrokerName',
+      account: { login: '12345678', password: 'super-secret' },
+      api_token: 'abc123',
+      nested: [{ authorization: 'Bearer token-value' }],
+    }) as Record<string, unknown>;
+    expect(JSON.stringify(redacted)).not.toContain('super-secret');
+    expect(JSON.stringify(redacted)).not.toContain('abc123');
+    expect(JSON.stringify(redacted)).not.toContain('token-value');
+    expect(JSON.stringify(redacted)).toContain('[redacted]');
+  });
+
+  it('redacts credentials embedded in text and URLs', () => {
+    const text = redactText('login=12345678 password=super-secret https://user:pass@example.com/x');
+    expect(text).not.toContain('12345678');
+    expect(text).not.toContain('super-secret');
+    expect(text).not.toContain('pass@');
+  });
+
+  it('detects credential-like fields before an event is stored', () => {
+    expect(containsSensitiveField({ account: { password: 'x' } })).toBe(true);
+    expect(containsSensitiveField({ nested: [{ api_token: 'x' }] })).toBe(true);
+    expect(
+      containsSensitiveField({ account: { account_alias: 'demo' }, deal: { ticket: '1' } }),
+    ).toBe(false);
+  });
+});

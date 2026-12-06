@@ -140,6 +140,24 @@ const bridge: EsJournalBridge = {
     openBackupFolder: () => invokeResult(IPC_CHANNELS.dataOpenBackupFolder),
     recoveryStatus: () => invokeResult(IPC_CHANNELS.dataRecoveryStatus),
   },
+  integration: {
+    status: () => invokeResult(IPC_CHANNELS.integrationStatus),
+    configure: (input) => invokeResult(IPC_CHANNELS.integrationConfigure, input),
+    setEnabled: (enabled) => invokeResult(IPC_CHANNELS.integrationSetEnabled, enabled),
+    saveAccountMapping: (input) =>
+      invokeResult(IPC_CHANNELS.integrationAccountMappingSave, input),
+    removeAccountMapping: (id) =>
+      invokeResult(IPC_CHANNELS.integrationAccountMappingRemove, id),
+    saveInstrumentMapping: (input) =>
+      invokeResult(IPC_CHANNELS.integrationInstrumentMappingSave, input),
+    removeInstrumentMapping: (id) =>
+      invokeResult(IPC_CHANNELS.integrationInstrumentMappingRemove, id),
+    scan: () => invokeResult(IPC_CHANNELS.integrationScan),
+    reconcile: () => invokeResult(IPC_CHANNELS.integrationReconcile),
+    retryRejected: () => invokeResult(IPC_CHANNELS.integrationRetryRejected),
+    events: (query) => invokeResult(IPC_CHANNELS.integrationEvents, query),
+    openOutboxFolder: () => invokeResult(IPC_CHANNELS.integrationOpenOutboxFolder),
+  },
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.ping),
 };
 

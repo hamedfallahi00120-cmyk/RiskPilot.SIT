@@ -65,6 +65,18 @@ export const IPC_CHANNELS = {
   dataImportCancel: 'data:import-cancel',
   dataRecoveryStatus: 'data:recovery-status',
   dataOpenBackupFolder: 'data:open-backup-folder',
+  integrationStatus: 'integration:status',
+  integrationConfigure: 'integration:configure',
+  integrationSetEnabled: 'integration:set-enabled',
+  integrationAccountMappingSave: 'integration:account-mapping-save',
+  integrationAccountMappingRemove: 'integration:account-mapping-remove',
+  integrationInstrumentMappingSave: 'integration:instrument-mapping-save',
+  integrationInstrumentMappingRemove: 'integration:instrument-mapping-remove',
+  integrationScan: 'integration:scan',
+  integrationReconcile: 'integration:reconcile',
+  integrationRetryRejected: 'integration:retry-rejected',
+  integrationEvents: 'integration:events',
+  integrationOpenOutboxFolder: 'integration:open-outbox-folder',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

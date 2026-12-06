@@ -1,0 +1,271 @@
+import type {
+  AssetClass,
+  ExecutionSide,
+  PositionSide,
+  PositionStatus,
+} from '@domain/trading/types';
+
+export const INTEGRATION_EVENT_TYPES = [
+  'deal.executed',
+  'deal.corrected',
+  'position.opened',
+  'position.modified',
+  'position.partial_closed',
+  'position.closed',
+  'order.created',
+  'order.updated',
+  'order.cancelled',
+  'account.snapshot',
+] as const;
+
+export type IntegrationEventType = (typeof INTEGRATION_EVENT_TYPES)[number];
+
+export const DEAL_ENTRY_TYPES = ['in', 'out', 'inout', 'out_by', 'unknown'] as const;
+export type DealEntryType = (typeof DEAL_ENTRY_TYPES)[number];
+
+export const INTEGRATION_SOURCE_TYPES = ['mt5_riskpilot'] as const;
+export type IntegrationSourceType = (typeof INTEGRATION_SOURCE_TYPES)[number];
+
+export const INTEGRATION_STATUSES = ['disabled', 'offline', 'connected', 'error'] as const;
+export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
+
+export const PROCESSING_STATUSES = [
+  'received',
+  'validated',
+  'applied',
+  'reconciled',
+  'rejected',
+  'duplicate',
+  'failed',
+] as const;
+export type ProcessingStatus = (typeof PROCESSING_STATUSES)[number];
+
+export const IMPORT_RUN_MODES = ['scan', 'manual_sync', 'reconcile', 'backfill'] as const;
+export type ImportRunMode = (typeof IMPORT_RUN_MODES)[number];
+
+export const IMPORT_RUN_STATUSES = ['running', 'completed', 'partial', 'failed'] as const;
+export type ImportRunStatus = (typeof IMPORT_RUN_STATUSES)[number];
+
+export interface IntegrationAccountIdentity {
+  broker: string;
+  server: string;
+  accountAlias: string;
+  currency: string;
+}
+
+export interface IntegrationInstrumentIdentity {
+  symbol: string;
+  assetClass: AssetClass;
+  currency: string;
+}
+
+export interface DealPayload {
+  ticket: string;
+  orderTicket: string | null;
+  positionTicket: string;
+  symbol: string;
+  side: ExecutionSide;
+  entry: DealEntryType;
+  volumeMicros: number;
+  priceMicros: number;
+  commissionMicros: number | null;
+  feeMicros: number | null;
+  swapMicros: number | null;
+  profitMicros: number | null;
+  occurredAtUtc: string;
+  comment: string | null;
+}
+
+export interface PositionSnapshot {
+  externalPositionId: string;
+  side: PositionSide | null;
+  status: PositionStatus | null;
+  volumeInitialMicros: number | null;
+  volumeCurrentMicros: number | null;
+  volumeClosedMicros: number | null;
+  entryPriceMicros: number | null;
+  exitPriceMicros: number | null;
+  stopLossPriceMicros: number | null;
+  takeProfitPriceMicros: number | null;
+  realizedPnlMicros: number | null;
+  commissionMicros: number | null;
+  feeMicros: number | null;
+  swapMicros: number | null;
+  occurredAtUtc: string;
+}
+
+export interface OrderPayload {
+  ticket: string;
+  positionTicket: string | null;
+  symbol: string;
+  side: ExecutionSide;
+  orderType: 'market' | 'limit' | 'stop' | 'stop_limit' | 'other';
+  sourceState: string;
+  status:
+    'pending' | 'submitted' | 'partially_filled' | 'filled' | 'cancelled' | 'rejected' | 'unknown';
+  volumeInitialMicros: number;
+  volumeCurrentMicros: number | null;
+  priceMicros: number | null;
+  stopLossPriceMicros: number | null;
+  takeProfitPriceMicros: number | null;
+  submittedAtUtc: string | null;
+}
+
+export interface IntegrationEventEnvelope {
+  schemaVersion: string;
+  eventId: string;
+  eventType: IntegrationEventType;
+  source: string;
+  eaName: string;
+  eaVersion: string;
+  occurredAtUtc: string;
+  idempotencyKey: string;
+  revision: number;
+  supersedesEventId: string | null;
+  account: IntegrationAccountIdentity;
+  instrument: IntegrationInstrumentIdentity;
+  deal: DealPayload | null;
+  position: PositionSnapshot | null;
+  order: OrderPayload | null;
+}
+
+export interface IntegrationSourceRecord {
+  id: string;
+  sourceType: IntegrationSourceType;
+  displayName: string;
+  platform: string;
+  status: IntegrationStatus;
+  isEnabled: boolean;
+  outboxPath: string | null;
+  lastSeenAtUtc: string | null;
+  lastEventAtUtc: string | null;
+  lastImportAtUtc: string | null;
+  lastError: string | null;
+  consecutiveFailures: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface IntegrationAccountMappingRecord {
+  id: string;
+  sourceId: string;
+  broker: string;
+  server: string;
+  accountAlias: string;
+  accountId: string;
+  createdAtUtc: string;
+}
+
+export interface IntegrationInstrumentMappingRecord {
+  id: string;
+  sourceId: string;
+  symbol: string;
+  assetClass: AssetClass;
+  instrumentId: string;
+  createdAtUtc: string;
+}
+
+export interface IntegrationEventRecord {
+  id: string;
+  eventId: string;
+  eventType: IntegrationEventType;
+  schemaVersion: string;
+  revision: number;
+  sourceVersion: string | null;
+  broker: string | null;
+  server: string | null;
+  accountAlias: string | null;
+  symbol: string | null;
+  assetClass: AssetClass | null;
+  externalId: string | null;
+  occurredAtUtc: string;
+  receivedAtUtc: string;
+  idempotencyKey: string;
+  payloadSha256: string | null;
+  processingStatus: ProcessingStatus;
+  processingError: string | null;
+  attempts: number;
+  appliedEntityType: string | null;
+  appliedEntityId: string | null;
+}
+
+export interface IntegrationImportRunRecord {
+  id: string;
+  sourceId: string;
+  mode: ImportRunMode;
+  status: ImportRunStatus;
+  startedAtUtc: string;
+  completedAtUtc: string | null;
+  filesScanned: number;
+  eventsRead: number;
+  eventsApplied: number;
+  eventsDuplicate: number;
+  eventsRejected: number;
+  eventsFailed: number;
+  eventsSkipped: number;
+  error: string | null;
+  details: Record<string, unknown> | null;
+}
+
+export interface IntegrationQueueFileRecord {
+  id: string;
+  sourceId: string;
+  fileName: string;
+  sizeBytes: number;
+  lastOffset: number;
+  firstSeenAtUtc: string;
+  lastReadAtUtc: string | null;
+  status: 'pending' | 'processed' | 'error';
+  error: string | null;
+}
+
+export interface IntegrationStatusSnapshot {
+  source: IntegrationSourceRecord | null;
+  queueDepth: number;
+  queueFiles: IntegrationQueueFileRecord[];
+  accountMappings: IntegrationAccountMappingRecord[];
+  instrumentMappings: IntegrationInstrumentMappingRecord[];
+  unmappedAccounts: Array<{ broker: string; server: string; accountAlias: string; count: number }>;
+  unmappedInstruments: Array<{ symbol: string; assetClass: string; count: number }>;
+  recentEvents: IntegrationEventRecord[];
+  recentRuns: IntegrationImportRunRecord[];
+  eventCounts: Record<ProcessingStatus, number>;
+  totalEvents: number;
+  lastSuccessfulImportAtUtc: string | null;
+}
+
+export interface IntegrationScanResult {
+  run: IntegrationImportRunRecord;
+  status: IntegrationStatusSnapshot;
+}
+
+export interface IntegrationReconcileResult {
+  run: IntegrationImportRunRecord;
+  status: IntegrationStatusSnapshot;
+  positionsChecked: number;
+  positionsWithIssues: number;
+  issues: string[];
+}
+
+export interface IntegrationConfigInput {
+  outboxPath: string | null;
+  isEnabled: boolean;
+}
+
+export interface IntegrationAccountMappingInput {
+  broker: string;
+  server: string;
+  accountAlias: string;
+  accountId: string;
+}
+
+export interface IntegrationInstrumentMappingInput {
+  symbol: string;
+  assetClass: AssetClass;
+  instrumentId: string;
+}
+
+export interface IntegrationEventQuery {
+  limit?: number;
+  status?: ProcessingStatus | 'all';
+}
