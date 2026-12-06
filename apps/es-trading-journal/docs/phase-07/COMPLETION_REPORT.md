@@ -9,6 +9,7 @@
 | Baseline HEAD   | `836814173dfd011ba10db4c3748b29e2294d948a`                                                               |
 | Baseline commit | `8368141 Merge pull request #14 from hamedfallahi00120-cmyk/feature/es-journal-phase-06-data-management` |
 | Phase branch    | `feature/es-journal-phase-07-mt5-readonly-integration`                                                   |
+| Pull request    | https://github.com/hamedfallahi00120-cmyk/RiskPilot.SIT/pull/15                                          |
 
 The baseline was re-fetched from `origin/main` before implementation. No Phase 0–6 source
 was replaced or regressed.
