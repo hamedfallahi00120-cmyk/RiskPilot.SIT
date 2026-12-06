@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-electron/
 release/
+release-win*/
 coverage/
 .vite/
 *.log

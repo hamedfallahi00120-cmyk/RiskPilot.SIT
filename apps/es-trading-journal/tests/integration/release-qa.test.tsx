@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Modal } from '@/components/Modal';
+import { createPreviewBridge } from '@/services/preview-bridge';
 import { renderApp } from '../helpers/render-app';
 import { installMatchMedia } from '../helpers/match-media';
 
@@ -76,6 +77,70 @@ describe('release QA empty states', () => {
     expect(
       await screen.findByText('No trades are available. Log a trade first.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('release QA error, chart, and long-label states', () => {
+  async function openScreen(id: string) {
+    fireEvent.click(document.querySelector<HTMLButtonElement>(`[data-screen="${id}"]`)!);
+    await waitFor(() =>
+      expect(document.querySelector(`[data-screen="${id}"]`)).toHaveAttribute(
+        'aria-current',
+        'page',
+      ),
+    );
+  }
+
+  it('shows a retryable error when preferences cannot load', async () => {
+    const bridge = createPreviewBridge();
+    bridge.preferences.get = async () => {
+      throw new Error('simulated preference read failure');
+    };
+
+    renderApp(undefined, bridge);
+
+    expect(await screen.findByText('The workspace could not be loaded')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('renders the equity chart in Persian RTL with demo data', async () => {
+    const bridge = createPreviewBridge({ language: 'fa', theme: 'dark' });
+    await bridge.trades.seedDemo();
+    renderApp({ language: 'fa', theme: 'dark' }, bridge);
+    await screen.findByRole('heading', { level: 1 });
+
+    await openScreen('analytics');
+    const demoFilter = Array.from(document.querySelectorAll('select')).find((select) =>
+      Array.from(select.options).some((option) => option.value === 'include'),
+    );
+    expect(demoFilter).toBeDefined();
+    fireEvent.change(demoFilter!, { target: { value: 'include' } });
+
+    const chart = await waitFor(() => {
+      const element = document.querySelector<SVGSVGElement>('.analytics-chart svg[role="img"]');
+      if (!element) throw new Error('The equity chart did not render.');
+      return element;
+    });
+    expect(chart.getAttribute('aria-label')?.trim().length).toBeGreaterThan(0);
+    expect(chart.parentElement).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('renders a very long Persian account label without failing', async () => {
+    const bridge = createPreviewBridge({ language: 'fa', theme: 'light' });
+    const accounts = await bridge.accounts.list();
+    const longName =
+      'حساب معاملاتی با نام بسیار طولانی برای آزمون چیدمان رابط کاربری و برچسب‌های طولانی '.repeat(
+        3,
+      );
+    accounts[0]!.displayName = longName;
+
+    renderApp({ language: 'fa', theme: 'light' }, bridge);
+    await screen.findByRole('heading', { level: 1 });
+    await openScreen('preparation');
+
+    await waitFor(() => expect(document.body.textContent).toContain(longName));
+    expect(document.documentElement.dir).toBe('rtl');
   });
 });
 

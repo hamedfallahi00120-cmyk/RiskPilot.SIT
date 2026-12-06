@@ -36,11 +36,13 @@ run.
 ### Verification
 
 - Added release QA renderer matrix: English/Persian × Light/Dark/System × all screens.
-- Added dialog focus, Tab trap, Escape, and focus-restore coverage.
+- Added error, chart, and long-label render coverage, plus dialog focus, Tab trap, Escape,
+  and focus-restore coverage.
 - Added schema 4→5 migration coverage with real records and referential-integrity checks.
 - Added POSIX permission coverage.
 - Added static security invariants for IPC, CSP, sandbox, network listeners, and dynamic code.
-- Added a 2,000-trade performance benchmark and machine-readable results.
+- Added a 2,000-trade plus 100-evidence-file performance benchmark and machine-readable
+  results.
 
 ### Documentation
 
@@ -91,8 +93,10 @@ Schema migration path for a clean install: `0001 → 0002 → 0003 → 0004 → 
 
 ## Known limitations
 
-- The Windows NSIS installer was not produced in the Linux development workspace because
-  `better-sqlite3` cannot be cross-compiled from source. Build on Windows x64.
+- A Windows x64 NSIS installer was cross-built in the Linux workspace from the
+  `better-sqlite3` 13.2 Node-API prebuild. It was not launched on Windows; install, first
+  launch, update, and uninstall remain owner/CI gates. The recommended release build is
+  `npm run dist` on Windows x64.
 - Windows file ACL behavior and installer/uninstaller behavior are not verified here.
 - Live MT5 terminal and EA payloads are not verified; the EA-side emitter is blocked on the
   owner's MQL5 source.

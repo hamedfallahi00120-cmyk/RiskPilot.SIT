@@ -65,7 +65,8 @@ and NinjaTrader/Rithmic connectors.
 
 ## 5. Release position
 
-No open high-severity defect remains in the reviewed code. The Windows installer and Windows
-ACL behavior remain release gates because they cannot be verified in this Linux workspace.
-The release must not be labelled production-ready for Windows until those gates are run on
-the target environment.
+No open high-severity defect remains in the reviewed code. The Windows NSIS installer was
+cross-built and structurally inspected, but Windows install/first-launch and Windows ACL
+behavior remain release gates because they cannot be verified in this Linux workspace. The
+release must not be labelled production-ready for Windows until those gates are run on the
+target environment.

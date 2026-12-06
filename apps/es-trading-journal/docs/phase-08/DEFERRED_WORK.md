@@ -20,21 +20,21 @@ are outside this release and require separate owner authorization.
 
 ## 2. Deferred until owner input or target environment
 
-| Item                                                         | Prerequisite                                                          |
-| ------------------------------------------------------------ | --------------------------------------------------------------------- |
-| EA-side MT5 emitter                                          | Owner's current RiskPilot `.mq5`/`.mqh` source and a target MT5 build |
-| Live MT5 terminal validation                                 | MT5 terminal, broker demo account, and real outbox payloads           |
-| MT5 server-time-to-UTC validation in the EA                  | EA source and broker server timezone evidence                         |
-| Netting-account reversal (`DEAL_ENTRY_INOUT`)                | Real broker payloads and a defined reconciliation rule                |
-| Windows NSIS installer build and install/update/uninstall QA | Windows x64 build host or Windows CI runner                           |
-| Windows ACL verification                                     | Target Windows image                                                  |
-| Code signing and SmartScreen reputation                      | Owner's code-signing certificate                                      |
-| Disk-full and abrupt-power-loss fault injection              | Fault-injection harness or VM with controlled storage                 |
-| Evidence-heavy performance and multi-hour soak test          | Large evidence corpus and a Windows test machine                      |
-| Optional encryption at rest                                  | Product decision and key-management design                            |
-| Auto-update channel                                          | Distribution and signing decision                                     |
-| Cloud sync or multi-device access                            | Product decision; would change the local-first boundary               |
-| Additional analytics, dashboards, or predictive models       | Separate phase with approved metric definitions                       |
+| Item                                                   | Prerequisite                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------------- |
+| EA-side MT5 emitter                                    | Owner's current RiskPilot `.mq5`/`.mqh` source and a target MT5 build |
+| Live MT5 terminal validation                           | MT5 terminal, broker demo account, and real outbox payloads           |
+| MT5 server-time-to-UTC validation in the EA            | EA source and broker server timezone evidence                         |
+| Netting-account reversal (`DEAL_ENTRY_INOUT`)          | Real broker payloads and a defined reconciliation rule                |
+| Windows install/update/uninstall and first-launch QA   | Windows x64 host or Windows CI runner; installer already cross-built  |
+| Windows ACL verification                               | Target Windows image                                                  |
+| Code signing and SmartScreen reputation                | Owner's code-signing certificate                                      |
+| Disk-full and abrupt-power-loss fault injection        | Fault-injection harness or VM with controlled storage                 |
+| Evidence-heavy performance and multi-hour soak test    | Large evidence corpus and a Windows test machine                      |
+| Optional encryption at rest                            | Product decision and key-management design                            |
+| Auto-update channel                                    | Distribution and signing decision                                     |
+| Cloud sync or multi-device access                      | Product decision; would change the local-first boundary               |
+| Additional analytics, dashboards, or predictive models | Separate phase with approved metric definitions                       |
 
 ## 3. Next-phase prerequisite
 

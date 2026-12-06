@@ -110,8 +110,9 @@ npm run dist
 ```
 
 The NSIS target is configured. An unpacked Linux package was produced with
-`npx electron-builder --dir --linux`; the Windows installer has not been produced or
-tested in this Linux development container.
+`npx electron-builder --dir --linux`. A Windows x64 NSIS installer was cross-built from the
+`better-sqlite3` Node-API prebuild; it has not been launched on Windows. See
+`docs/phase-08/PACKAGING.md` for the verified command, SHA-256, and remaining Windows gates.
 
 ## Verification commands
 

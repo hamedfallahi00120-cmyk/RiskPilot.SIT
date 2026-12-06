@@ -3,7 +3,7 @@
 **Repository:** `hamedfallahi00120-cmyk/RiskPilot.SIT`
 **Application:** ES Trading Journal (Windows desktop)
 **Current baseline:** `main` — inspect the live HEAD before every phase; never assume a prior SHA.
-**Status:** Phases 1–7 are merged on `main`. Phase 8 system QA, security hardening, and release packaging is implemented on `feature/es-journal-phase-08-release-hardening` and awaits owner review. The Windows installer must be built and verified on a Windows x64 host. The EA-side emitter remains blocked on the owner-provided RiskPilot MQL5 source.
+**Status:** Phases 1–7 are merged on `main`. Phase 8 system QA, security hardening, and release packaging is implemented on `feature/es-journal-phase-08-release-hardening` and awaits owner review. A Windows x64 NSIS installer was cross-built and structurally inspected; it must still be installed and launched on a Windows x64 host for acceptance. The EA-side emitter remains blocked on the owner-provided RiskPilot MQL5 source.
 
 ## Purpose
 

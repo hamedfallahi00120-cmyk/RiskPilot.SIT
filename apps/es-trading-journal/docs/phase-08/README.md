@@ -27,7 +27,8 @@ order capability.
 
 ## Release status
 
-The application and its automated gates are green on Linux x64. The Windows NSIS installer
-is configured but was not produced in this Linux workspace because `better-sqlite3` cannot
-be cross-compiled from source by `node-gyp`. Run `npm run dist` on a Windows x64 build host
-before publishing. See [PACKAGING.md](PACKAGING.md) and [RELEASE_QA_REPORT.md](RELEASE_QA_REPORT.md).
+The application and its automated gates are green on Linux x64. A Windows x64 NSIS
+installer was cross-built from the `better-sqlite3` 13.2 Node-API prebuild and structurally
+inspected. It has not been launched on Windows, so install/first-launch/update/uninstall
+remain owner/CI gates. Run `npm run dist` on a Windows x64 build host before publishing.
+See [PACKAGING.md](PACKAGING.md) and [RELEASE_QA_REPORT.md](RELEASE_QA_REPORT.md).

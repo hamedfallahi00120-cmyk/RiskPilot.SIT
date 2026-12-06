@@ -1,5 +1,5 @@
 {
-  "measuredAtUtc": "2026-12-06T10:08:33.516Z",
+  "measuredAtUtc": "2026-12-06T10:33:32.942Z",
   "environment": {
     "node": "v24.22.3",
     "platform": "linux",
@@ -8,15 +8,22 @@
     "totalMemoryMb": 15990
   },
   "tradeCount": 2000,
-  "startupMs": 50,
-  "seedMs": 7317,
+  "evidenceCount": 100,
+  "startupMs": 49,
+  "seedMs": 7226,
   "listMs": 12,
-  "analyticsReportMs": 45,
-  "csvExportMs": 53,
-  "backupMs": 725,
+  "analyticsReportMs": 53,
+  "csvExportMs": 57,
+  "evidenceAttachMs": 351,
+  "evidenceListMs": 3,
+  "evidencePreviewMs": 10,
+  "backupMs": 733,
   "listRows": 500,
   "analyticsN": 2000,
+  "evidenceRecords": 100,
   "csvBytes": 531942,
-  "backupBytes": 1355737,
-  "databaseBytes": 7168000
+  "backupBytes": 1397963,
+  "databaseBytes": 7278592,
+  "heapUsedMb": 39,
+  "rssMb": 983
 }
