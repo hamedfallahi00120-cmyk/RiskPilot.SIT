@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -159,10 +160,15 @@ export class EvidenceService {
       throw new ServiceError('INVALID_PATH', 'The evidence path could not be generated safely.');
     }
     const target = this.absolutePath(relativePath);
-    mkdirSync(dirname(target), { recursive: true });
+    mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
     const temporary = `${target}.${randomUUID()}.tmp`;
     try {
       copyFileSync(source, temporary);
+      try {
+        chmodSync(temporary, 0o600);
+      } catch {
+        // Windows ACLs do not use POSIX modes.
+      }
       renameSync(temporary, target);
     } catch {
       rmSync(temporary, { force: true });
@@ -222,7 +228,10 @@ export class EvidenceService {
     const bytes = readFileSync(target);
     const mimeType = detectImageMimeType(bytes);
     if (!mimeType) {
-      throw new ServiceError('UNSUPPORTED_EVIDENCE_TYPE', 'The evidence file is not a valid image.');
+      throw new ServiceError(
+        'UNSUPPORTED_EVIDENCE_TYPE',
+        'The evidence file is not a valid image.',
+      );
     }
     return { id: record.id, mimeType, base64: bytes.toString('base64') };
   }

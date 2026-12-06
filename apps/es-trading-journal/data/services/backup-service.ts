@@ -7,7 +7,7 @@ import {
   evaluateSchemaCompatibility,
 } from '@domain/data-management/manifest';
 import { isSafeArchivePath, isSafeManagedFileName } from '@domain/data-management/paths';
-import { findSensitiveKeys } from '@domain/data-management/sensitive';
+import { findSensitiveKeys, findSensitiveText } from '@domain/data-management/sensitive';
 import {
   BACKUP_ARCHIVE_EXTENSION,
   BACKUP_DATABASE_ENTRY,
@@ -551,11 +551,12 @@ export class BackupService {
   private buildManifest(createdAt: Date, databaseBytes: Buffer): BackupManifest {
     const { recordCounts, tables } = dumpExportTables(this.db);
     const sensitive = findSensitiveKeys(tables);
-    if (sensitive.length > 0) {
+    const sensitiveText = findSensitiveText(tables);
+    if (sensitive.length > 0 || sensitiveText.length > 0) {
       throw new ServiceError(
         'EXPORT_SECRET_DETECTED',
-        'The backup was blocked because a record appears to contain a credential field.',
-        { fields: sensitive.join(', ') },
+        'The backup was blocked because a record appears to contain a credential field or value.',
+        { fields: [...sensitive, ...sensitiveText].join(', ') },
       );
     }
     const evidenceRows = this.db

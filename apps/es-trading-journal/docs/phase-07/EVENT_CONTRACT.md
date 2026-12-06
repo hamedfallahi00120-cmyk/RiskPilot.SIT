@@ -67,12 +67,40 @@ the account login.
 | `entry`           | yes      | enum                  | `in`, `out`, `inout`, `out_by`, `unknown`. `inout` is rejected. |
 | `volume`          | yes      | decimal string/number | Lots. Converted to micros: `0.10` → `100000`.                   |
 | `price`           | yes      | decimal string/number | Converted to micros: `6000.0` → `6000000000`.                   |
-| `commission`      | no       | decimal or null       | Negative values are rejected by the current cost model.         |
-| `fee`             | no       | decimal or null       | Negative values are rejected.                                   |
-| `swap`            | no       | decimal or null       | Negative swap is accepted.                                      |
-| `profit`          | no       | decimal or null       | Broker realized profit for this closing deal.                   |
+| `commission`      | no       | decimal or null       | MT5 `DEAL_COMMISSION`. Signed raw value; see 4.1.               |
+| `fee`             | no       | decimal or null       | MT5 `DEAL_FEE`. Signed raw value; see 4.1.                      |
+| `swap`            | no       | decimal or null       | MT5 `DEAL_SWAP`. Signed; passed through unchanged.              |
+| `profit`          | no       | decimal or null       | Broker realized profit for this closing deal. Signed.           |
 | `occurred_at`     | no       | ISO-8601              | Defaults to the envelope `occurred_at`.                         |
 | `comment`         | no       | string/null           | Stored in provenance only.                                      |
+
+### 4.1 Cost sign convention
+
+MT5 reports `commission` and `fee` with the broker's sign convention:
+
+- A **negative** raw value is a **charge**. The broker deducts it from the account.
+- A **positive** raw value is a **rebate or credit**.
+
+The journal's internal cost convention, which the manual journal also uses, is the opposite:
+
+- A **positive** internal commission or fee is an **expense**.
+- A **negative** internal commission or fee is a **rebate or credit**.
+
+The journal negates `commission` and `fee` exactly once when it parses the wire payload.
+`-2.0` on the wire becomes `+2.0` internally (an expense) and `+0.5` on the wire becomes
+`-0.5` internally (a rebate). It never uses `Math.abs()`, because that would silently turn a
+rebate into an expense. `swap` is already signed the same way on the wire and internally, so
+it passes through unchanged. `profit` is broker realized P/L and is also signed on both
+sides.
+
+Net P/L is `gross P/L − commission − fee + swap` using the normalized internal values. A
+positive expense is subtracted; a negative rebate is added. Normalization happens only at the
+wire boundary, so the value is never negated or subtracted twice.
+
+The current journal schema stores commission and fee as non-negative expenses. A raw MT5
+rebate therefore normalizes to a negative internal cost that this schema cannot persist. Such
+an event is rejected with `UNSUPPORTED_REBATE_COST` rather than being silently converted to an
+expense. Supporting persisted rebates requires a separate schema decision.
 
 ## 5. Position snapshot object
 
@@ -88,10 +116,10 @@ the account login.
 | `exit_price`           | no       | decimal                                 | Average exit price.                                       |
 | `sl`                   | no       | decimal                                 | Stop loss.                                                |
 | `tp`                   | no       | decimal                                 | Take profit.                                              |
-| `realized_pnl`         | no       | decimal                                 | Broker realized P/L.                                      |
-| `commission`           | no       | decimal                                 | Position-level commission.                                |
-| `fee`                  | no       | decimal                                 | Position-level fee.                                       |
-| `swap`                 | no       | decimal                                 | Position-level swap.                                      |
+| `realized_pnl`         | no       | decimal                                 | Broker realized P/L. Signed.                              |
+| `commission`           | no       | decimal                                 | Position-level commission. Signed raw value; see 4.1.     |
+| `fee`                  | no       | decimal                                 | Position-level fee. Signed raw value; see 4.1.            |
+| `swap`                 | no       | decimal                                 | Position-level swap. Signed; passed through unchanged.    |
 | `occurred_at`          | no       | ISO-8601                                | Defaults to the envelope `occurred_at`.                   |
 
 ## 6. Order snapshot object
@@ -177,8 +205,8 @@ carries one price, not separate trigger and limit prices.
     "entry": "in",
     "volume": "1.0",
     "price": "6000.0",
-    "commission": "2.0",
-    "fee": "1.0",
+    "commission": "-2.0",
+    "fee": "-1.0",
     "swap": "0.0",
     "profit": "0.0",
     "occurred_at": "2026-12-05T08:30:00.000Z"
@@ -229,7 +257,7 @@ carries one price, not separate trigger and limit prices.
     "entry": "out",
     "volume": "0.4",
     "price": "6010.0",
-    "commission": "1.0",
+    "commission": "-1.0",
     "fee": "0.0",
     "swap": "0.0",
     "profit": "400.0",
@@ -285,7 +313,7 @@ The same `ticket` with a higher revision. The old revision is never applied agai
     "entry": "out",
     "volume": "0.4",
     "price": "6021.0",
-    "commission": "1.0",
+    "commission": "-1.0",
     "fee": "0.0",
     "swap": "0.0",
     "profit": "840.0",
@@ -296,23 +324,23 @@ The same `ticket` with a higher revision. The old revision is never applied agai
 
 ## 9. Rejection codes
 
-| Code                                                     | Meaning                                                                                                                  |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `UNSUPPORTED_SCHEMA_VERSION`                             | Not the `mt5-riskpilot/1.` line.                                                                                         |
-| `UNMAPPED_ACCOUNT`                                       | The broker/server/account alias has no explicit mapping.                                                                 |
-| `ACCOUNT_NOT_FOUND` / `DEMO_ACCOUNT`                     | The mapped account is missing or is a demo account.                                                                      |
-| `ACCOUNT_CURRENCY_MISMATCH`                              | Account currency differs from the event account currency.                                                                |
-| `UNMAPPED_INSTRUMENT`                                    | The MT5 symbol has no explicit mapping.                                                                                  |
-| `INSTRUMENT_NOT_FOUND` / `ASSET_CLASS_MISMATCH`          | The mapped instrument is missing or has a different asset class.                                                         |
-| `FUTURES_SOURCE_MISMATCH`                                | An MT5 event was mapped to a futures instrument.                                                                         |
-| `UNSUPPORTED_QUANTITY_UNIT`                              | The mapped instrument is not measured in lots.                                                                           |
-| `INSTRUMENT_CURRENCY_MISMATCH`                           | Instrument currency differs from the event instrument currency.                                                          |
-| `UNSUPPORTED_REVERSAL`                                   | `DEAL_ENTRY_INOUT` netting reversal.                                                                                     |
-| `UNSUPPORTED_DEAL_ENTRY`                                 | `unknown` entry type.                                                                                                    |
-| `INVALID_DEAL`                                           | Non-positive volume or price.                                                                                            |
-| `UNSUPPORTED_NEGATIVE_COST`                              | Negative commission or fee.                                                                                              |
-| `POSITION_SIDE_UNKNOWN`                                  | Side could not be inferred.                                                                                              |
-| `EVENT_IDENTITY_CONFLICT`                                | The same event ID was reused with a different payload.                                                                   |
-| `DEAL_REVISION_CONFLICT` / `EXECUTION_REVISION_CONFLICT` | The same revision arrived with different values.                                                                         |
-| `UNSUPPORTED_EVENT_TYPE`                                 | Event type not handled.                                                                                                  |
-| Credential-like field                                    | The raw payload contains a key such as `password`, `token`, `secret`, or `authorization`; it is rejected before storage. |
+| Code                                                     | Meaning                                                                                                                         |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `UNSUPPORTED_SCHEMA_VERSION`                             | Not the `mt5-riskpilot/1.` line.                                                                                                |
+| `UNMAPPED_ACCOUNT`                                       | The broker/server/account alias has no explicit mapping.                                                                        |
+| `ACCOUNT_NOT_FOUND` / `DEMO_ACCOUNT`                     | The mapped account is missing or is a demo account.                                                                             |
+| `ACCOUNT_CURRENCY_MISMATCH`                              | Account currency differs from the event account currency.                                                                       |
+| `UNMAPPED_INSTRUMENT`                                    | The MT5 symbol has no explicit mapping.                                                                                         |
+| `INSTRUMENT_NOT_FOUND` / `ASSET_CLASS_MISMATCH`          | The mapped instrument is missing or has a different asset class.                                                                |
+| `FUTURES_SOURCE_MISMATCH`                                | An MT5 event was mapped to a futures instrument.                                                                                |
+| `UNSUPPORTED_QUANTITY_UNIT`                              | The mapped instrument is not measured in lots.                                                                                  |
+| `INSTRUMENT_CURRENCY_MISMATCH`                           | Instrument currency differs from the event instrument currency.                                                                 |
+| `UNSUPPORTED_REVERSAL`                                   | `DEAL_ENTRY_INOUT` netting reversal.                                                                                            |
+| `UNSUPPORTED_DEAL_ENTRY`                                 | `unknown` entry type.                                                                                                           |
+| `INVALID_DEAL`                                           | Non-positive volume or price.                                                                                                   |
+| `UNSUPPORTED_REBATE_COST`                                | A raw positive commission/fee (a rebate) normalizes to a negative internal cost that the non-negative cost schema cannot store. |
+| `POSITION_SIDE_UNKNOWN`                                  | Side could not be inferred.                                                                                                     |
+| `EVENT_IDENTITY_CONFLICT`                                | The same event ID was reused with a different payload.                                                                          |
+| `DEAL_REVISION_CONFLICT` / `EXECUTION_REVISION_CONFLICT` | The same revision arrived with different values.                                                                                |
+| `UNSUPPORTED_EVENT_TYPE`                                 | Event type not handled.                                                                                                         |
+| Credential-like field                                    | The raw payload contains a key such as `password`, `token`, `secret`, or `authorization`; it is rejected before storage.        |

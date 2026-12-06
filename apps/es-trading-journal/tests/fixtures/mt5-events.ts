@@ -135,6 +135,16 @@ function micros(value: number | null | undefined): string | null {
   return String(value / 1_000_000);
 }
 
+/**
+ * Fixtures describe events in the journal's internal cost convention (positive is an
+ * expense). MT5 emits the opposite sign, so the wire form negates commission and fee to
+ * mirror a real broker payload. Swap and profit are already signed the same way.
+ */
+function wireCost(value: number | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return micros(-value);
+}
+
 function toWire(event: IntegrationEventEnvelope) {
   return {
     schema_version: event.schemaVersion,
@@ -168,8 +178,8 @@ function toWire(event: IntegrationEventEnvelope) {
           entry: event.deal.entry,
           volume: micros(event.deal.volumeMicros),
           price: micros(event.deal.priceMicros),
-          commission: micros(event.deal.commissionMicros),
-          fee: micros(event.deal.feeMicros),
+          commission: wireCost(event.deal.commissionMicros),
+          fee: wireCost(event.deal.feeMicros),
           swap: micros(event.deal.swapMicros),
           profit: micros(event.deal.profitMicros),
           occurred_at: event.deal.occurredAtUtc,
@@ -189,8 +199,8 @@ function toWire(event: IntegrationEventEnvelope) {
           sl: micros(event.position.stopLossPriceMicros),
           tp: micros(event.position.takeProfitPriceMicros),
           realized_pnl: micros(event.position.realizedPnlMicros),
-          commission: micros(event.position.commissionMicros),
-          fee: micros(event.position.feeMicros),
+          commission: wireCost(event.position.commissionMicros),
+          fee: wireCost(event.position.feeMicros),
           swap: micros(event.position.swapMicros),
           occurred_at: event.position.occurredAtUtc,
         }

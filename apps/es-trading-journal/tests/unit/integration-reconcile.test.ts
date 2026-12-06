@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   derivePositionFromDeals,
+  derivePositionFromSnapshot,
   latestDealRevisions,
   reconcileSnapshot,
   type DealFact,
@@ -123,6 +124,136 @@ describe('MT5 deal reconciliation', () => {
       expect.arrayContaining(['SNAPSHOT_SIDE_MISMATCH', 'SNAPSHOT_VOLUME_MISMATCH']),
     );
     expect(derived.side).toBe('long');
+  });
+});
+
+describe('MT5 cost sign convention in reconciliation', () => {
+  function closingDeal(overrides: Partial<DealFact> = {}): DealFact {
+    return deal({
+      dealId: '1002',
+      entry: 'out',
+      side: 'sell',
+      quantityMicros: 1_000_000,
+      priceMicros: 6_010_000_000,
+      profitMicros: 1_000_000_000,
+      commissionMicros: 0,
+      feeMicros: 0,
+      swapMicros: 0,
+      occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      ...overrides,
+    });
+  }
+
+  it('subtracts positive internal commission and fee exactly once', () => {
+    const derived = derivePositionFromDeals(
+      [
+        deal({ dealId: '1001', commissionMicros: 2_000_000, feeMicros: 1_000_000, swapMicros: 0 }),
+        closingDeal({ swapMicros: -500_000 }),
+      ],
+      { spec },
+    );
+
+    expect(derived.commissionMicros).toBe(2_000_000);
+    expect(derived.feeMicros).toBe(1_000_000);
+    expect(derived.swapMicros).toBe(-500_000);
+    expect(derived.grossPnlMicros).toBe(1_000_000_000);
+    expect(derived.netPnlMicros).toBe(996_500_000);
+  });
+
+  it('adds a negative internal commission rebate instead of treating it as an expense', () => {
+    const derived = derivePositionFromDeals(
+      [
+        deal({ dealId: '1001', commissionMicros: -500_000, feeMicros: 0, swapMicros: 0 }),
+        closingDeal(),
+      ],
+      { spec },
+    );
+
+    expect(derived.commissionMicros).toBe(-500_000);
+    expect(derived.netPnlMicros).toBe(1_000_500_000);
+  });
+
+  it('adds a negative internal fee rebate instead of treating it as an expense', () => {
+    const derived = derivePositionFromDeals(
+      [
+        deal({ dealId: '1001', commissionMicros: 0, feeMicros: -250_000, swapMicros: 0 }),
+        closingDeal(),
+      ],
+      { spec },
+    );
+
+    expect(derived.feeMicros).toBe(-250_000);
+    expect(derived.netPnlMicros).toBe(1_000_250_000);
+  });
+
+  it('keeps net P/L unknown when a deal commission is missing', () => {
+    const derived = derivePositionFromDeals(
+      [deal({ dealId: '1001', commissionMicros: null }), closingDeal()],
+      { spec },
+    );
+
+    expect(derived.commissionMicros).toBeNull();
+    expect(derived.costsComplete).toBe(false);
+    expect(derived.netPnlMicros).toBeNull();
+  });
+
+  it('sums costs across multiple partial closes without double counting', () => {
+    const derived = derivePositionFromDeals(
+      [
+        deal({ dealId: '1001', commissionMicros: 1_000_000, feeMicros: 200_000, swapMicros: 0 }),
+        closingDeal({
+          dealId: '1002',
+          quantityMicros: 400_000,
+          priceMicros: 6_005_000_000,
+          profitMicros: 200_000_000,
+          commissionMicros: 500_000,
+          feeMicros: 100_000,
+          swapMicros: -100_000,
+          occurredAtUtc: '2026-12-05T09:00:00.000Z',
+        }),
+        closingDeal({
+          dealId: '1003',
+          quantityMicros: 600_000,
+          priceMicros: 6_010_000_000,
+          profitMicros: 600_000_000,
+          commissionMicros: 500_000,
+          feeMicros: 100_000,
+          swapMicros: -200_000,
+          occurredAtUtc: '2026-12-05T09:30:00.000Z',
+        }),
+      ],
+      { spec },
+    );
+
+    expect(derived.quantityClosedMicros).toBe(1_000_000);
+    expect(derived.commissionMicros).toBe(2_000_000);
+    expect(derived.feeMicros).toBe(400_000);
+    expect(derived.swapMicros).toBe(-300_000);
+    expect(derived.grossPnlMicros).toBe(800_000_000);
+    expect(derived.netPnlMicros).toBe(797_300_000);
+  });
+
+  it('computes snapshot net P/L from normalized internal costs', () => {
+    const derived = derivePositionFromSnapshot({
+      externalPositionId: '7001',
+      side: 'long',
+      status: 'closed',
+      volumeInitialMicros: 1_000_000,
+      volumeCurrentMicros: 0,
+      volumeClosedMicros: 1_000_000,
+      entryPriceMicros: 6_000_000_000,
+      exitPriceMicros: 6_010_000_000,
+      stopLossPriceMicros: null,
+      takeProfitPriceMicros: null,
+      realizedPnlMicros: 500_000_000,
+      commissionMicros: 2_000_000,
+      feeMicros: 1_000_000,
+      swapMicros: -500_000,
+      occurredAtUtc: '2026-12-05T09:00:00.000Z',
+    });
+
+    expect(derived.grossPnlMicros).toBe(500_000_000);
+    expect(derived.netPnlMicros).toBe(496_500_000);
   });
 });
 

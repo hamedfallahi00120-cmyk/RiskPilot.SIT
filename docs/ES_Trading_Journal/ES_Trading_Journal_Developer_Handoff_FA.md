@@ -1,6 +1,8 @@
 # ES Trading Journal — Developer Handoff & Product Foundation
 
-**Document version:** 0.1 **UI blueprint:** `ES_Trading_Journal_Blueprint.html`
+**Document version:** 0.1
+**Authoritative UI blueprint:** `references/ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html`
+**Legacy blueprint (not a specification):** `ES_Trading_Journal_Blueprint.html`
 **Product intent:** Local-first desktop trading journal and personal trading-performance system **Primary market:** ES Futures (CME)
 **Potential integrations:** NinjaTrader 8 / Rithmic and MetaTrader 5 / RiskPilot EA
 
@@ -58,7 +60,9 @@ The journal must never grade a trade solely by whether it made money.
 
 ## 4. UX / information architecture
 
-The HTML blueprint is a visual and interaction reference. The production desktop application should contain these modules:
+`references/ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html` is the authoritative
+visual and interaction reference (see §15). The production desktop application should
+contain these modules:
 
 1. **Dashboard** — Net P/L, Rule Adherence, Execution Score, trade count, equity curve, win/loss distribution, recent trades, setup review.
 2. **Daily Preparation** — date, session, instrument, bias, daily structure, P2/P3, Daily VWAP, Previous Week VWAP, important highs/lows, Auction Levels, market condition, news/event risk, scenarios, invalidation and risk plan.
@@ -367,7 +371,9 @@ The same domain model should work when the source is manual, imported CSV, MT5 o
 
 ## 14. Instructions for an AI development agent
 
-Use this document and `ES_Trading_Journal_Blueprint.html` as product references.
+Use this document and `references/ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html`
+as product references. Do not use the legacy `ES_Trading_Journal_Blueprint.html` as a
+specification.
 
 1. First inspect the repository and current application state. Do not assume any existing implementation, framework or database.
 2. Produce an architecture proposal and a list of ambiguities before changing the core data model.
@@ -384,17 +390,33 @@ Use this document and `ES_Trading_Journal_Blueprint.html` as product references.
 
 ---
 
-## 15. Relationship to the HTML blueprint
+## 15. Relationship to the HTML blueprints
 
-The HTML file is a self-contained, dark, RTL, interactive **UI/product prototype**. It demonstrates navigation, trade form, basic browser-local trade persistence, sample dashboard, filtering, CSV/JSON export/import and an architecture handoff page.
+Two owner-provided HTML files exist. They have different roles.
 
-It is not yet a production desktop app. In particular:
+| File                                                              | Role                                                                  |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `references/ES_Trading_Journal_Blueprint_v0.2_Bilingual_Theme.html` | Authoritative visual and interaction reference for current phases.    |
+| `ES_Trading_Journal_Blueprint.html`                               | Legacy prototype. Not a specification for any current or future phase. |
 
-- It does not use SQLite.
-- It does not reliably persist screenshots as managed local assets.
-- Some Daily Preparation and Psychology fields are visual prototypes and are not fully persisted as domain records.
-- It has no MT5, RiskPilot, NinjaTrader or Rithmic connection.
-- It has no validated broker contract-specification engine or full reconciliation logic.
-- Demo data is synthetic and clearly marked; do not interpret it as the trader's historical performance.
+The v0.2 file is the reference to use. It adds bilingual English/Persian copy and
+light/dark/system theming over the legacy prototype. It is a self-contained, interactive
+**UI/product prototype** that demonstrates navigation, the trade form, browser-local
+`localStorage` persistence, a sample dashboard, filtering, CSV/JSON export/import, and an
+architecture handoff page.
+
+Neither HTML file is a production desktop app. In particular, neither:
+
+- uses SQLite;
+- reliably persists screenshots as managed local assets;
+- fully persists Daily Preparation and Psychology prototype fields as domain records;
+- has any MT5, RiskPilot, NinjaTrader or Rithmic connection;
+- has a validated broker contract-specification engine or full reconciliation logic.
+
+Demo data in both files is synthetic and clearly marked; do not interpret it as the trader's
+historical performance.
+
+Do not delete either file. The legacy file is retained as owner-provided historical
+material. Refer new work to v0.2 and to the approved Phase 00 package.
 
 The next implementation step should be to turn the domain model and acceptance criteria in this document into a versioned PRD and technical design, then build MVP-1 before starting any EA integration.

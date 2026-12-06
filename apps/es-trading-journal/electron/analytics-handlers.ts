@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { secureHandle } from './ipc-security';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import type { BridgeErrorPayload, BridgeResult } from '@shared/trade-ipc';
 import { ServiceError } from '@data/services/service-errors';
@@ -23,7 +23,7 @@ function envelope<T>(operation: () => T): BridgeResult<T> {
 }
 
 export function registerAnalyticsIpcHandlers(runtime: JournalRuntime): void {
-  ipcMain.handle(IPC_CHANNELS.analyticsReport, (_event, query: unknown) =>
+  secureHandle(IPC_CHANNELS.analyticsReport, (_event, query: unknown) =>
     envelope(() => runtime.analytics.report(query)),
   );
 }

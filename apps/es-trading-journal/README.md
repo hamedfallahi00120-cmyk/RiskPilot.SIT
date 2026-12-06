@@ -5,9 +5,10 @@ discretionary intraday trader.
 
 ## Current status
 
-Phases 1–5 are merged on `main`: foundation, manual trade core, daily preparation, trade
-review, psychology, chart evidence, and performance analytics. Phase 6 data management is
-implemented on `feature/es-journal-phase-06-data-management` and awaits owner review:
+Phases 1–7 are merged on `main`: foundation, manual trade core, daily preparation, trade
+review, psychology, chart evidence, performance analytics, data management, and read-only
+MT5/RiskPilot integration. Phase 8 release hardening is implemented on
+`feature/es-journal-phase-08-release-hardening` and awaits owner review:
 
 - Electron + React + TypeScript desktop shell with stable navigation.
 - English/Persian localization with runtime switching and RTL/LTR layout.
@@ -50,6 +51,13 @@ implemented on `feature/es-journal-phase-06-data-management` and awaits owner re
   restore, staging and rollback safety, restart-applied restore, safe import with preview,
   duplicate detection, conflict reporting, incomplete-record handling, and local backup
   history.
+- Phase 7 read-only MT5/RiskPilot integration: JSONL outbox contract, account and
+  instrument mapping, duplicate/correction handling, reconciliation, source health,
+  redacted logs, and an optional polling timer. It is disabled by default.
+- Phase 8 release hardening: trusted-sender IPC, packaged-app dev-server rejection,
+  CSP/sandbox/webview/navigation guards, `0700`/`0600` file permissions, `secure_delete`,
+  redacted main-process errors, credential detection in JSON/CSV/backup exports, release
+  QA matrix tests, and a 2,000-trade performance benchmark. See `docs/phase-08/`.
 
 EA ingestion, cloud backup, remote sync, and account login are **not** implemented.
 MAE/MFE remain unavailable because no price-path data exists. No NinjaTrader, Rithmic,
@@ -102,8 +110,11 @@ npm run dist
 ```
 
 The NSIS target is configured. An unpacked Linux package was produced with
-`npx electron-builder --dir --linux`; the Windows installer has not been produced or
-tested in this Linux development container.
+`npx electron-builder --dir --linux`. A Windows x64 NSIS installer was cross-built from the
+`better-sqlite3` Node-API prebuild; it has not been launched on Windows. See
+`docs/phase-08/PACKAGING.md` for the verified command and SHA-256,
+`docs/phase-08/WINDOWS_ACCEPTANCE.md` for the owner checklist, and
+`docs/phase-08/RELEASE_GATE.md` for the release decision.
 
 ## Verification commands
 
@@ -112,15 +123,23 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+npm run test:perf
+npm run test:ui-release
 npm run build
 npm run screenshots
 ```
 
-`npm run screenshots` builds the app, starts `vite preview`, and captures the Phase 2 UI
-review package in `docs/phase-02/ui-review/`. Phase-specific review packages are captured
-by their scripts, for example `node scripts/capture-phase-06-ui-review.mjs` for Phase 6.
-Those screenshots use the in-memory preview bridge for visual review only; the production
-SQLite path is verified by the integration tests.
+`npm run test:perf` writes `docs/phase-08/performance-results.json`.
+`npm run test:ui-release` writes `docs/phase-08/narrow-window-results.json` and fails on a
+layout-direction or horizontal-overflow regression. `npm run screenshots`
+builds the app, starts `vite preview`, and captures the Phase 2 UI review package in
+`docs/phase-02/ui-review/`. Phase-specific review packages are captured by their scripts,
+for example `node scripts/capture-phase-06-ui-review.mjs` for Phase 6. Those screenshots use
+the in-memory preview bridge for visual review only; the production SQLite path is verified
+by the integration tests.
+
+Release QA, security, performance, user, packaging, and deferred-work documents are in
+`docs/phase-08/`.
 
 ## Responsive rules
 
