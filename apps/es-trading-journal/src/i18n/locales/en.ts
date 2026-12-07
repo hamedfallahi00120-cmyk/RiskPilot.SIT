@@ -1451,6 +1451,23 @@ export const en = {
     securityTitle: 'Personal data stays local',
     securityBody:
       'Exports and backups contain personal trading records. Store them somewhere secure. Account passwords, access tokens, API keys, and broker secrets are never written to journal records or export files.',
+    previewNoticeTitle: 'Preview-only data management',
+    previewBody:
+      'This is the Browser Preview. Exports, backups, restores, and imports here are simulations kept in memory. No files are written, no archive is created, and no data is restored or imported. Use the Electron desktop app for real data operations.',
+    previewSimulationBadge: 'Preview simulation',
+    previewNoFile: 'No file created (simulated)',
+    previewNotCreated: 'Not created (simulated)',
+    previewNoHash: 'Not computed (simulated)',
+    previewBackupHint:
+      'Preview mode: creating a backup only adds a simulated history entry. No archive is written and no SHA-256 hash is computed.',
+    previewRestoreDisabled: 'Restore is disabled in Browser Preview because no real backup exists.',
+    previewImportHint:
+      'Preview mode: import is a simulation. Nothing is read from disk and no records are written.',
+    previewValidationNotice:
+      'This validation report is simulated. Preview backups cannot be restored.',
+    previewToastExportJson: 'Preview simulation: no JSON export file was created.',
+    previewToastExportCsv: 'Preview simulation: no CSV export file was created.',
+    previewToastBackup: 'Preview simulation: no backup archive was created.',
     exportsTitle: 'Exports',
     exportsBody:
       'Archival JSON preserves the structured dataset. The flat CSV is an analytical view of positions.',
@@ -1488,6 +1505,7 @@ export const en = {
       ok: 'Valid',
       invalid: 'Invalid',
       unreadable: 'Unreadable',
+      simulated: 'Simulated',
     },
     validate: 'Validate',
     restore: 'Restore',

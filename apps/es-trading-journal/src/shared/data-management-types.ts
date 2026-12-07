@@ -37,11 +37,13 @@ export type {
 export interface BackupListResult {
   directory: string;
   entries: BackupHistoryEntry[];
+  simulated?: boolean;
 }
 
 export interface BackupCopyResult {
   path: string;
   bytes: number;
+  simulated?: boolean;
 }
 
 export interface ImportPickResult {

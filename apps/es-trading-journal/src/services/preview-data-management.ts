@@ -8,88 +8,89 @@ import {
   type ImportPreview,
 } from '@domain/data-management/types';
 import { uuidv7 } from '@domain/trading/uuid';
-import { APP_VERSION, EXPORT_VERSION, METRIC_DEFINITION_VERSION } from '@shared/constants';
+import {
+  APP_VERSION,
+  DB_SCHEMA_VERSION,
+  EXPORT_VERSION,
+  METRIC_DEFINITION_VERSION,
+} from '@shared/constants';
 import type { DataManagementBridge } from '@shared/data-management-types';
 
 const PREVIEW_DIRECTORY = 'preview://in-memory-backups (not persisted)';
+
+// Deliberately not a 64-character hex digest so a simulated result can never
+// be mistaken for a real SHA-256 integrity hash.
+export const PREVIEW_SIMULATED_HASH = 'preview-simulation-no-integrity-hash';
+export const PREVIEW_SIMULATED_RESTORE_ISSUE =
+  'Preview backups are simulated and cannot be restored.';
 
 function fakeManifest(createdAtUtc: string): BackupManifest {
   return {
     format: BACKUP_FORMAT,
     formatVersion: DATA_FORMAT_VERSION,
     appVersion: APP_VERSION,
-    dbSchemaVersion: 4,
+    dbSchemaVersion: DB_SCHEMA_VERSION,
     exportVersion: EXPORT_VERSION,
     metricDefinitionVersion: METRIC_DEFINITION_VERSION,
     createdAtUtc,
-    generator: 'ES Trading Journal preview',
+    generator: 'ES Trading Journal preview (simulation)',
     database: {
       path: BACKUP_DATABASE_ENTRY,
       bytes: 0,
-      sha256: '0'.repeat(64),
+      sha256: PREVIEW_SIMULATED_HASH,
     },
     evidence: [],
     missingEvidence: [],
     tables: [],
     recordCounts: {},
-    fileCount: 1,
+    fileCount: 0,
     totalBytes: 0,
   };
 }
 
-function fakeReport(canRestore = true): BackupValidationReport {
+function fakeReport(): BackupValidationReport {
   return {
-    archivePath: 'preview://backup',
+    archivePath: 'preview://backup (simulation)',
     archiveBytes: 0,
     archiveSha256: null,
     formatVersion: DATA_FORMAT_VERSION,
     appVersion: APP_VERSION,
-    dbSchemaVersion: 4,
-    currentSchemaVersion: 4,
+    dbSchemaVersion: DB_SCHEMA_VERSION,
+    currentSchemaVersion: DB_SCHEMA_VERSION,
     createdAtUtc: new Date().toISOString(),
-    compatible: canRestore,
-    canRestore,
+    compatible: false,
+    canRestore: false,
     migrationsPending: false,
-    databaseBytes: 0,
+    databaseBytes: null,
     evidenceCount: 0,
     missingEvidenceCount: 0,
-    issues: canRestore
-      ? []
-      : [
-          {
-            code: 'MANIFEST_INVALID',
-            severity: 'error',
-            message: 'Preview backups cannot be restored.',
-          },
-        ],
+    issues: [
+      {
+        code: 'MANIFEST_INVALID',
+        severity: 'error',
+        message: PREVIEW_SIMULATED_RESTORE_ISSUE,
+      },
+    ],
     inspectedAtUtc: new Date().toISOString(),
+    simulated: true,
   };
 }
 
 function fakePreview(): ImportPreview {
   return {
-    fileName: 'preview-export.json',
-    fileSha256: '0'.repeat(64),
+    fileName: 'preview-export.json (simulation)',
+    fileSha256: PREVIEW_SIMULATED_HASH,
     formatVersion: DATA_FORMAT_VERSION,
     appVersion: APP_VERSION,
-    dbSchemaVersion: 4,
+    dbSchemaVersion: DB_SCHEMA_VERSION,
     createdAtUtc: new Date().toISOString(),
-    tables: [
-      {
-        table: 'positions',
-        total: 3,
-        insertable: 3,
-        duplicate: 0,
-        conflict: 0,
-        incomplete: 0,
-        invalid: 0,
-      },
-    ],
-    totals: { rows: 3, insertable: 3, duplicate: 0, conflict: 0, incomplete: 0, invalid: 0 },
+    tables: [],
+    totals: { rows: 0, insertable: 0, duplicate: 0, conflict: 0, incomplete: 0, invalid: 0 },
     conflicts: [],
     incomplete: [],
     requiresConflictConfirmation: false,
-    canApply: true,
+    canApply: false,
+    simulated: true,
   };
 }
 
@@ -98,20 +99,22 @@ export function createPreviewDataManagement(): DataManagementBridge {
 
   return {
     exportJson: async () => ({
-      path: 'preview://es-journal-export.json',
+      path: 'preview://es-journal-export.json (simulation)',
       formatVersion: DATA_FORMAT_VERSION,
       bytes: 0,
-      contentSha256: '0'.repeat(64),
+      contentSha256: PREVIEW_SIMULATED_HASH,
       recordCounts: {},
       demoDataIncluded: false,
       createdAtUtc: new Date().toISOString(),
+      simulated: true,
     }),
     exportCsv: async () => ({
-      path: 'preview://es-journal-trades.csv',
+      path: 'preview://es-journal-trades.csv (simulation)',
       bytes: 0,
       rows: 0,
       columns: [],
       createdAtUtc: new Date().toISOString(),
+      simulated: true,
     }),
     createBackup: async () => {
       const createdAtUtc = new Date().toISOString();
@@ -121,58 +124,76 @@ export function createPreviewDataManagement(): DataManagementBridge {
         bytes: 0,
         createdAtUtc,
         appVersion: APP_VERSION,
-        dbSchemaVersion: 4,
+        dbSchemaVersion: DB_SCHEMA_VERSION,
         formatVersion: DATA_FORMAT_VERSION,
-        status: 'ok',
-        issue: null,
+        status: 'simulated',
+        issue: 'Preview simulation: no archive was written.',
+        simulated: true,
       });
       return {
         fileName,
         bytes: 0,
-        sha256: '0'.repeat(64),
+        sha256: PREVIEW_SIMULATED_HASH,
         createdAtUtc,
         manifest: fakeManifest(createdAtUtc),
+        simulated: true,
       };
     },
-    listBackups: async () => ({ directory: PREVIEW_DIRECTORY, entries: [...history] }),
-    copyBackup: async (fileName) => ({ path: `preview://${fileName}`, bytes: 0 }),
+    listBackups: async () => ({
+      directory: PREVIEW_DIRECTORY,
+      entries: [...history],
+      simulated: true,
+    }),
+    copyBackup: async (fileName) => ({
+      path: `preview://${fileName} (simulation)`,
+      bytes: 0,
+      simulated: true,
+    }),
     validateBackup: async () => fakeReport(),
     pickAndValidateBackup: async () => fakeReport(),
     stageRestore: async () => ({
       stagingId: uuidv7(),
       stagedAtUtc: new Date().toISOString(),
       report: fakeReport(),
+      simulated: true,
     }),
     stageRestoreFromPath: async () => ({
       stagingId: uuidv7(),
       stagedAtUtc: new Date().toISOString(),
       report: fakeReport(),
+      simulated: true,
     }),
     pickAndStageRestore: async () => ({
       stagingId: uuidv7(),
       stagedAtUtc: new Date().toISOString(),
       report: fakeReport(),
+      simulated: true,
     }),
     scheduleRestore: async (stagingId) => ({
       scheduled: true,
       stagingId,
       safetyBackupFileName: 'preview-safety-backup.esjournal-backup.tar.gz',
-      safetyBackupPath: 'preview://preview-safety-backup.esjournal-backup.tar.gz',
+      safetyBackupPath: 'preview://preview-safety-backup.esjournal-backup.tar.gz (simulation)',
       requestedAtUtc: new Date().toISOString(),
+      simulated: true,
     }),
     cancelStaging: async () => undefined,
-    pickAndPreviewImport: async () => ({ sessionId: uuidv7(), preview: fakePreview() }),
+    pickAndPreviewImport: async () => ({
+      sessionId: uuidv7(),
+      preview: fakePreview(),
+    }),
     applyImport: async () => ({
-      fileName: 'preview-export.json',
+      fileName: 'preview-export.json (simulation)',
       appliedAtUtc: new Date().toISOString(),
-      inserted: 3,
+      inserted: 0,
       skippedDuplicate: 0,
       skippedConflict: 0,
       skippedIncomplete: 0,
       skippedInvalid: 0,
-      tables: fakePreview().tables,
+      tables: [],
       conflicts: [],
       incomplete: [],
+      simulated: true,
     }),
     cancelImport: async () => undefined,
     openBackupFolder: async () => ({ opened: false }),
