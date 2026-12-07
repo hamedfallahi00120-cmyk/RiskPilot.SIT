@@ -8,8 +8,10 @@ import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { Ltr } from '@/components/Ltr';
 import { Modal } from '@/components/Modal';
+import { PreviewModeNotice } from '@/components/PreviewModeNotice';
 import { useFormatting } from '@/app/providers/FormattingProvider';
 import { useLocalization } from '@/app/providers/LocalizationProvider';
+import { usePreferences } from '@/app/providers/PreferencesProvider';
 import {
   createEmptyForm,
   formToInput,
@@ -48,6 +50,7 @@ export function TradeFormDialog({
 }: TradeFormDialogProps) {
   const { t } = useTranslation();
   const { resolvedLanguage } = useLocalization();
+  const { appInfo } = usePreferences();
   const formatting = useFormatting();
   const [state, setState] = useState<TradeFormState>(() => initial ?? createEmptyForm(options));
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -281,6 +284,7 @@ export function TradeFormDialog({
         </>
       }
     >
+      {appInfo?.runtime === 'preview' ? <PreviewModeNotice compact /> : null}
       {serverError ? (
         <div className="form-error" role="alert">
           {serverError.message}

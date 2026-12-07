@@ -35,6 +35,14 @@ export const en = {
     sidebarNote: 'Phase 6 · data management',
     footer: '{{app}} · {{subtitle}} · Phase 6',
   },
+  previewMode: {
+    badge: 'Browser Preview',
+    title: 'Preview data is temporary',
+    body: 'This is the Browser Preview, not the Electron desktop app. Trades, plans, reviews, and settings you enter here live only in memory. They are lost when you reload the page or close the preview, and nothing is written to the production SQLite database.',
+    desktopHint: 'For permanent SQLite storage, use the Electron desktop application.',
+    formWarning:
+      'Preview mode: this record is temporary. It will be lost after a page reload or when the preview closes. Save permanently in the Electron desktop app.',
+  },
   preferences: {
     language: 'Language',
     theme: 'Theme',
