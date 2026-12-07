@@ -1384,6 +1384,13 @@ export const fa: TranslationShape = {
       setupTypeNameFa: 'نام فارسی',
       addSetupType: 'افزودن نوع ستاپ',
       setupTypeSaved: 'نوع ستاپ ذخیره شد.',
+      setupTypeUpdated: 'نوع ستاپ به‌روزرسانی شد.',
+      setupTypeArchived: 'نوع ستاپ بایگانی شد.',
+      editSetupTypeTitle: 'ویرایش نوع ستاپ',
+      systemSetupType: 'سیستمی',
+      archiveSetupTypeTitle: 'این نوع ستاپ بایگانی شود؟',
+      archiveSetupTypeBody:
+        'نوع ستاپ بایگانی می‌شود و از فرم معامله جدید پنهان می‌شود. معاملات موجود ارجاع خود را نگه می‌دارند و درست نمایش داده می‌شوند. هیچ معامله‌ای حذف نمی‌شود.',
       sessionsTitle: 'کاتالوگ جلسات',
       sessionsBody:
         'جلسات قابل پیکربندی هستند. New York Open جلسه مرجع است؛ بقیه را بدون محدودیت اضافه کنید.',
@@ -1396,6 +1403,7 @@ export const fa: TranslationShape = {
       sessionSaved: 'جلسه ذخیره شد.',
       sessionArchived: 'جلسه بایگانی شد.',
       archive: 'بایگانی',
+      edit: 'ویرایش',
       archived: 'بایگانی‌شده',
       marketContextTitle: 'کاتالوگ زمینه بازار',
       marketContextBody:

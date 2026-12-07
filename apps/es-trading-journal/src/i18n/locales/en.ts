@@ -1387,6 +1387,13 @@ export const en = {
       setupTypeNameFa: 'Persian name',
       addSetupType: 'Add setup type',
       setupTypeSaved: 'Setup type saved.',
+      setupTypeUpdated: 'Setup type updated.',
+      setupTypeArchived: 'Setup type archived.',
+      editSetupTypeTitle: 'Edit setup type',
+      systemSetupType: 'System',
+      archiveSetupTypeTitle: 'Archive this setup type?',
+      archiveSetupTypeBody:
+        'The setup type is archived and hidden from new trade forms. Existing trades keep their reference and display it correctly. No trade is deleted.',
       sessionsTitle: 'Session catalogue',
       sessionsBody:
         'Sessions are configurable. New York Open is the reference session; add others without restrictions.',
@@ -1399,6 +1406,7 @@ export const en = {
       sessionSaved: 'Session saved.',
       sessionArchived: 'Session archived.',
       archive: 'Archive',
+      edit: 'Edit',
       archived: 'Archived',
       marketContextTitle: 'Market context catalogue',
       marketContextBody:

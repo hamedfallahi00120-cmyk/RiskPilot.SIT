@@ -394,7 +394,7 @@ export class TradeService {
     }
     const instrument = this.resolveInstrument(payload.instrumentId);
     this.resolveAccount(payload.accountId);
-    this.resolveSetupType(payload.setupTypeId);
+    this.resolveSetupType(payload.setupTypeId, { allowInactiveId: detail.setupTypeId });
     const spec = toInstrumentSpec(instrument.spec);
     const existingExecutions = this.deps.trades.listExecutions(id);
     const existingIds = new Set(existingExecutions.map((execution) => execution.id));
@@ -653,11 +653,19 @@ export class TradeService {
     return account;
   }
 
-  private resolveSetupType(id: string | null): void {
+  private resolveSetupType(
+    id: string | null,
+    options: { allowInactiveId?: string | null } = {},
+  ): void {
     if (!id) return;
     const setupType = this.deps.setupTypes.get(id);
     if (!setupType) {
       throw new ServiceError('NOT_FOUND', 'The selected setup type was not found.', {
+        setupTypeId: 'Select an active setup type.',
+      });
+    }
+    if (!setupType.isActive && setupType.id !== options.allowInactiveId) {
+      throw new ServiceError('VALIDATION_FAILED', 'The selected setup type is archived.', {
         setupTypeId: 'Select an active setup type.',
       });
     }

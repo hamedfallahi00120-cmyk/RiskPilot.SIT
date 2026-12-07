@@ -76,4 +76,10 @@ export function registerTradeIpcHandlers(runtime: JournalRuntime): void {
   secureHandle(IPC_CHANNELS.setupTypesCreate, (_event, input: unknown) =>
     envelope(() => runtime.setupTypes.create(input)),
   );
+  secureHandle(IPC_CHANNELS.setupTypesUpdate, (_event, id: unknown, input: unknown) =>
+    envelope(() => runtime.setupTypes.update(String(id), input)),
+  );
+  secureHandle(IPC_CHANNELS.setupTypesArchive, (_event, id: unknown) =>
+    envelope(() => runtime.setupTypes.archive(String(id))),
+  );
 }

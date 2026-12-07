@@ -44,7 +44,9 @@ export class SetupTypeRepository {
     const where = ['deleted_at_utc IS NULL'];
     if (!options.includeInactive) where.push('is_active = 1');
     const rows = this.db
-      .prepare(`SELECT ${COLUMNS} FROM setup_types WHERE ${where.join(' AND ')} ORDER BY sort_order, name_en COLLATE NOCASE`)
+      .prepare(
+        `SELECT ${COLUMNS} FROM setup_types WHERE ${where.join(' AND ')} ORDER BY sort_order, name_en COLLATE NOCASE`,
+      )
       .all() as SetupTypeRow[];
     return rows.map(mapSetupType);
   }
@@ -85,6 +87,42 @@ export class SetupTypeRepository {
     const created = this.get(id);
     if (!created) throw new Error('Setup type insert failed.');
     return created;
+  }
+
+  update(
+    id: string,
+    fields: {
+      nameEn: string;
+      nameFa: string;
+      descriptionEn: string | null;
+      descriptionFa: string | null;
+    },
+  ): SetupTypeRecord {
+    this.db
+      .prepare(
+        `UPDATE setup_types
+         SET name_en = ?,
+             name_fa = ?,
+             description_en = ?,
+             description_fa = ?,
+             updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND deleted_at_utc IS NULL`,
+      )
+      .run(fields.nameEn, fields.nameFa, fields.descriptionEn, fields.descriptionFa, id);
+    const updated = this.get(id);
+    if (!updated) throw new Error('Setup type update failed.');
+    return updated;
+  }
+
+  archive(id: string): void {
+    this.db
+      .prepare(
+        `UPDATE setup_types
+         SET is_active = 0,
+             updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND deleted_at_utc IS NULL`,
+      )
+      .run(id);
   }
 
   count(): number {
