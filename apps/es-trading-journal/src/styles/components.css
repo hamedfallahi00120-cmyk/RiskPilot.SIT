@@ -1038,6 +1038,51 @@
   background: var(--amber-soft);
 }
 
+.preview-mode-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  margin-block-end: 14px;
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--line));
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  font-size: 12px;
+}
+
+.preview-mode-notice .badge {
+  flex: none;
+}
+
+.preview-mode-notice.compact {
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-block-end: 12px;
+  font-size: 11px;
+}
+
+.preview-mode-notice p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.preview-mode-copy {
+  display: grid;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.preview-mode-copy strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.preview-mode-hint {
+  font-size: 11px;
+}
+
 .clickable-row {
   cursor: pointer;
 }

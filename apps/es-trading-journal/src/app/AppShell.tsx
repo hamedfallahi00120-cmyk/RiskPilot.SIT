@@ -11,6 +11,7 @@ import {
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Ltr } from '@/components/Ltr';
+import { PreviewModeNotice } from '@/components/PreviewModeNotice';
 import { DashboardScreen } from '@/features/dashboard/DashboardScreen';
 import { PreparationScreen } from '@/features/preparation/PreparationScreen';
 import { JournalScreen } from '@/features/journal/JournalScreen';
@@ -43,7 +44,7 @@ export interface ScreenProps {
 
 export function AppShell() {
   const { t } = useTranslation();
-  const { preferences, updatePreferences, invalidKeys } = usePreferences();
+  const { preferences, updatePreferences, invalidKeys, appInfo } = usePreferences();
   const { language, resolvedLanguage, setLanguage } = useLocalization();
   const { theme, setTheme } = useTheme();
   const { notify } = useToast();
@@ -54,6 +55,7 @@ export function AppShell() {
   const journalIntentSeq = useRef(0);
   const mainRef = useRef<HTMLElement>(null);
   const active = screenById(screen);
+  const isPreviewRuntime = appInfo?.runtime === 'preview';
 
   useEffect(() => {
     setScreen(preferences.lastScreen);
@@ -241,6 +243,7 @@ export function AppShell() {
         </header>
 
         <main id="main-content" className="main-content" tabIndex={-1} ref={mainRef}>
+          {isPreviewRuntime ? <PreviewModeNotice /> : null}
           {screen === 'dashboard' ? <DashboardScreen onNavigate={navigate} /> : null}
           {screen === 'preparation' ? (
             <PreparationScreen onNavigate={navigate} onOpenJournal={openJournal} />
