@@ -162,6 +162,9 @@ export function CatalogManager() {
   const [accountForm, setAccountForm] = useState<AccountFormState>(EMPTY_ACCOUNT);
   const [instrumentForm, setInstrumentForm] = useState<InstrumentFormState>(EMPTY_INSTRUMENT);
   const [setupTypeForm, setSetupTypeForm] = useState({ nameEn: '', nameFa: '' });
+  const [setupTypeEdit, setSetupTypeEdit] = useState<SetupTypeRecord | null>(null);
+  const [setupTypeEditForm, setSetupTypeEditForm] = useState({ nameEn: '', nameFa: '' });
+  const [setupTypeArchive, setSetupTypeArchive] = useState<SetupTypeRecord | null>(null);
   const [specTarget, setSpecTarget] = useState<InstrumentRecord | null>(null);
   const [specForm, setSpecForm] = useState<SpecFormState>(specToForm(null));
   const [accountArchive, setAccountArchive] = useState<AccountRecord | null>(null);
@@ -288,6 +291,24 @@ export function CatalogManager() {
       });
       setSetupTypeForm({ nameEn: '', nameFa: '' });
     }, 'settings.catalog.setupTypeSaved');
+  };
+
+  const openSetupTypeEdit = (setupType: SetupTypeRecord) => {
+    setSetupTypeEdit(setupType);
+    setSetupTypeEditForm({ nameEn: setupType.nameEn, nameFa: setupType.nameFa });
+    setFormError(null);
+  };
+
+  const saveSetupTypeEdit = () => {
+    if (!setupTypeEdit) return;
+    const target = setupTypeEdit;
+    void run(async () => {
+      await bridge.setupTypes.update(target.id, {
+        nameEn: setupTypeEditForm.nameEn.trim(),
+        nameFa: setupTypeEditForm.nameFa.trim(),
+      });
+      setSetupTypeEdit(null);
+    }, 'settings.catalog.setupTypeUpdated');
   };
 
   const openSpec = (instrument: InstrumentRecord) => {
@@ -779,11 +800,37 @@ export function CatalogManager() {
         title={t('settings.catalog.setupTypesTitle')}
         subtitle={t('settings.catalog.setupTypesBody')}
       >
-        <div className="chip-row">
+        <div className="catalog-term-list">
           {setupTypes.map((setupType) => (
-            <span className="check-pill" key={setupType.id}>
-              {setupType.nameEn} · {setupType.nameFa}
-            </span>
+            <div className="catalog-term-row" key={setupType.id}>
+              <span>
+                {setupType.nameEn} · {setupType.nameFa}
+              </span>
+              <span>
+                {setupType.isSystem ? (
+                  <Badge tone="muted">{t('settings.catalog.systemSetupType')}</Badge>
+                ) : null}
+                {setupType.isActive ? null : (
+                  <Badge tone="muted">{t('settings.catalog.archived')}</Badge>
+                )}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy || setupType.isSystem}
+                onClick={() => openSetupTypeEdit(setupType)}
+              >
+                {t('settings.catalog.edit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy || setupType.isSystem || !setupType.isActive}
+                onClick={() => setSetupTypeArchive(setupType)}
+              >
+                {t('settings.catalog.archive')}
+              </Button>
+            </div>
           ))}
         </div>
         <div className="form-grid">
@@ -816,6 +863,56 @@ export function CatalogManager() {
           </div>
         </div>
       </Card>
+
+      <Modal
+        open={Boolean(setupTypeEdit)}
+        title={t('settings.catalog.editSetupTypeTitle')}
+        eyebrow={t('settings.catalog.setupTypesTitle')}
+        onClose={() => setSetupTypeEdit(null)}
+        footer={
+          <>
+            <Button
+              variant="primary"
+              onClick={saveSetupTypeEdit}
+              disabled={
+                busy ||
+                setupTypeEditForm.nameEn.trim() === '' ||
+                setupTypeEditForm.nameFa.trim() === ''
+              }
+            >
+              {t('common.save')}
+            </Button>
+            <Button onClick={() => setSetupTypeEdit(null)} disabled={busy}>
+              {t('common.cancel')}
+            </Button>
+          </>
+        }
+      >
+        <div className="form-grid">
+          <Field label={t('settings.catalog.setupTypeNameEn')} htmlFor="setup-type-edit-en">
+            <input
+              id="setup-type-edit-en"
+              className="input ltr"
+              dir="ltr"
+              value={setupTypeEditForm.nameEn}
+              onChange={(event) =>
+                setSetupTypeEditForm((current) => ({ ...current, nameEn: event.target.value }))
+              }
+            />
+          </Field>
+          <Field label={t('settings.catalog.setupTypeNameFa')} htmlFor="setup-type-edit-fa">
+            <input
+              id="setup-type-edit-fa"
+              className="input"
+              dir="rtl"
+              value={setupTypeEditForm.nameFa}
+              onChange={(event) =>
+                setSetupTypeEditForm((current) => ({ ...current, nameFa: event.target.value }))
+              }
+            />
+          </Field>
+        </div>
+      </Modal>
 
       <Modal
         open={Boolean(specTarget)}
@@ -911,6 +1008,24 @@ export function CatalogManager() {
             void run(async () => {
               await bridge.instruments.archive(target.id);
             }, 'settings.catalog.instrumentArchived');
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(setupTypeArchive)}
+        title={t('settings.catalog.archiveSetupTypeTitle')}
+        body={t('settings.catalog.archiveSetupTypeBody')}
+        confirmLabel={t('settings.catalog.archive')}
+        tone="danger"
+        onCancel={() => setSetupTypeArchive(null)}
+        onConfirm={() => {
+          const target = setupTypeArchive;
+          setSetupTypeArchive(null);
+          if (target) {
+            void run(async () => {
+              await bridge.setupTypes.archive(target.id);
+            }, 'settings.catalog.setupTypeArchived');
           }
         }}
       />

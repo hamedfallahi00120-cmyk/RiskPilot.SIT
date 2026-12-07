@@ -273,11 +273,21 @@ export function createPreviewTradeStore(): PreviewTradeStore {
         message: 'The selected account was not found.',
       });
     }
-    if (input.setupTypeId && !findSetupType(input.setupTypeId)) {
-      throw new TradeBridgeError({
-        code: 'NOT_FOUND',
-        message: 'The selected setup type was not found.',
-      });
+    if (input.setupTypeId) {
+      const setupType = findSetupType(input.setupTypeId);
+      if (!setupType) {
+        throw new TradeBridgeError({
+          code: 'NOT_FOUND',
+          message: 'The selected setup type was not found.',
+        });
+      }
+      if (!setupType.isActive && input.setupTypeId !== existing?.setupTypeId) {
+        throw new TradeBridgeError({
+          code: 'VALIDATION_FAILED',
+          message: 'The selected setup type is archived.',
+          fieldErrors: { setupTypeId: 'Select an active setup type.' },
+        });
+      }
     }
     const instrumentSpec = toSpec(instrument);
     const aggregate = computePositionAggregate({
@@ -867,6 +877,60 @@ export function createPreviewTradeStore(): PreviewTradeStore {
       };
       setupTypes = [...setupTypes, record];
       return record;
+    },
+    update: async (id, input) => {
+      const payload = parseOrThrow<SetupTypeInputPayload>(
+        setupTypeInputSchema,
+        input,
+        'The setup type details are invalid.',
+      );
+      const index = setupTypes.findIndex((setupType) => setupType.id === id);
+      if (index < 0) {
+        throw new TradeBridgeError({ code: 'NOT_FOUND', message: 'The setup type was not found.' });
+      }
+      const existing = setupTypes[index]!;
+      if (existing.isSystem) {
+        throw new TradeBridgeError({
+          code: 'IMMUTABLE_FIELD',
+          message: 'System setup types are protected and cannot be edited or archived.',
+        });
+      }
+      if (
+        setupTypes.some((setupType) => setupType.id !== id && setupType.nameEn === payload.nameEn)
+      ) {
+        throw new TradeBridgeError({
+          code: 'DUPLICATE_SETUP_TYPE',
+          message: 'A setup type with this English name already exists.',
+          fieldErrors: { nameEn: 'This setup type already exists.' },
+        });
+      }
+      const updated: SetupTypeRecord = {
+        ...existing,
+        nameEn: payload.nameEn,
+        nameFa: payload.nameFa,
+        descriptionEn:
+          payload.descriptionEn === undefined ? existing.descriptionEn : payload.descriptionEn,
+        descriptionFa:
+          payload.descriptionFa === undefined ? existing.descriptionFa : payload.descriptionFa,
+      };
+      setupTypes[index] = updated;
+      return updated;
+    },
+    archive: async (id) => {
+      const index = setupTypes.findIndex((setupType) => setupType.id === id);
+      if (index < 0) {
+        throw new TradeBridgeError({ code: 'NOT_FOUND', message: 'The setup type was not found.' });
+      }
+      const existing = setupTypes[index]!;
+      if (existing.isSystem) {
+        throw new TradeBridgeError({
+          code: 'IMMUTABLE_FIELD',
+          message: 'System setup types are protected and cannot be edited or archived.',
+        });
+      }
+      const archived: SetupTypeRecord = { ...existing, isActive: false };
+      setupTypes[index] = archived;
+      return archived;
     },
   };
 

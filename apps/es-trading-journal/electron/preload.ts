@@ -80,6 +80,8 @@ const bridge: EsJournalBridge = {
   setupTypes: {
     list: () => invokeResult(IPC_CHANNELS.setupTypesList),
     create: (input) => invokeResult(IPC_CHANNELS.setupTypesCreate, input),
+    update: (id, input) => invokeResult(IPC_CHANNELS.setupTypesUpdate, id, input),
+    archive: (id) => invokeResult(IPC_CHANNELS.setupTypesArchive, id),
   },
   preparation: {
     options: () => invokeResult(IPC_CHANNELS.preparationOptions),

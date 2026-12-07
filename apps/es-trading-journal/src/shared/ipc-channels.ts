@@ -23,6 +23,8 @@ export const IPC_CHANNELS = {
   instrumentsArchive: 'instruments:archive',
   setupTypesList: 'setup-types:list',
   setupTypesCreate: 'setup-types:create',
+  setupTypesUpdate: 'setup-types:update',
+  setupTypesArchive: 'setup-types:archive',
   preparationOptions: 'preparation:options',
   preparationFind: 'preparation:find',
   preparationGet: 'preparation:get',

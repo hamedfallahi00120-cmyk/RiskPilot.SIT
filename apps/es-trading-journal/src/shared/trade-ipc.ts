@@ -65,4 +65,6 @@ export interface InstrumentBridge {
 export interface SetupTypeBridge {
   list(): Promise<SetupTypeRecord[]>;
   create(input: SetupTypeInputPayload): Promise<SetupTypeRecord>;
+  update(id: string, input: SetupTypeInputPayload): Promise<SetupTypeRecord>;
+  archive(id: string): Promise<SetupTypeRecord>;
 }
