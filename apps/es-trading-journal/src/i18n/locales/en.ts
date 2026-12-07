@@ -701,7 +701,7 @@ export const en = {
     description:
       'Record self-observed state before, during, and after a trade. Process quality stays separate from financial outcome.',
     selectTrade: 'Trade',
-    noTrades: 'No trades are available. Log a trade first.',
+    noTrades: 'No trades are available yet.',
     loadError: 'The psychology records could not be loaded.',
     phase: {
       pre_trade: 'Before entry',
@@ -778,7 +778,8 @@ export const en = {
     noSummary: 'No psychology check-ins yet.',
     prompt: 'My job is to trade well, not to make every trade work out.',
     emptyTitle: 'No check-in recorded for this phase',
-    emptyBody: 'Add a short observation now. It can be edited or cleared later.',
+    emptyBody:
+      'Psychology information is entered per trade. Record a trade in the Trade Journal first, then return here to add its check-in.',
   },
   analytics: {
     eyebrow: 'Performance analytics',
