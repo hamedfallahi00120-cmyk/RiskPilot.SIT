@@ -878,7 +878,10 @@ export function createPreviewTradeStore(): PreviewTradeStore {
     positions,
     accountRecords: accounts,
     instrumentRecords: instruments,
-    setupTypeRecords: setupTypes,
+    // Read through the live binding so catalogues created after startup are visible.
+    get setupTypeRecords() {
+      return setupTypes;
+    },
     sessionRecords: sessions,
   };
 }

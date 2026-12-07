@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { AssetClass, TradeSource } from '@domain/trading/types';
 import type { ReviewBundle } from '@shared/review-types';
 import type {
+  SetupTypeRecord,
   TradeCatalogSnapshot,
   TradeDetail,
   TradeInput,
@@ -27,7 +28,12 @@ import type { ScreenProps } from '@/app/AppShell';
 import { TradeDetailPanel } from './TradeDetailPanel';
 import { TradeFormDialog } from './TradeFormDialog';
 import { TradeReviewDialog } from './TradeReviewDialog';
-import { createEmptyForm, formFromDetail, type TradeFormState } from './trade-form-state';
+import {
+  buildTradeFormOptions,
+  createEmptyForm,
+  formFromDetail,
+  type TradeFormState,
+} from './trade-form-state';
 import { positionStatusTone, tradeStatusKey } from './trade-status';
 
 const DEFAULT_FILTERS: TradeListFilter = {
@@ -62,6 +68,7 @@ export function JournalScreen({ journalIntent, onSetReviewTarget, onNavigate }: 
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
   const [formInitial, setFormInitial] = useState<TradeFormState | null>(null);
+  const [extraSetupTypes, setExtraSetupTypes] = useState<SetupTypeRecord[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<TradeBridgeError | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<TradeDetail | null>(null);
@@ -121,34 +128,68 @@ export function JournalScreen({ journalIntent, onSetReviewTarget, onNavigate }: 
     };
   }, [bridge, filters, search, sort, refreshToken, t]);
 
+  const formDefaults = useMemo(
+    () => ({
+      accountId: snapshot?.options.accounts[0]?.id ?? '',
+      instrumentId: preferences.defaultInstrumentId,
+      sessionName: preferences.defaultSession,
+    }),
+    [snapshot, preferences.defaultInstrumentId, preferences.defaultSession],
+  );
+
   const formOptions = useMemo(() => {
     if (!snapshot) return null;
-    return {
-      accounts: snapshot.options.accounts,
-      instruments: snapshot.options.instruments,
-      setupTypes: snapshot.options.setupTypes,
-      sessions: snapshot.options.sessions,
-      defaults: {
-        accountId: snapshot.options.accounts[0]?.id ?? '',
-        instrumentId: preferences.defaultInstrumentId,
-        sessionName: preferences.defaultSession,
-      },
-    };
-  }, [snapshot, preferences.defaultInstrumentId, preferences.defaultSession]);
+    return buildTradeFormOptions(snapshot.options, formDefaults, extraSetupTypes);
+  }, [snapshot, formDefaults, extraSetupTypes]);
+
+  const loadCatalog = useCallback(async (): Promise<TradeCatalogSnapshot | null> => {
+    try {
+      const result = await bridge.trades.options();
+      setSnapshot(result);
+      return result;
+    } catch {
+      return null;
+    }
+  }, [bridge]);
 
   const setFilter = <K extends keyof TradeListFilter>(key: K, value: TradeListFilter[K]) => {
     setFilters((current) => ({ ...current, [key]: value }));
   };
 
-  const openCreate = () => {
-    if (!formOptions) return;
+  const openCreate = async () => {
+    const catalog = (await loadCatalog()) ?? snapshot;
+    if (!catalog) return;
+    const options = buildTradeFormOptions(catalog.options, {
+      accountId: catalog.options.accounts[0]?.id ?? '',
+      instrumentId: preferences.defaultInstrumentId,
+      sessionName: preferences.defaultSession,
+    });
+    setExtraSetupTypes([]);
     setFormMode('create');
-    setFormInitial(createEmptyForm(formOptions));
+    setFormInitial(createEmptyForm(options));
     setFormError(null);
     setFormOpen(true);
   };
 
-  const openEdit = (detail: TradeDetail) => {
+  const openEdit = async (detail: TradeDetail) => {
+    const catalog = (await loadCatalog()) ?? snapshot;
+    let extras: SetupTypeRecord[] = [];
+    if (
+      detail.setupTypeId &&
+      catalog &&
+      !catalog.options.setupTypes.some(
+        (setupType) => setupType.id === detail.setupTypeId && setupType.isActive,
+      )
+    ) {
+      try {
+        const allSetupTypes = await bridge.setupTypes.list();
+        const current = allSetupTypes.find((setupType) => setupType.id === detail.setupTypeId);
+        if (current) extras = [current];
+      } catch {
+        // Keep the cached catalogue; the trade still opens with its stored id.
+      }
+    }
+    setExtraSetupTypes(extras);
     setFormMode('edit');
     setFormInitial(formFromDetail(detail));
     setFormError(null);
@@ -170,7 +211,7 @@ export function JournalScreen({ journalIntent, onSetReviewTarget, onNavigate }: 
 
   const editTrade = async (id: string) => {
     const detail = await selectTrade(id);
-    if (detail) openEdit(detail);
+    if (detail) await openEdit(detail);
   };
 
   const requestArchive = async (id: string) => {
@@ -320,7 +361,7 @@ export function JournalScreen({ journalIntent, onSetReviewTarget, onNavigate }: 
             <Button onClick={refresh}>{t('journal.refresh')}</Button>
             <Button
               variant="primary"
-              onClick={openCreate}
+              onClick={() => void openCreate()}
               disabled={!formOptions}
               data-testid="log-trade"
             >
@@ -772,7 +813,7 @@ export function JournalScreen({ journalIntent, onSetReviewTarget, onNavigate }: 
           detail={selected}
           bundle={reviewBundle}
           archived={selected.archived}
-          onEdit={() => openEdit(selected)}
+          onEdit={() => void openEdit(selected)}
           onEditReview={openReview}
           onOpenEvidence={() => openLinked('evidence')}
           onOpenPsychology={() => openLinked('psychology')}

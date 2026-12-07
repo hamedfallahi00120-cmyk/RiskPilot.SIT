@@ -18,6 +18,7 @@ import type {
   TradeDetail,
   TradeInput,
   TradeLegInput,
+  TradeOptions,
   TradeReviewInput,
   TradeReviewRecord,
 } from '@shared/trade-types';
@@ -94,6 +95,29 @@ export interface TradeFormOptions {
     accountId: string;
     instrumentId: string;
     sessionName: string;
+  };
+}
+
+/**
+ * Builds the dialog catalogue from a fresh snapshot. New trades only see active setup
+ * types; `extraSetupTypes` lets an edit keep a referenced inactive type selectable so
+ * historical references are not silently cleared.
+ */
+export function buildTradeFormOptions(
+  catalog: TradeOptions,
+  defaults: TradeFormOptions['defaults'],
+  extraSetupTypes: readonly SetupTypeRecord[] = [],
+): TradeFormOptions {
+  const setupTypes = catalog.setupTypes.filter((setupType) => setupType.isActive);
+  for (const extra of extraSetupTypes) {
+    if (!setupTypes.some((setupType) => setupType.id === extra.id)) setupTypes.push(extra);
+  }
+  return {
+    accounts: catalog.accounts,
+    instruments: catalog.instruments,
+    setupTypes,
+    sessions: catalog.sessions,
+    defaults,
   };
 }
 

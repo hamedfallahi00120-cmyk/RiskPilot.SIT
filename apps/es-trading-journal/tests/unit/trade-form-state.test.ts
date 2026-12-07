@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountRecord, InstrumentRecord, SetupTypeRecord } from '@shared/trade-types';
 import {
+  buildTradeFormOptions,
   createEmptyForm,
   formToInput,
   previewAggregate,
@@ -222,3 +223,74 @@ describe('trade form state', () => {
     expect(aggregate?.errors.map((issue) => issue.code)).toContain('OVER_CLOSED');
   });
 });
+
+describe('buildTradeFormOptions', () => {
+  const defaults = {
+    accountId: account.id,
+    instrumentId: instrument.id,
+    sessionName: 'New York Open',
+  };
+  const inactiveSetupType: SetupTypeRecord = {
+    ...setupType,
+    id: '018f0000-0000-7000-8000-000000000102',
+    nameEn: 'Archived Setup',
+    isSystem: false,
+    isActive: false,
+  };
+
+  it('keeps active default and user-created setup types for new trades', () => {
+    const custom: SetupTypeRecord = {
+      ...setupType,
+      id: '018f0000-0000-7000-8000-000000000103',
+      nameEn: 'Custom Setup',
+      isSystem: false,
+    };
+    const built = buildTradeFormOptions(
+      {
+        accounts: options.accounts,
+        instruments: options.instruments,
+        setupTypes: [...options.setupTypes, custom],
+        sessions: options.sessions,
+        currencies: ['USD'],
+      },
+      defaults,
+    );
+
+    expect(built.setupTypes.map((item) => item.nameEn)).toEqual([
+      'Absorption Reversal',
+      'Custom Setup',
+    ]);
+  });
+
+  it('omits inactive setup types from new trades', () => {
+    const built = buildTradeFormOptions(
+      {
+        accounts: options.accounts,
+        instruments: options.instruments,
+        setupTypes: [...options.setupTypes, inactiveSetupType],
+        sessions: options.sessions,
+        currencies: ['USD'],
+      },
+      defaults,
+    );
+
+    expect(built.setupTypes.map((item) => item.id)).not.toContain(inactiveSetupType.id);
+  });
+
+  it('keeps a referenced inactive setup type available when editing', () => {
+    const built = buildTradeFormOptions(
+      {
+        accounts: options.accounts,
+        instruments: options.instruments,
+        setupTypes: options.setupTypes,
+        sessions: options.sessions,
+        currencies: ['USD'],
+      },
+      defaults,
+      [inactiveSetupType],
+    );
+
+    expect(built.setupTypes.map((item) => item.id)).toContain(inactiveSetupType.id);
+  });
+});
+
