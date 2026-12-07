@@ -60,6 +60,10 @@ export function TradeFormDialog({
 
   const instrument = options.instruments.find((item) => item.id === state.instrumentId);
   const aggregate = useMemo(() => previewAggregate(state, instrument), [state, instrument]);
+  const setupTypeOptions =
+    mode === 'create'
+      ? options.setupTypes.filter((setupType) => setupType.isActive)
+      : options.setupTypes;
   const setupTypeLabel = (nameEn: string, nameFa: string) =>
     resolvedLanguage === 'fa' ? nameFa : nameEn;
   const qualityClass =
@@ -378,7 +382,7 @@ export function TradeFormDialog({
               onChange={(event) => update('setupTypeId', event.target.value)}
             >
               <option value="">{t('tradeForm.fields.unclassified')}</option>
-              {options.setupTypes.map((setupType) => (
+              {setupTypeOptions.map((setupType) => (
                 <option key={setupType.id} value={setupType.id}>
                   {setupTypeLabel(setupType.nameEn, setupType.nameFa)}
                 </option>
