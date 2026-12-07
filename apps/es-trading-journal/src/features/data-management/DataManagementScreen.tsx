@@ -41,6 +41,7 @@ export function DataManagementScreen(_props: ScreenProps) {
   const { bridge, appInfo } = usePreferences();
   const { notify } = useToast();
   const formatting = useFormatting();
+  const isPreview = appInfo?.runtime === 'preview';
   const [history, setHistory] = useState<BackupListResult | null>(null);
   const [recovery, setRecovery] = useState<RestoreRecoveryStatus | null>(null);
   const [busy, setBusy] = useState<BusyAction>(null);
@@ -96,7 +97,12 @@ export function DataManagementScreen(_props: ScreenProps) {
     const result = await run('exportJson', () => bridge.dataManagement.exportJson());
     if (result) {
       setExportJsonResult(result);
-      notify({ type: 'success', messageKey: 'dataManagement.toastExportJson' });
+      notify({
+        type: isPreview ? 'info' : 'success',
+        messageKey: isPreview
+          ? 'dataManagement.previewToastExportJson'
+          : 'dataManagement.toastExportJson',
+      });
     }
   };
 
@@ -104,7 +110,12 @@ export function DataManagementScreen(_props: ScreenProps) {
     const result = await run('exportCsv', () => bridge.dataManagement.exportCsv());
     if (result) {
       setExportCsvResult(result);
-      notify({ type: 'success', messageKey: 'dataManagement.toastExportCsv' });
+      notify({
+        type: isPreview ? 'info' : 'success',
+        messageKey: isPreview
+          ? 'dataManagement.previewToastExportCsv'
+          : 'dataManagement.toastExportCsv',
+      });
     }
   };
 
@@ -112,7 +123,12 @@ export function DataManagementScreen(_props: ScreenProps) {
     const result = await run('backup', () => bridge.dataManagement.createBackup());
     if (result) {
       setLastBackup(result);
-      notify({ type: 'success', messageKey: 'dataManagement.toastBackupCreated' });
+      notify({
+        type: isPreview ? 'info' : 'success',
+        messageKey: isPreview
+          ? 'dataManagement.previewToastBackup'
+          : 'dataManagement.toastBackupCreated',
+      });
       await refresh();
     }
   };
@@ -266,6 +282,17 @@ export function DataManagementScreen(_props: ScreenProps) {
         <p>{t('dataManagement.securityBody' as never)}</p>
       </div>
 
+      {isPreview ? (
+        <div
+          className="notice-banner warning"
+          role="note"
+          data-testid="data-management-preview-notice"
+        >
+          <strong>{t('dataManagement.previewNoticeTitle' as never)}</strong>
+          <p>{t('dataManagement.previewBody' as never)}</p>
+        </div>
+      ) : null}
+
       {error ? (
         <div className="notice-banner warning" role="alert">
           <strong>{t('dataManagement.errorTitle' as never)}</strong>
@@ -303,10 +330,21 @@ export function DataManagementScreen(_props: ScreenProps) {
               <div>
                 <dt>{t('dataManagement.lastExportJson' as never)}</dt>
                 <dd>
-                  <Ltr>{exportJsonResult.path}</Ltr> · {formatBytes(exportJsonResult.bytes)}
-                  {exportJsonResult.demoDataIncluded ? (
-                    <Badge tone="warning">{t('common.demo' as never)}</Badge>
-                  ) : null}
+                  {isPreview || exportJsonResult.simulated ? (
+                    <>
+                      <Badge tone="warning">
+                        {t('dataManagement.previewSimulationBadge' as never)}
+                      </Badge>{' '}
+                      {t('dataManagement.previewNoFile' as never)}
+                    </>
+                  ) : (
+                    <>
+                      <Ltr>{exportJsonResult.path}</Ltr> · {formatBytes(exportJsonResult.bytes)}
+                      {exportJsonResult.demoDataIncluded ? (
+                        <Badge tone="warning">{t('common.demo' as never)}</Badge>
+                      ) : null}
+                    </>
+                  )}
                 </dd>
               </div>
             </dl>
@@ -316,8 +354,19 @@ export function DataManagementScreen(_props: ScreenProps) {
               <div>
                 <dt>{t('dataManagement.lastExportCsv' as never)}</dt>
                 <dd>
-                  <Ltr>{exportCsvResult.path}</Ltr> · {formatBytes(exportCsvResult.bytes)} ·{' '}
-                  {t('dataManagement.csvRows' as never, { count: exportCsvResult.rows })}
+                  {isPreview || exportCsvResult.simulated ? (
+                    <>
+                      <Badge tone="warning">
+                        {t('dataManagement.previewSimulationBadge' as never)}
+                      </Badge>{' '}
+                      {t('dataManagement.previewNoFile' as never)}
+                    </>
+                  ) : (
+                    <>
+                      <Ltr>{exportCsvResult.path}</Ltr> · {formatBytes(exportCsvResult.bytes)} ·{' '}
+                      {t('dataManagement.csvRows' as never, { count: exportCsvResult.rows })}
+                    </>
+                  )}
                 </dd>
               </div>
             </dl>
@@ -341,6 +390,11 @@ export function DataManagementScreen(_props: ScreenProps) {
               {t('dataManagement.openFolder' as never)}
             </Button>
           </div>
+          {isPreview ? (
+            <p className="field-hint" data-testid="backup-preview-hint">
+              {t('dataManagement.previewBackupHint' as never)}
+            </p>
+          ) : null}
           <dl className="kv-list">
             <div>
               <dt>{t('dataManagement.backupFolder' as never)}</dt>
@@ -353,22 +407,44 @@ export function DataManagementScreen(_props: ScreenProps) {
                 <div>
                   <dt>{t('dataManagement.lastBackup' as never)}</dt>
                   <dd>
-                    <Ltr>{lastBackup.fileName}</Ltr> · {formatBytes(lastBackup.bytes)}
+                    {isPreview || lastBackup.simulated ? (
+                      <>
+                        <Badge tone="warning">
+                          {t('dataManagement.previewSimulationBadge' as never)}
+                        </Badge>{' '}
+                        <Ltr>{lastBackup.fileName}</Ltr> ·{' '}
+                        {t('dataManagement.previewNoFile' as never)}
+                      </>
+                    ) : (
+                      <>
+                        <Ltr>{lastBackup.fileName}</Ltr> · {formatBytes(lastBackup.bytes)}
+                      </>
+                    )}
                   </dd>
                 </div>
                 <div>
                   <dt>{t('dataManagement.backupFiles' as never)}</dt>
                   <dd>
-                    {lastBackup.manifest.fileCount} ·{' '}
-                    {t('dataManagement.backupEvidence' as never, {
-                      count: lastBackup.manifest.evidence.length,
-                    })}
+                    {isPreview || lastBackup.simulated ? (
+                      t('dataManagement.previewNotCreated' as never)
+                    ) : (
+                      <>
+                        {lastBackup.manifest.fileCount} ·{' '}
+                        {t('dataManagement.backupEvidence' as never, {
+                          count: lastBackup.manifest.evidence.length,
+                        })}
+                      </>
+                    )}
                   </dd>
                 </div>
                 <div>
                   <dt>{t('dataManagement.backupHash' as never)}</dt>
                   <dd>
-                    <Ltr>{lastBackup.sha256}</Ltr>
+                    {isPreview || lastBackup.simulated ? (
+                      t('dataManagement.previewNoHash' as never)
+                    ) : (
+                      <Ltr>{lastBackup.sha256}</Ltr>
+                    )}
                   </dd>
                 </div>
                 {lastBackup.manifest.missingEvidence.length > 0 ? (
@@ -422,7 +498,11 @@ export function DataManagementScreen(_props: ScreenProps) {
                     <td>
                       <Ltr>{entry.fileName}</Ltr>
                     </td>
-                    <td className="numeric">{formatBytes(entry.bytes)}</td>
+                    <td className="numeric">
+                      {isPreview || entry.simulated || entry.status === 'simulated'
+                        ? t('dataManagement.previewNotCreated' as never)
+                        : formatBytes(entry.bytes)}
+                    </td>
                     <td className="numeric">
                       {entry.dbSchemaVersion === null ? '—' : entry.dbSchemaVersion}
                     </td>
@@ -434,7 +514,7 @@ export function DataManagementScreen(_props: ScreenProps) {
                         tone={
                           entry.status === 'ok'
                             ? 'success'
-                            : entry.status === 'invalid'
+                            : entry.status === 'invalid' || entry.status === 'simulated'
                               ? 'warning'
                               : 'danger'
                         }
@@ -456,7 +536,17 @@ export function DataManagementScreen(_props: ScreenProps) {
                           size="sm"
                           variant="secondary"
                           onClick={() => void onStageManaged(entry.fileName)}
-                          disabled={busy !== null || entry.status !== 'ok'}
+                          disabled={
+                            busy !== null ||
+                            entry.status !== 'ok' ||
+                            isPreview ||
+                            entry.simulated === true
+                          }
+                          title={
+                            isPreview
+                              ? t('dataManagement.previewRestoreDisabled' as never)
+                              : undefined
+                          }
                         >
                           {t('dataManagement.restore' as never)}
                         </Button>
@@ -464,7 +554,7 @@ export function DataManagementScreen(_props: ScreenProps) {
                           size="sm"
                           variant="ghost"
                           onClick={() => void onCopyBackup(entry.fileName)}
-                          disabled={busy !== null}
+                          disabled={busy !== null || isPreview || entry.simulated === true}
                         >
                           {t('dataManagement.copy' as never)}
                         </Button>
@@ -495,14 +585,29 @@ export function DataManagementScreen(_props: ScreenProps) {
           >
             {t('dataManagement.chooseBackup' as never)}
           </Button>
-          <Button variant="secondary" onClick={() => void onStagePicked()} disabled={busy !== null}>
+          <Button
+            variant="secondary"
+            onClick={() => void onStagePicked()}
+            disabled={busy !== null || isPreview}
+          >
             {t('dataManagement.stagePicked' as never)}
           </Button>
         </div>
+        {isPreview ? (
+          <p className="field-hint" data-testid="restore-preview-hint">
+            {t('dataManagement.previewRestoreDisabled' as never)}
+          </p>
+        ) : null}
 
         {validation ? (
           <div className="validation-panel" data-testid="validation-panel">
             <h3>{t('dataManagement.validationTitle' as never)}</h3>
+            {validation.simulated || isPreview ? (
+              <p className="field-hint" data-testid="validation-preview-notice">
+                <Badge tone="warning">{t('dataManagement.previewSimulationBadge' as never)}</Badge>{' '}
+                {t('dataManagement.previewValidationNotice' as never)}
+              </p>
+            ) : null}
             <dl className="kv-list">
               <div>
                 <dt>{t('dataManagement.compatibility' as never)}</dt>
@@ -570,7 +675,7 @@ export function DataManagementScreen(_props: ScreenProps) {
                     key="apply-restore"
                     variant="danger"
                     onClick={() => setRestoreConfirmOpen(true)}
-                    disabled={busy !== null}
+                    disabled={busy !== null || isPreview}
                     data-testid="apply-restore"
                   >
                     {t('dataManagement.applyRestore' as never)}
@@ -588,7 +693,7 @@ export function DataManagementScreen(_props: ScreenProps) {
                   key="stage-restore"
                   variant="secondary"
                   onClick={() => void onStageValidated()}
-                  disabled={!validation.canRestore || busy !== null}
+                  disabled={!validation.canRestore || busy !== null || isPreview}
                 >
                   {t('dataManagement.stageRestore' as never)}
                 </Button>
@@ -617,10 +722,21 @@ export function DataManagementScreen(_props: ScreenProps) {
             {t('dataManagement.chooseImport' as never)}
           </Button>
         </div>
+        {isPreview ? (
+          <p className="field-hint" data-testid="import-preview-hint">
+            {t('dataManagement.previewImportHint' as never)}
+          </p>
+        ) : null}
 
         {preview ? (
           <div className="validation-panel" data-testid="import-preview">
             <h3>{t('dataManagement.previewTitle' as never)}</h3>
+            {preview.simulated || isPreview ? (
+              <p className="field-hint" data-testid="import-preview-simulation">
+                <Badge tone="warning">{t('dataManagement.previewSimulationBadge' as never)}</Badge>{' '}
+                {t('dataManagement.previewImportHint' as never)}
+              </p>
+            ) : null}
             <p className="field-hint">
               <Ltr>{preview.fileName}</Ltr> ·{' '}
               {t('dataManagement.previewTotals' as never, { rows: preview.totals.rows })}
@@ -695,7 +811,7 @@ export function DataManagementScreen(_props: ScreenProps) {
               <Button
                 variant="primary"
                 onClick={() => void onApplyImport()}
-                disabled={importBlocked || busy !== null}
+                disabled={importBlocked || busy !== null || isPreview || preview.simulated === true}
                 data-testid="apply-import"
               >
                 {t('dataManagement.applyImport' as never)}

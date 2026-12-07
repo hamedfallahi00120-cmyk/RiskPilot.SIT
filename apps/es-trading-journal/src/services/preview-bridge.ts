@@ -7,6 +7,7 @@ import {
 } from '@domain/settings/preferences';
 import {
   APP_VERSION,
+  DB_SCHEMA_VERSION,
   EA_ADAPTER_VERSION,
   EXPORT_VERSION,
   METRIC_DEFINITION_VERSION,
@@ -22,7 +23,7 @@ import { createPreviewIntegration } from './preview-integration';
 
 const PREVIEW_APP_INFO: AppInfo = {
   appVersion: APP_VERSION,
-  dbSchemaVersion: 5,
+  dbSchemaVersion: DB_SCHEMA_VERSION,
   exportVersion: EXPORT_VERSION,
   metricDefinitionVersion: METRIC_DEFINITION_VERSION,
   eaAdapterVersion: EA_ADAPTER_VERSION,

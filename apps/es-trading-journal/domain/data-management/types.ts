@@ -99,6 +99,7 @@ export interface BackupValidationReport {
   missingEvidenceCount: number;
   issues: BackupValidationIssue[];
   inspectedAtUtc: string;
+  simulated?: boolean;
 }
 
 export interface BackupHistoryEntry {
@@ -108,8 +109,9 @@ export interface BackupHistoryEntry {
   appVersion: string | null;
   dbSchemaVersion: number | null;
   formatVersion: string | null;
-  status: 'ok' | 'invalid' | 'unreadable';
+  status: 'ok' | 'invalid' | 'unreadable' | 'simulated';
   issue: string | null;
+  simulated?: boolean;
 }
 
 export interface BackupCreateResult {
@@ -118,12 +120,14 @@ export interface BackupCreateResult {
   sha256: string;
   createdAtUtc: string;
   manifest: BackupManifest;
+  simulated?: boolean;
 }
 
 export interface RestoreStageResult {
   stagingId: string;
   stagedAtUtc: string;
   report: BackupValidationReport;
+  simulated?: boolean;
 }
 
 export interface RestoreScheduleResult {
@@ -132,6 +136,7 @@ export interface RestoreScheduleResult {
   safetyBackupFileName: string;
   safetyBackupPath: string;
   requestedAtUtc: string;
+  simulated?: boolean;
 }
 
 export interface RestoreRecoveryStatus {
@@ -153,6 +158,7 @@ export interface ExportSummary {
   recordCounts: Record<string, number>;
   demoDataIncluded: boolean;
   createdAtUtc: string;
+  simulated?: boolean;
 }
 
 export interface CsvExportSummary {
@@ -161,6 +167,7 @@ export interface CsvExportSummary {
   rows: number;
   columns: string[];
   createdAtUtc: string;
+  simulated?: boolean;
 }
 
 export type ImportRowStatus = 'insertable' | 'duplicate' | 'conflict' | 'incomplete' | 'invalid';
@@ -207,6 +214,7 @@ export interface ImportPreview {
   incomplete: ImportIncompleteRecord[];
   requiresConflictConfirmation: boolean;
   canApply: boolean;
+  simulated?: boolean;
 }
 
 export interface ImportApplyResult {
@@ -220,6 +228,7 @@ export interface ImportApplyResult {
   tables: ImportTableSummary[];
   conflicts: ImportConflict[];
   incomplete: ImportIncompleteRecord[];
+  simulated?: boolean;
 }
 
 export interface ArchivalExportPayload {
