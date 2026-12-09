@@ -129,25 +129,35 @@ The only logged errors were `dbus` connection failures, expected in a headless c
 
 ## 4. Verified native Windows checks
 
-**None.**
+**Partial — owner-reported Stage 1 smoke test only (2026-12-09).**
 
-No Windows x64 execution environment was available. Every native Windows acceptance item is
-`NOT VERIFIED`. This is still true after the merge: no new Windows evidence has been
-recorded. See `WINDOWS_ACCEPTANCE.md` for the current-main acceptance baseline, the
-owner-execution checklist, and the full list of unexecuted gates.
+The owner reports that the Windows installer completed without error; the application and
+main screen launched correctly; English/Persian switching and Light/Dark themes worked; the
+application relaunched after closing; and a full uninstall/reinstall was followed by a
+successful launch. A small number of warnings remain in English in the Persian UI.
+
+This closes the initial installation-and-launch smoke-test stage. It is not independent
+verification and does not establish a full Windows acceptance pass. Exact OS/build, tested
+commit, installer SHA-256, clean-profile status, database/ACL checks, and retained user data
+after uninstall were not supplied. See WINDOWS_ACCEPTANCE.md §5.1 for the owner-reported
+record and its evidence limitations.
 
 ## 5. Remaining owner-only acceptance gates
 
 These statuses are unchanged by the merge. The referenced sections are in
 `WINDOWS_ACCEPTANCE.md`.
 
-| Gate                                             | Status       | Owner action                                 |
-| ------------------------------------------------ | ------------ | -------------------------------------------- |
-| `npm run dist` on Windows x64                    | NOT VERIFIED | Run `WINDOWS_ACCEPTANCE.md` §4.1             |
-| Install NSIS package in a clean Windows profile  | NOT VERIFIED | §4.2                                         |
-| First launch and database creation on Windows    | NOT VERIFIED | §4.2                                         |
-| English/Persian language switching on Windows    | NOT VERIFIED | §4.3                                         |
-| Light/Dark/System theme behavior on Windows      | NOT VERIFIED | §4.3                                         |
+| Gate                                             | Status       | Owner action / evidence                                  |
+| ------------------------------------------------ | ------------ | -------------------------------------------------------- |
+| Initial installer execution and application launch | **PASS — owner-reported** | Stage 1 closed; WINDOWS_ACCEPTANCE.md §5.1 |
+| Main screen opens without reported errors         | **PASS — owner-reported** | Stage 1 closed; §5.1 |
+| English/Persian switching                          | **PASS WITH MINOR DEFECT — owner-reported** | Track remaining English warnings; §5.1 |
+| Light/Dark theme switching                         | **PASS — owner-reported** | Stage 1 closed; §5.1 |
+| Relaunch after close and after reinstall           | **PASS — owner-reported** | Does not prove data retention; §5.1 |
+| npm run dist on Windows x64                         | NOT VERIFIED | Run WINDOWS_ACCEPTANCE.md §4.1 |
+| Clean-profile install and data-root/database creation | NOT VERIFIED | §4.2 |
+| Windows data-directory and database ACL behavior   | NOT VERIFIED | §4.2 |
+| System theme follows live OS theme change           | NOT VERIFIED | §4.3 |
 | Manual trade create/edit/review on Windows       | NOT VERIFIED | §4.3                                         |
 | Evidence attachment and preview on Windows       | NOT VERIFIED | §4.3                                         |
 | Analytics on Windows                             | NOT VERIFIED | §4.3                                         |
@@ -205,7 +215,7 @@ PR #16 was subsequently merged into `main` on 2026-12-06T15:01:58Z as commit
 release-gate pass:
 
 - Phase 08 implementation is present in `main`.
-- Native Windows x64 acceptance is still outstanding, and no new Windows evidence exists.
+- Native Windows x64 acceptance is partially evidenced by the owner-reported Stage 1 smoke test (§4); the remaining Windows gates are still outstanding.
 - No GitHub Actions or check-run evidence exists for the merge commit.
 - The release gate therefore remains **NOT SATISFIED**, and the application is not
   release-ready.
