@@ -1,7 +1,6 @@
 # Windows x64 acceptance
 
-**Status as of this documentation update:** native Windows x64 acceptance has **not** been
-executed. Nothing in this document records a passing Windows result. Phase 8 is merged into
+**Historical status at the time this document was first written:** native Windows x64 acceptance had not been executed. The owner-reported Stage 1 result is recorded in §5.1 below; all other gates remain subject to their own evidence. Phase 8 is merged into
 `main`, but merging does not complete acceptance.
 
 ## 1. Phase 8 verification environment (historical)
@@ -159,6 +158,26 @@ Attach to the acceptance PR or issue, and summarize in §5:
 - `[Environment]::Is64BitOperatingSystem` and `$env:PROCESSOR_ARCHITECTURE`;
 - the exact commands run and their exit codes;
 - a note for every gate marked `[ ]` above.
+
+## 5.1 Owner-reported Stage 1 — installation and initial launch
+
+**Result: PASS for the Stage 1 smoke-test scope; owner-reported on 2026-12-09.**
+
+The owner reported the following results from a native Windows x64 installation:
+
+| Check | Result | Owner-reported observation |
+| --- | --- | --- |
+| Run the Windows installer | PASS | Installation completed without errors. |
+| Launch the installed application | PASS | Application launched correctly. |
+| Open the main screen | PASS | Main screen opened without errors. |
+| Switch English and Persian | PASS WITH MINOR DEFECT | Language switching works; a small number of warnings remain in English while Persian is selected. |
+| Switch Light and Dark themes | PASS | Both themes work correctly. |
+| Close and relaunch the application | PASS | Application relaunched correctly. |
+| Fully uninstall and reinstall, then launch again | PASS | A complete uninstall/reinstall was performed; the reinstalled application launched correctly. |
+
+**Disposition:** Stage 1 (installation and initial launch) is complete and must not be repeated as a pending test stage. The Persian localization defect is tracked separately and does not invalidate the installation/launch pass.
+
+**Evidence limitations:** This is an owner-reported result, not independently observed by the repository maintainer. The exact Windows edition/build, installer filename and SHA-256, tested commit SHA, screenshots/logs, clean-profile status, database creation, and Windows ACL behavior were not supplied. Do not infer or mark those separate gates as passed. The uninstall/reinstall observation confirms relaunch after reinstall; it does not establish that user data survives uninstall.
 
 ## 5. Evidence and result record
 
