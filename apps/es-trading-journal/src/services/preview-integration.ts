@@ -137,6 +137,7 @@ export function createPreviewIntegration(): IntegrationBridge {
       unmappedInstruments,
       recentEvents: [...events].slice(0, 20),
       recentRuns: [...runs].slice(0, 10),
+      sequenceDiagnostics: [],
       eventCounts: counts,
       totalEvents: events.length,
       lastSuccessfulImportAtUtc: current.lastImportAtUtc,

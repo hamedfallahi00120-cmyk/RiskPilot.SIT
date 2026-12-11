@@ -141,6 +141,9 @@ export interface IntegrationEventEnvelope {
   eventId: string;
   eventType: IntegrationEventType;
   source: string;
+  /** Null for legacy 1.0 lines, which do not carry producer provenance. */
+  producerId: string | null;
+  producerSequence: number | null;
   eaName: string;
   eaVersion: string;
   occurredAtUtc: string;
@@ -264,10 +267,31 @@ export interface IntegrationQueueFileRecord {
   fileName: string;
   sizeBytes: number;
   lastOffset: number;
+  fileIdentity: string | null;
+  producerId: string | null;
   firstSeenAtUtc: string;
   lastReadAtUtc: string | null;
   status: 'pending' | 'processed' | 'error';
   error: string | null;
+}
+
+export const SEQUENCE_DIAGNOSTIC_KINDS = ['gap', 'regression', 'duplicate'] as const;
+export type SequenceDiagnosticKind = (typeof SEQUENCE_DIAGNOSTIC_KINDS)[number];
+
+/**
+ * A producer sequence observation that needs operator attention. A gap means a line between
+ * the previous and the current sequence was never seen; the line itself is still processed.
+ */
+export interface IntegrationSequenceDiagnosticRecord {
+  id: string;
+  sourceId: string;
+  producerId: string;
+  kind: SequenceDiagnosticKind;
+  expectedSequence: number | null;
+  actualSequence: number;
+  missingCount: number;
+  eventRowId: string | null;
+  detectedAtUtc: string;
 }
 
 export interface IntegrationStatusSnapshot {
@@ -293,6 +317,7 @@ export interface IntegrationStatusSnapshot {
   }>;
   recentEvents: IntegrationEventRecord[];
   recentRuns: IntegrationImportRunRecord[];
+  sequenceDiagnostics: IntegrationSequenceDiagnosticRecord[];
   eventCounts: Record<ProcessingStatus, number>;
   totalEvents: number;
   lastSuccessfulImportAtUtc: string | null;

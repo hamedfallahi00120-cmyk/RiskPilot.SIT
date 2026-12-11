@@ -90,6 +90,8 @@ export function eventEnvelope(
     eventId: `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`,
     eventType: 'deal.executed',
     source: 'MetaTrader5',
+    producerId: null,
+    producerSequence: null,
     eaName: 'RiskPilot',
     eaVersion: '2.0.0',
     occurredAtUtc: '2026-12-05T08:30:00.000Z',

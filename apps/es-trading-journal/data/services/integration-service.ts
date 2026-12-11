@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DerivedPosition, ReconciliationIssue } from '@domain/integration/reconcile';
@@ -20,6 +21,7 @@ import type {
   ImportRunMode,
   IntegrationReconcileResult,
   IntegrationScanResult,
+  IntegrationSequenceDiagnosticRecord,
   IntegrationSourceRecord,
   IntegrationStatus,
   IntegrationStatusSnapshot,
@@ -216,6 +218,7 @@ export class IntegrationService {
       unmappedInstruments: this.deps.integration.listUnmappedInstruments(source.id),
       recentEvents: this.deps.integration.listEvents(source.id, 20),
       recentRuns: this.deps.integration.listRuns(source.id, 10),
+      sequenceDiagnostics: this.deps.integration.listSequenceDiagnostics(source.id, 20),
       eventCounts,
       totalEvents,
       lastSuccessfulImportAtUtc: source.lastImportAtUtc,
@@ -831,6 +834,8 @@ export class IntegrationService {
     const counters = emptyCounters();
     const run = this.deps.integration.createRun(source.id, mode);
     let firstError: string | null = null;
+    const fileResets: Array<{ fileName: string; reason: string }> = [];
+    const scanSequenceDiagnostics: IntegrationSequenceDiagnosticRecord[] = [];
     try {
       if (mode === 'manual_sync') {
         firstError = this.reprocessRejected(source, counters);
@@ -839,156 +844,231 @@ export class IntegrationService {
       for (const fileName of files) {
         counters.filesScanned += 1;
         const filePath = join(outboxPath, fileName);
-        const stats = statSync(filePath);
-        const queue = this.deps.integration.getQueueFile(source.id, fileName);
-        let offset = queue?.lastOffset ?? 0;
-        if (offset > stats.size) offset = 0;
         const buffer = readFileSync(filePath);
-        const remainder = buffer.subarray(Math.min(offset, buffer.length));
-        const lastNewline = remainder.lastIndexOf(0x0a);
-        if (lastNewline < 0) {
+        const identity = this.computeFileIdentity(buffer);
+        const queue = this.deps.integration.getQueueFileState(source.id, fileName);
+        let offset = queue?.lastOffset ?? 0;
+        let resetReason: 'replaced' | 'truncated' | 'rewritten' | null = null;
+        if (!identity) {
+          // No complete first line yet. A stale offset can never be trusted without an identity.
           this.deps.integration.upsertQueueFile(source.id, {
             fileName,
-            sizeBytes: stats.size,
-            lastOffset: offset,
+            sizeBytes: buffer.length,
+            lastOffset: 0,
+            fileIdentity: null,
+            processedSha256: sha256Buffer(Buffer.alloc(0)),
+            producerId: null,
             status: 'pending',
           });
           continue;
         }
-        const complete = remainder.subarray(0, lastNewline + 1).toString('utf8');
-        const newOffset = offset + lastNewline + 1;
+        if (!queue) {
+          offset = 0;
+        } else if (queue.fileIdentity !== identity.identity) {
+          if (queue.fileIdentity !== null || queue.lastOffset > 0) resetReason = 'replaced';
+          offset = 0;
+        } else if (offset > buffer.length) {
+          resetReason = 'truncated';
+          offset = 0;
+        } else if (
+          queue.processedSha256 === null ||
+          queue.processedSha256 !== sha256Buffer(buffer.subarray(0, offset))
+        ) {
+          // The consumed prefix changed, so the file was rewritten in place or replaced by a
+          // different file that happens to start the same way.
+          resetReason = 'rewritten';
+          offset = 0;
+        }
+        if (resetReason) fileResets.push({ fileName, reason: resetReason });
+
+        const consumed = createHash('sha256');
+        consumed.update(buffer.subarray(0, offset));
         let fileError: string | null = null;
-        let lineOffset = offset;
-        for (const rawLine of complete.split('\n')) {
-          const byteLength = Buffer.byteLength(`${rawLine}\n`, 'utf8');
-          const currentOffset = lineOffset;
-          lineOffset += byteLength;
+        let cursor = offset;
+        while (cursor < buffer.length) {
+          const newline = buffer.indexOf(0x0a, cursor);
+          if (newline < 0) break;
+          const lineStart = cursor;
+          const nextOffset = newline + 1;
+          const rawLine = buffer.subarray(lineStart, newline).toString('utf8');
+          consumed.update(buffer.subarray(lineStart, nextOffset));
+          cursor = nextOffset;
+
           const line = rawLine.replace(/\r$/, '').trim();
-          if (!line) continue;
-          counters.eventsRead += 1;
-          if (Buffer.byteLength(line, 'utf8') > MAX_EVENT_LINE_BYTES) {
-            counters.eventsRejected += 1;
-            fileError ??= 'An event line exceeds the maximum accepted size.';
-            this.quarantineLine(fileName, currentOffset, line, 'EVENT_TOO_LARGE');
-            continue;
-          }
-          const parsed = parseIntegrationEventLine(line);
-          if (!parsed.ok) {
-            counters.eventsRejected += 1;
-            fileError ??= parsed.message;
-            firstError ??= parsed.message;
-            this.quarantineLine(fileName, currentOffset, line, parsed.message);
-            appendIntegrationLog(this.deps.dataRoot, {
-              level: 'warn',
-              event: 'event.invalid',
-              sourceId: source.id,
-              runId: run.id,
-              status: 'rejected',
-              errorCode: 'INVALID_EVENT',
-              message: parsed.message,
-              details: { fileName, offset: currentOffset },
-            });
-            continue;
-          }
-          const event = parsed.event;
-          const inserted = this.deps.integration.insertEvent(source.id, {
-            eventId: event.eventId,
-            eventType: event.eventType,
-            schemaVersion: event.schemaVersion,
-            sourceVersion: `${event.eaName} ${event.eaVersion}`,
-            externalId: eventExternalId(event),
-            occurredAtUtc: event.occurredAtUtc,
-            idempotencyKey: event.idempotencyKey,
-            rawPayloadJson: line,
-            broker: event.account.broker,
-            server: event.account.server,
-            accountAlias: event.account.accountAlias,
-            accountFingerprint: event.account.accountFingerprint,
-            symbol: event.instrument.symbol,
-            assetClass: event.instrument.assetClass,
-            revision: event.revision,
-            supersedesEventId: event.supersedesEventId,
-          });
-          if (inserted.status === 'conflict') {
-            counters.eventsFailed += 1;
-            fileError ??= 'An event identity was reused with a different payload.';
-            firstError ??= fileError;
-            appendIntegrationLog(this.deps.dataRoot, {
-              level: 'error',
-              event: 'event.identity-conflict',
-              sourceId: source.id,
-              runId: run.id,
-              eventId: event.eventId,
-              status: 'failed',
-              errorCode: 'EVENT_IDENTITY_CONFLICT',
-            });
-            continue;
-          }
-          if (inserted.status === 'duplicate') {
-            counters.eventsDuplicate += 1;
-            appendIntegrationLog(this.deps.dataRoot, {
-              level: 'info',
-              event: 'event.duplicate',
-              sourceId: source.id,
-              runId: run.id,
-              eventId: event.eventId,
-              eventType: event.eventType,
-              status: 'duplicate',
-            });
-            continue;
-          }
-          const outcome = this.processEvent(
-            source,
-            inserted.id,
-            event,
-            line,
-            source.accountId,
-          );
-          this.deps.integration.updateProcessing(inserted.id, {
-            status: outcome.status,
-            error: outcome.error ?? null,
-            result: outcome.result,
-            appliedEntityType: outcome.entityType ?? null,
-            appliedEntityId: outcome.entityId ?? null,
-            incrementAttempts: true,
-          });
-          if (outcome.status === 'applied' || outcome.status === 'reconciled') {
-            counters.eventsApplied += 1;
-            this.deps.integration.updateSourceHealth(source.id, {
-              status: 'connected',
-              lastEventAtUtc: event.occurredAtUtc,
-            });
-          } else if (outcome.status === 'duplicate') {
-            counters.eventsDuplicate += 1;
-          } else if (outcome.status === 'rejected') {
-            counters.eventsRejected += 1;
-            fileError ??= outcome.error ?? 'An event was rejected.';
-            firstError ??= outcome.error ?? firstError;
+          if (!line) {
+            // Blank line: no record to process, but its bytes are still consumed.
           } else {
-            counters.eventsFailed += 1;
-            fileError ??= outcome.error ?? 'An event failed.';
-            firstError ??= outcome.error ?? firstError;
+            counters.eventsRead += 1;
+            if (Buffer.byteLength(line, 'utf8') > MAX_EVENT_LINE_BYTES) {
+              counters.eventsRejected += 1;
+              fileError ??= 'An event line exceeds the maximum accepted size.';
+              this.quarantineLine(fileName, lineStart, line, 'EVENT_TOO_LARGE');
+            } else {
+              const parsed = parseIntegrationEventLine(line);
+              if (!parsed.ok) {
+                counters.eventsRejected += 1;
+                fileError ??= parsed.message;
+                firstError ??= parsed.message;
+                this.quarantineLine(fileName, lineStart, line, parsed.message);
+                appendIntegrationLog(this.deps.dataRoot, {
+                  level: 'warn',
+                  event: 'event.invalid',
+                  sourceId: source.id,
+                  runId: run.id,
+                  status: 'rejected',
+                  errorCode: 'INVALID_EVENT',
+                  message: parsed.message,
+                  details: { fileName, offset: lineStart },
+                });
+              } else if (
+                identity.producerId !== null &&
+                parsed.event.producerId !== null &&
+                parsed.event.producerId !== identity.producerId
+              ) {
+                // One outbox file must come from one producer installation. A mixed file is
+                // quarantined before any DB transaction so it cannot inherit the file identity.
+                counters.eventsRejected += 1;
+                fileError ??= 'The event producer does not match the producer of the outbox file.';
+                firstError ??= fileError;
+                this.quarantineLine(fileName, lineStart, line, 'PRODUCER_IDENTITY_MISMATCH');
+                appendIntegrationLog(this.deps.dataRoot, {
+                  level: 'warn',
+                  event: 'event.producer-mismatch',
+                  sourceId: source.id,
+                  runId: run.id,
+                  eventId: parsed.event.eventId,
+                  status: 'rejected',
+                  errorCode: 'PRODUCER_IDENTITY_MISMATCH',
+                  details: { fileName, offset: lineStart },
+                });
+              } else {
+                const event = parsed.event;
+                // Insert, apply, and record the processing outcome in one transaction. The byte
+                // offset is advanced only after this transaction commits, so a crash either
+                // replays the whole line or skips an already applied one through idempotency.
+                const applied = this.deps.db.transaction(() => {
+                  const inserted = this.deps.integration.insertEvent(source.id, {
+                    eventId: event.eventId,
+                    eventType: event.eventType,
+                    schemaVersion: event.schemaVersion,
+                    sourceVersion: `${event.eaName} ${event.eaVersion}`,
+                    externalId: eventExternalId(event),
+                    occurredAtUtc: event.occurredAtUtc,
+                    idempotencyKey: event.idempotencyKey,
+                    rawPayloadJson: line,
+                    broker: event.account.broker,
+                    server: event.account.server,
+                    accountAlias: event.account.accountAlias,
+                    accountFingerprint: event.account.accountFingerprint,
+                    symbol: event.instrument.symbol,
+                    assetClass: event.instrument.assetClass,
+                    revision: event.revision,
+                    supersedesEventId: event.supersedesEventId,
+                    producerId: event.producerId,
+                    producerSequence: event.producerSequence,
+                  });
+                  if (inserted.status !== 'inserted') {
+                    return { inserted, outcome: null as ProcessOutcome | null };
+                  }
+                  const outcome = this.processEvent(
+                    source,
+                    inserted.id,
+                    event,
+                    line,
+                    source.accountId,
+                  );
+                  this.deps.integration.updateProcessing(inserted.id, {
+                    status: outcome.status,
+                    error: outcome.error ?? null,
+                    result: outcome.result,
+                    appliedEntityType: outcome.entityType ?? null,
+                    appliedEntityId: outcome.entityId ?? null,
+                    incrementAttempts: true,
+                  });
+                  return { inserted, outcome };
+                })();
+                const { inserted, outcome } = applied;
+                if (inserted.status === 'conflict') {
+                  counters.eventsFailed += 1;
+                  fileError ??= 'An event identity was reused with a different payload.';
+                  firstError ??= fileError;
+                  appendIntegrationLog(this.deps.dataRoot, {
+                    level: 'error',
+                    event: 'event.identity-conflict',
+                    sourceId: source.id,
+                    runId: run.id,
+                    eventId: event.eventId,
+                    status: 'failed',
+                    errorCode: 'EVENT_IDENTITY_CONFLICT',
+                  });
+                } else if (inserted.status === 'duplicate') {
+                  counters.eventsDuplicate += 1;
+                  appendIntegrationLog(this.deps.dataRoot, {
+                    level: 'info',
+                    event: 'event.duplicate',
+                    sourceId: source.id,
+                    runId: run.id,
+                    eventId: event.eventId,
+                    eventType: event.eventType,
+                    status: 'duplicate',
+                  });
+                } else if (outcome) {
+                  this.logSequenceDiagnostics(source, run.id, inserted.sequenceDiagnostics);
+                  scanSequenceDiagnostics.push(...inserted.sequenceDiagnostics);
+                  if (outcome.status === 'applied' || outcome.status === 'reconciled') {
+                    counters.eventsApplied += 1;
+                    this.deps.integration.updateSourceHealth(source.id, {
+                      status: 'connected',
+                      lastEventAtUtc: event.occurredAtUtc,
+                    });
+                  } else if (outcome.status === 'duplicate') {
+                    counters.eventsDuplicate += 1;
+                  } else if (outcome.status === 'rejected') {
+                    counters.eventsRejected += 1;
+                    fileError ??= outcome.error ?? 'An event was rejected.';
+                    firstError ??= outcome.error ?? firstError;
+                  } else {
+                    counters.eventsFailed += 1;
+                    fileError ??= outcome.error ?? 'An event failed.';
+                    firstError ??= outcome.error ?? firstError;
+                  }
+                  appendIntegrationLog(this.deps.dataRoot, {
+                    level:
+                      outcome.status === 'failed'
+                        ? 'error'
+                        : outcome.status === 'rejected'
+                          ? 'warn'
+                          : 'info',
+                    event: 'event.processed',
+                    sourceId: source.id,
+                    runId: run.id,
+                    eventId: event.eventId,
+                    eventType: event.eventType,
+                    status: outcome.status,
+                    errorCode: outcome.error ? outcome.error.split(':')[0] : null,
+                  });
+                }
+              }
+            }
           }
-          appendIntegrationLog(this.deps.dataRoot, {
-            level:
-              outcome.status === 'failed'
-                ? 'error'
-                : outcome.status === 'rejected'
-                  ? 'warn'
-                  : 'info',
-            event: 'event.processed',
-            sourceId: source.id,
-            runId: run.id,
-            eventId: event.eventId,
-            eventType: event.eventType,
-            status: outcome.status,
-            errorCode: outcome.error ? outcome.error.split(':')[0] : null,
+
+          this.deps.integration.upsertQueueFile(source.id, {
+            fileName,
+            sizeBytes: buffer.length,
+            lastOffset: nextOffset,
+            fileIdentity: identity.identity,
+            processedSha256: consumed.copy().digest('hex'),
+            producerId: identity.producerId,
+            status: 'pending',
           });
         }
         this.deps.integration.upsertQueueFile(source.id, {
           fileName,
-          sizeBytes: stats.size,
-          lastOffset: newOffset,
+          sizeBytes: buffer.length,
+          lastOffset: cursor,
+          fileIdentity: identity.identity,
+          processedSha256: consumed.copy().digest('hex'),
+          producerId: identity.producerId,
           status: fileError ? 'error' : 'processed',
           error: fileError,
         });
@@ -1003,7 +1083,11 @@ export class IntegrationService {
         status: runStatus,
         ...counters,
         error: firstError,
-        details: { outboxPath },
+        details: {
+          outboxPath,
+          fileResets,
+          sequenceDiagnostics: scanSequenceDiagnostics.slice(0, 50),
+        },
       });
       const completedAt = new Date().toISOString();
       this.deps.integration.updateSourceHealth(source.id, {
@@ -1862,6 +1946,76 @@ export class IntegrationService {
       throw new ServiceError(resolved.code, resolved.message);
     }
     return resolved.path;
+  }
+
+  /**
+   * Identifies a file by its first complete line plus producer and first-event metadata. A
+   * different file therefore cannot inherit a byte offset that belonged to another file.
+   */
+  private computeFileIdentity(
+    buffer: Buffer,
+  ): { identity: string; producerId: string | null } | null {
+    const newline = buffer.indexOf(0x0a);
+    if (newline < 0) return null;
+    const firstLine = buffer.subarray(0, newline + 1);
+    let producerId: string | null = null;
+    let eventId: string | null = null;
+    try {
+      const parsed = JSON.parse(firstLine.toString('utf8').replace(/\r?\n$/, '')) as Record<
+        string,
+        unknown
+      >;
+      if (typeof parsed.producer_id === 'string') producerId = parsed.producer_id;
+      if (typeof parsed.event_id === 'string') eventId = parsed.event_id;
+    } catch {
+      // Invalid first lines still get a content identity; they are rejected when processed.
+    }
+    const identity = createHash('sha256')
+      .update(firstLine)
+      .update('\n')
+      .update(producerId ?? '')
+      .update('\n')
+      .update(eventId ?? '')
+      .digest('hex');
+    return { identity, producerId };
+  }
+
+  private logSequenceDiagnostics(
+    source: IntegrationSourceRecord,
+    runId: string,
+    diagnostics: readonly IntegrationSequenceDiagnosticRecord[],
+  ): void {
+    for (const diagnostic of diagnostics) {
+      const code =
+        diagnostic.kind === 'gap'
+          ? 'PRODUCER_SEQUENCE_GAP'
+          : diagnostic.kind === 'regression'
+            ? 'PRODUCER_SEQUENCE_REGRESSION'
+            : 'PRODUCER_SEQUENCE_DUPLICATE';
+      const message =
+        diagnostic.kind === 'gap'
+          ? `Producer ${diagnostic.producerId} skipped ${diagnostic.missingCount} sequence value(s) before ${diagnostic.actualSequence}; the file may be missing events or need a re-export.`
+          : diagnostic.kind === 'regression'
+            ? `Producer ${diagnostic.producerId} emitted sequence ${diagnostic.actualSequence} after a higher value; the producer counter may have reset.`
+            : `Producer ${diagnostic.producerId} reused sequence ${diagnostic.actualSequence} for a different event.`;
+      appendIntegrationLog(this.deps.dataRoot, {
+        level: diagnostic.kind === 'duplicate' ? 'info' : 'warn',
+        event: 'producer.sequence-diagnostic',
+        sourceId: source.id,
+        runId,
+        status: 'received',
+        errorCode: code,
+        message,
+        details: {
+          producerId: diagnostic.producerId,
+          kind: diagnostic.kind,
+          expectedSequence: diagnostic.expectedSequence,
+          actualSequence: diagnostic.actualSequence,
+          missingCount: diagnostic.missingCount,
+          eventRowId: diagnostic.eventRowId,
+        },
+      });
+    }
   }
 
   private listJsonlFiles(outboxPath: string): string[] {

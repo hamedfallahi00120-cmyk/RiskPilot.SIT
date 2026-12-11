@@ -626,6 +626,8 @@ interface WireEnvelope {
   event_id: string;
   event_type: IntegrationEventType;
   source: string;
+  producer_id?: string;
+  producer_sequence?: number;
   ea_name: string;
   ea_version: string;
   occurred_at: string;
@@ -645,6 +647,8 @@ function toEnvelope(value: WireEnvelope): IntegrationEventEnvelope {
     eventId: value.event_id,
     eventType: value.event_type,
     source: value.source,
+    producerId: value.producer_id ?? null,
+    producerSequence: value.producer_sequence ?? null,
     eaName: value.ea_name,
     eaVersion: value.ea_version,
     occurredAtUtc: value.occurred_at,
