@@ -150,6 +150,7 @@ describe('Integration screen', () => {
         .map((unmapped) => ({ ...unmapped, count: 1 })),
       recentEvents: [],
       recentRuns: [],
+      sequenceDiagnostics: [],
       eventCounts,
       totalEvents: 0,
       lastSuccessfulImportAtUtc: null,

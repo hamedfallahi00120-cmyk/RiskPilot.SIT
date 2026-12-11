@@ -16,9 +16,11 @@ import type {
   IntegrationImportRunRecord,
   IntegrationInstrumentMappingRecord,
   IntegrationQueueFileRecord,
+  IntegrationSequenceDiagnosticRecord,
   IntegrationSourceRecord,
   IntegrationStatus,
   ProcessingStatus,
+  SequenceDiagnosticKind,
 } from '@domain/integration/types';
 import { uuidv7 } from '@domain/trading/uuid';
 import type { JournalDatabase } from '../db/connection';
@@ -116,10 +118,25 @@ interface QueueFileRow {
   file_name: string;
   size_bytes: number;
   last_offset: number;
+  file_identity: string | null;
+  processed_sha256: string | null;
+  producer_id: string | null;
   first_seen_at_utc: string;
   last_read_at_utc: string | null;
   status: 'pending' | 'processed' | 'error';
   error: string | null;
+}
+
+interface SequenceDiagnosticRow {
+  id: string;
+  source_id: string;
+  producer_id: string;
+  kind: SequenceDiagnosticKind;
+  expected_sequence: number | null;
+  actual_sequence: number;
+  missing_count: number;
+  event_row_id: string | null;
+  detected_at_utc: string;
 }
 
 interface DealRow {
@@ -188,12 +205,18 @@ export interface InsertEventInput {
   assetClass: AssetClass;
   revision: number;
   supersedesEventId: string | null;
+  producerId: string | null;
+  producerSequence: number | null;
 }
 
 export type InsertEventResult =
-  | { status: 'inserted'; id: string }
-  | { status: 'duplicate'; id: string }
-  | { status: 'conflict'; id: string };
+  | {
+      status: 'inserted';
+      id: string;
+      sequenceDiagnostics: IntegrationSequenceDiagnosticRecord[];
+    }
+  | { status: 'duplicate'; id: string; sequenceDiagnostics: [] }
+  | { status: 'conflict'; id: string; sequenceDiagnostics: [] };
 
 export interface UpsertDealInput {
   sourceId: string;
@@ -342,10 +365,28 @@ function queueFileFromRow(row: QueueFileRow): IntegrationQueueFileRecord {
     fileName: row.file_name,
     sizeBytes: row.size_bytes,
     lastOffset: row.last_offset,
+    fileIdentity: row.file_identity,
+    producerId: row.producer_id,
     firstSeenAtUtc: row.first_seen_at_utc,
     lastReadAtUtc: row.last_read_at_utc,
     status: row.status,
     error: row.error,
+  };
+}
+
+function sequenceDiagnosticFromRow(
+  row: SequenceDiagnosticRow,
+): IntegrationSequenceDiagnosticRecord {
+  return {
+    id: row.id,
+    sourceId: row.source_id,
+    producerId: row.producer_id,
+    kind: row.kind,
+    expectedSequence: row.expected_sequence,
+    actualSequence: row.actual_sequence,
+    missingCount: row.missing_count,
+    eventRowId: row.event_row_id,
+    detectedAtUtc: row.detected_at_utc,
   };
 }
 
@@ -841,10 +882,12 @@ export class IntegrationRepository {
       return {
         status: existing.payload_sha256 === sha256 ? 'duplicate' : 'conflict',
         id: existing.id,
+        sequenceDiagnostics: [],
       };
     }
     const id = uuidv7();
     const receivedAtUtc = new Date().toISOString();
+    let sequenceDiagnostics: IntegrationSequenceDiagnosticRecord[] = [];
     const transaction = this.db.transaction(() => {
       this.db
         .prepare(
@@ -852,8 +895,8 @@ export class IntegrationRepository {
             (id, event_id, source_id, event_type, schema_version, external_id, occurred_at_utc,
              received_at_utc, idempotency_key, raw_payload_json, payload_sha256, source_version,
              broker, server, account_alias, account_fingerprint, symbol, asset_class, revision,
-             supersedes_event_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             supersedes_event_id, producer_id, producer_sequence)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -876,6 +919,8 @@ export class IntegrationRepository {
           input.assetClass,
           input.revision,
           input.supersedesEventId,
+          input.producerId,
+          input.producerSequence,
         );
       this.db
         .prepare(
@@ -883,9 +928,95 @@ export class IntegrationRepository {
            VALUES (?, 'received', 0)`,
         )
         .run(id);
+      sequenceDiagnostics = this.recordProducerSequence(
+        sourceId,
+        id,
+        input.producerId,
+        input.producerSequence,
+      );
     });
     transaction();
-    return { status: 'inserted', id };
+    return { status: 'inserted', id, sequenceDiagnostics };
+  }
+
+  /**
+   * Records a producer sequence observation in the same transaction as the event insert, so a
+   * crash cannot lose a gap diagnostic while keeping the event. A gap or regression never
+   * blocks the event; it is only surfaced for a missing-event or re-export check.
+   */
+  private recordProducerSequence(
+    sourceId: string,
+    eventRowId: string,
+    producerId: string | null,
+    sequence: number | null,
+  ): IntegrationSequenceDiagnosticRecord[] {
+    if (producerId === null || sequence === null) return [];
+    const state = this.db
+      .prepare(
+        `SELECT last_sequence FROM integration_producer_state
+         WHERE source_id = ? AND producer_id = ?`,
+      )
+      .get(sourceId, producerId) as { last_sequence: number } | undefined;
+    if (!state) {
+      this.db
+        .prepare(
+          `INSERT INTO integration_producer_state (source_id, producer_id, last_sequence)
+           VALUES (?, ?, ?)`,
+        )
+        .run(sourceId, producerId, sequence);
+      return [];
+    }
+    const expected = state.last_sequence + 1;
+    let kind: SequenceDiagnosticKind | null = null;
+    let missingCount = 0;
+    if (sequence > expected) {
+      kind = 'gap';
+      missingCount = sequence - expected;
+    } else if (sequence < state.last_sequence) {
+      kind = 'regression';
+    } else if (sequence === state.last_sequence) {
+      kind = 'duplicate';
+    }
+    this.db
+      .prepare(
+        `UPDATE integration_producer_state
+         SET last_sequence = MAX(last_sequence, ?),
+             updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE source_id = ? AND producer_id = ?`,
+      )
+      .run(sequence, sourceId, producerId);
+    if (!kind) return [];
+    const diagnosticId = uuidv7();
+    this.db
+      .prepare(
+        `INSERT INTO integration_sequence_diagnostics
+          (id, source_id, producer_id, kind, expected_sequence, actual_sequence, missing_count,
+           event_row_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(diagnosticId, sourceId, producerId, kind, expected, sequence, missingCount, eventRowId);
+    const row = this.db
+      .prepare(
+        `SELECT id, source_id, producer_id, kind, expected_sequence, actual_sequence,
+                missing_count, event_row_id, detected_at_utc
+         FROM integration_sequence_diagnostics WHERE id = ?`,
+      )
+      .get(diagnosticId) as SequenceDiagnosticRow;
+    return [sequenceDiagnosticFromRow(row)];
+  }
+
+  listSequenceDiagnostics(sourceId: string, limit = 20): IntegrationSequenceDiagnosticRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, source_id, producer_id, kind, expected_sequence, actual_sequence,
+                missing_count, event_row_id, detected_at_utc
+         FROM integration_sequence_diagnostics
+         WHERE source_id = ?
+         ORDER BY detected_at_utc DESC, rowid DESC
+         LIMIT ?`,
+      )
+      .all(sourceId, limit) as SequenceDiagnosticRow[];
+    return rows.map(sequenceDiagnosticFromRow);
   }
 
   updateProcessing(
@@ -1146,8 +1277,8 @@ export class IntegrationRepository {
   getQueueFiles(sourceId: string): IntegrationQueueFileRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, source_id, file_name, size_bytes, last_offset, first_seen_at_utc,
-                last_read_at_utc, status, error
+        `SELECT id, source_id, file_name, size_bytes, last_offset, file_identity,
+                processed_sha256, producer_id, first_seen_at_utc, last_read_at_utc, status, error
          FROM integration_outbox_files WHERE source_id = ? ORDER BY file_name`,
       )
       .all(sourceId) as QueueFileRow[];
@@ -1157,12 +1288,27 @@ export class IntegrationRepository {
   getQueueFile(sourceId: string, fileName: string): IntegrationQueueFileRecord | null {
     const row = this.db
       .prepare(
-        `SELECT id, source_id, file_name, size_bytes, last_offset, first_seen_at_utc,
-                last_read_at_utc, status, error
+        `SELECT id, source_id, file_name, size_bytes, last_offset, file_identity,
+                processed_sha256, producer_id, first_seen_at_utc, last_read_at_utc, status, error
          FROM integration_outbox_files WHERE source_id = ? AND file_name = ?`,
       )
       .get(sourceId, fileName) as QueueFileRow | undefined;
     return row ? queueFileFromRow(row) : null;
+  }
+
+  /** Internal read that also exposes the consumed-prefix digest used for rewrite detection. */
+  getQueueFileState(
+    sourceId: string,
+    fileName: string,
+  ): (IntegrationQueueFileRecord & { processedSha256: string | null }) | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, source_id, file_name, size_bytes, last_offset, file_identity,
+                processed_sha256, producer_id, first_seen_at_utc, last_read_at_utc, status, error
+         FROM integration_outbox_files WHERE source_id = ? AND file_name = ?`,
+      )
+      .get(sourceId, fileName) as QueueFileRow | undefined;
+    return row ? { ...queueFileFromRow(row), processedSha256: row.processed_sha256 } : null;
   }
 
   upsertQueueFile(
@@ -1171,6 +1317,9 @@ export class IntegrationRepository {
       fileName: string;
       sizeBytes: number;
       lastOffset: number;
+      fileIdentity: string | null;
+      processedSha256: string | null;
+      producerId: string | null;
       status: 'pending' | 'processed' | 'error';
       error?: string | null;
     },
@@ -1180,13 +1329,17 @@ export class IntegrationRepository {
       this.db
         .prepare(
           `UPDATE integration_outbox_files
-           SET size_bytes = ?, last_offset = ?, status = ?, error = ?, last_read_at_utc = ?,
+           SET size_bytes = ?, last_offset = ?, file_identity = ?, processed_sha256 = ?,
+               producer_id = ?, status = ?, error = ?, last_read_at_utc = ?,
                updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ?`,
         )
         .run(
           input.sizeBytes,
           input.lastOffset,
+          input.fileIdentity,
+          input.processedSha256,
+          input.producerId,
           input.status,
           input.error ?? null,
           new Date().toISOString(),
@@ -1197,8 +1350,9 @@ export class IntegrationRepository {
     this.db
       .prepare(
         `INSERT INTO integration_outbox_files
-          (id, source_id, file_name, size_bytes, last_offset, last_read_at_utc, status, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, source_id, file_name, size_bytes, last_offset, file_identity, processed_sha256,
+           producer_id, last_read_at_utc, status, error)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         uuidv7(),
@@ -1206,6 +1360,9 @@ export class IntegrationRepository {
         input.fileName,
         input.sizeBytes,
         input.lastOffset,
+        input.fileIdentity,
+        input.processedSha256,
+        input.producerId,
         new Date().toISOString(),
         input.status,
         input.error ?? null,

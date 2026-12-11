@@ -38,12 +38,12 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(10);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(runtime.schemaVersion).toBe(11);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(11);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
@@ -54,6 +54,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[7]?.name).toBe('instrument_mapping_broker_scope');
     expect(rows[8]?.name).toBe('account_outbox_sources');
     expect(rows[9]?.name).toBe('signed_rebate_costs');
+    expect(rows[10]?.name).toBe('outbox_replay_identity');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
@@ -64,7 +65,8 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[7]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[8]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[9]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(10);
+    expect(rows[10]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(11);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -72,7 +74,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '10' },
+        { key: 'db_schema_version', value: '11' },
         { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
       ]),
     );
@@ -83,7 +85,7 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(10);
+    expect(second.schemaVersion).toBe(11);
     second.db.close();
     runtime.db.close();
   });

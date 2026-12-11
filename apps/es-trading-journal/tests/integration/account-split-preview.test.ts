@@ -364,7 +364,7 @@ describe('account split preview', () => {
     const fixture = seedFixture(tempRoot());
     const report = buildAccountSplitPreview({ filename: fixture.source });
 
-    expect(report.schemaVersion).toBe(10);
+    expect(report.schemaVersion).toBe(11);
     expect(report.integrity.integrityCheck).toBe('ok');
     expect(report.integrity.ok).toBe(false);
     expect(report.integrity.foreignKeyViolations).toHaveLength(1);
