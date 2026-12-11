@@ -38,7 +38,11 @@ export class MigrationRunner {
     const files = this.readMigrations();
     const applied = this.appliedMigrations();
     const appliedByVersion = new Map(applied.map((row) => [row.version, row]));
-    const newestApplied = applied.reduce((max, row) => Math.max(max, row.version), 0);
+    const userVersion = Number(this.db.pragma('user_version', { simple: true }));
+    const newestApplied = Math.max(
+      applied.reduce((max, row) => Math.max(max, row.version), 0),
+      Number.isInteger(userVersion) ? userVersion : 0,
+    );
     const newestFile = files.reduce((max, file) => Math.max(max, file.version), 0);
 
     if (newestApplied > newestFile) {
