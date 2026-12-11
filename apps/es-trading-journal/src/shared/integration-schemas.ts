@@ -3,10 +3,18 @@ import { ASSET_CLASSES, POSITION_STATUSES } from '@domain/trading/types';
 import { parseDecimalToMicros } from '@domain/trading/units';
 import { DEAL_ENTRY_TYPES, INTEGRATION_EVENT_TYPES } from '@domain/integration/types';
 import { containsSensitiveField, containsSensitiveText } from '@domain/integration/redact';
-import type { IntegrationEventEnvelope } from '@domain/integration/types';
+import type { IntegrationEventEnvelope, IntegrationEventType } from '@domain/integration/types';
 
-const SUPPORTED_SCHEMA = /^mt5-riskpilot\/1\.\d+$/;
+const CANONICAL_V1_VERSION = 'mt5-riskpilot/1.1';
+const LEGACY_SUPPORTED_SCHEMA = /^mt5-riskpilot\/1\.(?:0|[2-9][0-9]*)$/;
 const SAFE_EVENT_ID = /^[A-Za-z0-9._:-]{8,200}$/;
+const SAFE_IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,200}$/;
+const PRODUCER_ID = /^[A-Za-z0-9._-]{8,80}$/;
+const ACCOUNT_FINGERPRINT = /^mt5fp1_[A-Za-z0-9_-]{43}$/;
+const CANONICAL_UNSIGNED = /^(?:0|[1-9][0-9]*)$/;
+const DECIMAL_STRING = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
+const UTC_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z$/;
+const SERVER_WALL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})$/;
 
 function microsValue(
   value: string | number,
@@ -69,7 +77,8 @@ function optionalMicros(
  * internally, so they pass through unchanged.
  */
 function normalizeMt5Cost(value: number | null): number | null {
-  return value === null ? null : -value;
+  if (value === null) return null;
+  return value === 0 ? 0 : -value;
 }
 
 const isoUtc = z.string().transform((value, ctx) => {
@@ -90,6 +99,120 @@ const optionalIsoUtc = z.union([z.string(), z.null(), z.undefined()]).transform(
   }
   return new Date(parsed).toISOString();
 });
+
+function componentsToEpoch(match: RegExpExecArray): number | null {
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const millisecond = Number(match[7]);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+  const epoch = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
+  const date = new Date(epoch);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    date.getUTCHours() !== hour ||
+    date.getUTCMinutes() !== minute ||
+    date.getUTCSeconds() !== second ||
+    date.getUTCMilliseconds() !== millisecond
+  ) {
+    return null;
+  }
+  return epoch;
+}
+
+function parseStrictUtc(value: string): number | null {
+  const match = UTC_INSTANT.exec(value);
+  return match ? componentsToEpoch(match) : null;
+}
+
+function parseServerWallTime(value: string): number | null {
+  const match = SERVER_WALL_TIME.exec(value);
+  return match ? componentsToEpoch(match) : null;
+}
+
+const strictUtcInstant = z.string().refine((value) => parseStrictUtc(value) !== null, {
+  message:
+    'Timestamp must be an RFC 3339 UTC instant with exactly three fractional digits and a trailing Z.',
+});
+
+const strictServerWallTime = z.string().refine((value) => parseServerWallTime(value) !== null, {
+  message: 'server_time must be YYYY-MM-DDTHH:MM:SS.sss without an offset suffix.',
+});
+
+function decimalScale(value: string): number {
+  const dot = value.indexOf('.');
+  return dot === -1 ? 0 : value.length - dot - 1;
+}
+
+function v1Decimal(
+  label: string,
+  options: { allowNegative?: boolean; allowZero?: boolean; maxDecimals?: number } = {},
+) {
+  const maxDecimals = options.maxDecimals ?? 6;
+  return z.string().transform((value, ctx) => {
+    if (!DECIMAL_STRING.test(value)) {
+      ctx.addIssue({ code: 'custom', message: `${label} is not a canonical decimal string.` });
+      return z.NEVER;
+    }
+    if (decimalScale(value) > maxDecimals) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `${label} has more than ${maxDecimals} decimal places; the journal cannot store it without rounding.`,
+      });
+      return z.NEVER;
+    }
+    try {
+      return parseDecimalToMicros(value, {
+        allowNegative: options.allowNegative ?? false,
+        allowZero: options.allowZero ?? true,
+        maxDecimals,
+        label,
+      }) as number;
+    } catch (error) {
+      ctx.addIssue({
+        code: 'custom',
+        message: error instanceof Error ? error.message : `${label} is invalid.`,
+      });
+      return z.NEVER;
+    }
+  });
+}
+
+function v1NullableDecimal(
+  label: string,
+  options: { allowNegative?: boolean; allowZero?: boolean; maxDecimals?: number } = {},
+) {
+  return z.union([v1Decimal(label, options), z.null()]);
+}
+
+function v1AdvisoryDecimal(label: string) {
+  return z.string().superRefine((value, ctx) => {
+    if (!DECIMAL_STRING.test(value)) {
+      ctx.addIssue({ code: 'custom', message: `${label} is not a canonical decimal string.` });
+      return;
+    }
+    if (value.startsWith('-')) {
+      ctx.addIssue({ code: 'custom', message: `${label} cannot be negative.` });
+      return;
+    }
+    if (decimalScale(value) > 12) {
+      ctx.addIssue({ code: 'custom', message: `${label} has more than 12 decimal places.` });
+    }
+  });
+}
+
+function v1CanonicalUnsigned(label: string) {
+  return z
+    .string()
+    .regex(CANONICAL_UNSIGNED, `${label} must be a canonical unsigned decimal string.`);
+}
 
 const accountSchema = z.object({
   broker: z.string().min(1).max(120),
@@ -154,9 +277,11 @@ const orderSchema = z.object({
   submitted_at: optionalIsoUtc,
 });
 
-export const integrationEventSchema = z
+const legacyIntegrationEventSchema = z
   .object({
-    schema_version: z.string().regex(SUPPORTED_SCHEMA, 'Unsupported integration schema version.'),
+    schema_version: z
+      .string()
+      .regex(LEGACY_SUPPORTED_SCHEMA, 'Unsupported integration schema version.'),
     event_id: z.string().regex(SAFE_EVENT_ID, 'Event ID is not a safe stable identifier.'),
     event_type: z.enum(INTEGRATION_EVENT_TYPES),
     source: z.literal('MetaTrader5'),
@@ -232,49 +357,276 @@ export const integrationEventSchema = z
     }
   });
 
+const v1AccountSchema = z
+  .object({
+    account_fingerprint: z
+      .string()
+      .regex(ACCOUNT_FINGERPRINT, 'account_fingerprint is not a valid mt5fp1 fingerprint.'),
+    account_alias: z.string().min(1).max(120).optional(),
+    broker: z.string().min(1).max(120),
+    server: z.string().min(1).max(120),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/, 'Account currency must be an uppercase ISO 4217 code.'),
+    account_kind: z.enum(['real', 'demo', 'contest', 'unknown']),
+  })
+  .strict();
+
+const v1InstrumentSchema = z
+  .object({
+    symbol: z
+      .string()
+      .min(1)
+      .max(80)
+      .refine(
+        (value) => value === value.trim(),
+        'Instrument symbol must not have leading or trailing whitespace.',
+      ),
+    asset_class: z
+      .enum(ASSET_CLASSES)
+      .refine(
+        (value) => value !== 'futures',
+        'An MT5 CFD source cannot be labelled as a futures instrument.',
+      ),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/, 'Instrument currency must be an uppercase ISO 4217 code.'),
+    digits: z.number().int().nonnegative().optional(),
+    point: v1AdvisoryDecimal('Instrument point').optional(),
+    trade_contract_size: v1AdvisoryDecimal('Instrument trade contract size').optional(),
+    volume_min: v1AdvisoryDecimal('Instrument minimum volume').optional(),
+    volume_step: v1AdvisoryDecimal('Instrument volume step').optional(),
+    volume_max: v1AdvisoryDecimal('Instrument maximum volume').optional(),
+    tick_size: v1AdvisoryDecimal('Instrument tick size').optional(),
+    tick_value: v1AdvisoryDecimal('Instrument tick value').optional(),
+  })
+  .strict();
+
+const v1ParentEconomicsSchema = z
+  .object({
+    commission: v1NullableDecimal('Parent commission', { allowNegative: true }),
+    fee: v1NullableDecimal('Parent fee', { allowNegative: true }),
+    swap: v1NullableDecimal('Parent swap', { allowNegative: true }),
+    profit: v1NullableDecimal('Parent profit', { allowNegative: true }),
+  })
+  .strict();
+
+const v1PartSchema = z
+  .object({
+    parent_ticket: v1CanonicalUnsigned('Part parent_ticket'),
+    role: z.enum(['close', 'open']),
+    parent_volume: v1Decimal('Part parent_volume', { allowZero: false }),
+    parent_economics: v1ParentEconomicsSchema,
+  })
+  .strict();
+
+const v1DealSchema = z
+  .object({
+    ticket: z
+      .string()
+      .regex(
+        /^(?:0|[1-9][0-9]*)(?::[co])?$/,
+        'Deal ticket must be a canonical unsigned decimal string or a synthetic <parent>:c/<parent>:o part ticket.',
+      ),
+    order_ticket: z.union([v1CanonicalUnsigned('Deal order_ticket'), z.null()]),
+    position_ticket: v1CanonicalUnsigned('Deal position_ticket'),
+    symbol: z
+      .string()
+      .min(1)
+      .max(80)
+      .refine(
+        (value) => value === value.trim(),
+        'Deal symbol must not have leading or trailing whitespace.',
+      ),
+    type: z.enum(['buy', 'sell']),
+    entry: z.enum(['in', 'out', 'out_by']),
+    volume: v1Decimal('Deal volume', { allowZero: false }),
+    price: v1Decimal('Deal price', { allowZero: false }),
+    commission: v1NullableDecimal('Deal commission', { allowNegative: true }),
+    fee: v1NullableDecimal('Deal fee', { allowNegative: true }),
+    swap: v1NullableDecimal('Deal swap', { allowNegative: true }),
+    profit: v1NullableDecimal('Deal profit', { allowNegative: true }),
+    occurred_at: strictUtcInstant.optional(),
+    comment: z.union([z.string().max(512), z.null()]).optional(),
+    part: v1PartSchema.optional(),
+  })
+  .strict();
+
+const v1TimeSourceSchema = z
+  .object({
+    server_time: strictServerWallTime,
+    server_utc_offset_minutes: z.number().int().min(-840).max(840),
+    offset_source: z.enum(['broker_config', 'terminal', 'owner', 'inferred']),
+    confidence: z.enum(['exact', 'assumed', 'ambiguous']),
+    precision: z.enum(['millisecond', 'second']).optional(),
+  })
+  .strict();
+
+const v1IntegrationEventSchema = z
+  .object({
+    schema_version: z.literal(CANONICAL_V1_VERSION),
+    event_id: z.string().regex(SAFE_EVENT_ID, 'Event ID is not a safe stable identifier.'),
+    event_type: z.enum(['deal.executed', 'deal.corrected']),
+    source: z.literal('MetaTrader5'),
+    producer_id: z
+      .string()
+      .regex(PRODUCER_ID, 'producer_id is not a valid stable producer identifier.'),
+    producer_sequence: z.number().int().nonnegative(),
+    ea_name: z.string().min(1).max(80),
+    ea_version: z.string().min(1).max(80),
+    occurred_at: strictUtcInstant,
+    idempotency_key: z
+      .string()
+      .regex(SAFE_IDEMPOTENCY_KEY, 'idempotency_key is not a valid stable identifier.'),
+    revision: z.number().int().nonnegative(),
+    supersedes_event_id: z.union([z.string().regex(SAFE_EVENT_ID), z.null()]).optional(),
+    account: v1AccountSchema,
+    instrument: v1InstrumentSchema,
+    deal: v1DealSchema,
+    time_source: v1TimeSourceSchema.optional(),
+    extensions: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict()
+  .superRefine((event, ctx) => {
+    if (event.event_type === 'deal.corrected' && event.revision === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['revision'],
+        message: 'A deal.corrected event must have a revision greater than 0.',
+      });
+    }
+    if (event.deal.symbol !== event.instrument.symbol) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['deal', 'symbol'],
+        message: 'Deal symbol does not match the event instrument symbol.',
+      });
+    }
+    if (event.deal.occurred_at !== undefined && event.deal.occurred_at !== event.occurred_at) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['deal', 'occurred_at'],
+        message: 'Deal occurred_at must equal the envelope occurred_at.',
+      });
+    }
+    const part = event.deal.part;
+    const suffix = /^(.*):([co])$/.exec(event.deal.ticket);
+    if (part) {
+      const expectedSuffix = part.role === 'close' ? 'c' : 'o';
+      if (!suffix || suffix[1] !== part.parent_ticket || suffix[2] !== expectedSuffix) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['deal', 'ticket'],
+          message:
+            'An INOUT part ticket must be <parent_ticket>:c for a close part or <parent_ticket>:o for an open part.',
+        });
+      }
+      const expectedEntry = part.role === 'close' ? 'out' : 'in';
+      if (event.deal.entry !== expectedEntry) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['deal', 'entry'],
+          message: `A ${part.role} part must use entry "${expectedEntry}".`,
+        });
+      }
+    } else if (suffix) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['deal', 'ticket'],
+        message: 'A synthetic part ticket requires deal.part metadata.',
+      });
+    }
+    if (event.time_source) {
+      const occurred = parseStrictUtc(event.occurred_at);
+      const server = parseServerWallTime(event.time_source.server_time);
+      if (occurred !== null && server !== null) {
+        const expected = server - event.time_source.server_utc_offset_minutes * 60_000;
+        if (expected !== occurred) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['time_source', 'server_time'],
+            message: 'server_time minus server_utc_offset_minutes must equal occurred_at.',
+          });
+        }
+      }
+      if (event.time_source.confidence === 'ambiguous') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['time_source', 'confidence'],
+          message: 'An ambiguous time offset cannot be accepted; supply an explicit offset.',
+        });
+      }
+      if (
+        event.time_source.offset_source === 'inferred' &&
+        event.time_source.confidence === 'exact'
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['time_source', 'confidence'],
+          message: 'An inferred offset cannot claim exact confidence.',
+        });
+      }
+    }
+  });
+
+export const integrationEventSchema = z.union([
+  v1IntegrationEventSchema,
+  legacyIntegrationEventSchema,
+]);
+
 export type IntegrationEventPayload = z.infer<typeof integrationEventSchema>;
 
-export function parseIntegrationEventLine(
-  line: string,
-):
-  | { ok: true; event: IntegrationEventEnvelope }
-  | { ok: false; message: string; fieldErrors: Record<string, string> } {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(line);
-  } catch {
-    return { ok: false, message: 'The event is not valid JSON.', fieldErrors: {} };
-  }
-  if (containsSensitiveField(raw)) {
-    return {
-      ok: false,
-      message: 'The event payload contains a credential-like field and was rejected.',
-      fieldErrors: {},
-    };
-  }
-  if (containsSensitiveText(raw)) {
-    return {
-      ok: false,
-      message: 'The event payload contains credential-like text and was rejected.',
-      fieldErrors: {},
-    };
-  }
-  const parsed = integrationEventSchema.safeParse(raw);
-  if (!parsed.success) {
-    const fieldErrors: Record<string, string> = {};
-    for (const issue of parsed.error.issues) {
-      const path = issue.path.join('.') || '$';
-      if (!fieldErrors[path]) fieldErrors[path] = issue.message;
-    }
-    return {
-      ok: false,
-      message:
-        parsed.error.issues[0]?.message ?? 'The event does not match the integration contract.',
-      fieldErrors,
-    };
-  }
-  const value = parsed.data;
-  const event: IntegrationEventEnvelope = {
+interface AccountWire {
+  broker: string;
+  server: string;
+  account_alias?: string | null;
+  account_fingerprint?: string;
+  currency: string;
+}
+
+interface InstrumentWire {
+  symbol: string;
+  asset_class: (typeof ASSET_CLASSES)[number];
+  currency: string;
+}
+
+interface DealWire {
+  ticket: string;
+  order_ticket?: string | number | null;
+  position_ticket: string;
+  symbol: string;
+  type: 'buy' | 'sell';
+  entry: (typeof DEAL_ENTRY_TYPES)[number];
+  volume: number;
+  price: number;
+  commission: number | null;
+  fee: number | null;
+  swap: number | null;
+  profit: number | null;
+  occurred_at?: string | null;
+  comment?: string | null;
+}
+
+interface WireEnvelope {
+  schema_version: string;
+  event_id: string;
+  event_type: IntegrationEventType;
+  source: string;
+  ea_name: string;
+  ea_version: string;
+  occurred_at: string;
+  idempotency_key: string;
+  revision: number;
+  supersedes_event_id?: string | null;
+  account: AccountWire;
+  instrument: InstrumentWire;
+  deal?: DealWire | null;
+  position?: z.infer<typeof positionSchema> | null;
+  order?: z.infer<typeof orderSchema> | null;
+}
+
+function toEnvelope(value: WireEnvelope): IntegrationEventEnvelope {
+  return {
     schemaVersion: value.schema_version,
     eventId: value.event_id,
     eventType: value.event_type,
@@ -288,7 +640,7 @@ export function parseIntegrationEventLine(
     account: {
       broker: value.account.broker,
       server: value.account.server,
-      accountAlias: value.account.account_alias,
+      accountAlias: value.account.account_alias ?? value.account.account_fingerprint ?? '',
       currency: value.account.currency.toUpperCase(),
     },
     instrument: {
@@ -360,7 +712,56 @@ export function parseIntegrationEventLine(
         }
       : null,
   };
-  return { ok: true, event };
+}
+
+function selectIntegrationSchema(raw: unknown) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const version = (raw as { schema_version?: unknown }).schema_version;
+    if (version === CANONICAL_V1_VERSION) return v1IntegrationEventSchema;
+  }
+  return legacyIntegrationEventSchema;
+}
+
+export function parseIntegrationEventLine(
+  line: string,
+):
+  | { ok: true; event: IntegrationEventEnvelope }
+  | { ok: false; message: string; fieldErrors: Record<string, string> } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(line);
+  } catch {
+    return { ok: false, message: 'The event is not valid JSON.', fieldErrors: {} };
+  }
+  if (containsSensitiveField(raw)) {
+    return {
+      ok: false,
+      message: 'The event payload contains a credential-like field and was rejected.',
+      fieldErrors: {},
+    };
+  }
+  if (containsSensitiveText(raw)) {
+    return {
+      ok: false,
+      message: 'The event payload contains credential-like text and was rejected.',
+      fieldErrors: {},
+    };
+  }
+  const parsed = selectIntegrationSchema(raw).safeParse(raw);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const path = issue.path.join('.') || '$';
+      if (!fieldErrors[path]) fieldErrors[path] = issue.message;
+    }
+    return {
+      ok: false,
+      message:
+        parsed.error.issues[0]?.message ?? 'The event does not match the integration contract.',
+      fieldErrors,
+    };
+  }
+  return { ok: true, event: toEnvelope(parsed.data) };
 }
 
 function mapOrderStatus(
