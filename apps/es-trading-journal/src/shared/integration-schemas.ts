@@ -581,6 +581,7 @@ interface AccountWire {
   server: string;
   account_alias?: string | null;
   account_fingerprint?: string;
+  account_kind?: 'real' | 'demo' | 'contest' | 'unknown';
   currency: string;
 }
 
@@ -588,6 +589,18 @@ interface InstrumentWire {
   symbol: string;
   asset_class: (typeof ASSET_CLASSES)[number];
   currency: string;
+}
+
+interface DealPartWire {
+  parent_ticket: string;
+  role: 'close' | 'open';
+  parent_volume: number;
+  parent_economics: {
+    commission: number | null;
+    fee: number | null;
+    swap: number | null;
+    profit: number | null;
+  };
 }
 
 interface DealWire {
@@ -605,6 +618,7 @@ interface DealWire {
   profit: number | null;
   occurred_at?: string | null;
   comment?: string | null;
+  part?: DealPartWire | null;
 }
 
 interface WireEnvelope {
@@ -642,6 +656,7 @@ function toEnvelope(value: WireEnvelope): IntegrationEventEnvelope {
       server: value.account.server,
       accountAlias: value.account.account_alias ?? value.account.account_fingerprint ?? '',
       accountFingerprint: value.account.account_fingerprint ?? null,
+      accountKind: value.account.account_kind ?? null,
       currency: value.account.currency.toUpperCase(),
     },
     instrument: {
@@ -668,6 +683,19 @@ function toEnvelope(value: WireEnvelope): IntegrationEventEnvelope {
           profitMicros: value.deal.profit,
           occurredAtUtc: value.deal.occurred_at ?? value.occurred_at,
           comment: value.deal.comment ?? null,
+          part: value.deal.part
+            ? {
+                parentTicket: value.deal.part.parent_ticket,
+                role: value.deal.part.role,
+                parentVolumeMicros: value.deal.part.parent_volume,
+                parentEconomics: {
+                  commissionMicros: normalizeMt5Cost(value.deal.part.parent_economics.commission),
+                  feeMicros: normalizeMt5Cost(value.deal.part.parent_economics.fee),
+                  swapMicros: value.deal.part.parent_economics.swap,
+                  profitMicros: value.deal.part.parent_economics.profit,
+                },
+              }
+            : null,
         }
       : null,
     position: value.position

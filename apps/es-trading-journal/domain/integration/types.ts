@@ -23,6 +23,8 @@ export type IntegrationEventType = (typeof INTEGRATION_EVENT_TYPES)[number];
 export const DEAL_ENTRY_TYPES = ['in', 'out', 'inout', 'out_by', 'unknown'] as const;
 export type DealEntryType = (typeof DEAL_ENTRY_TYPES)[number];
 
+export type IntegrationAccountKind = 'real' | 'demo' | 'contest' | 'unknown';
+
 export const INTEGRATION_SOURCE_TYPES = ['mt5_riskpilot'] as const;
 export type IntegrationSourceType = (typeof INTEGRATION_SOURCE_TYPES)[number];
 
@@ -51,7 +53,27 @@ export interface IntegrationAccountIdentity {
   server: string;
   accountAlias: string;
   accountFingerprint: string | null;
+  /** v1 account trade mode. Legacy 1.0 lines do not carry it. */
+  accountKind?: IntegrationAccountKind | null;
   currency: string;
+}
+
+export interface DealPartEconomics {
+  commissionMicros: number | null;
+  feeMicros: number | null;
+  swapMicros: number | null;
+  profitMicros: number | null;
+}
+
+/**
+ * Producer metadata for one half of a decomposed DEAL_ENTRY_INOUT. The raw parent values are
+ * kept so the journal can verify that the close and open parts total the original deal.
+ */
+export interface DealPartPayload {
+  parentTicket: string;
+  role: 'close' | 'open';
+  parentVolumeMicros: number;
+  parentEconomics: DealPartEconomics;
 }
 
 export interface IntegrationInstrumentIdentity {
@@ -75,6 +97,8 @@ export interface DealPayload {
   profitMicros: number | null;
   occurredAtUtc: string;
   comment: string | null;
+  /** Present only on a producer-decomposed INOUT close/open part. */
+  part?: DealPartPayload | null;
 }
 
 export interface PositionSnapshot {

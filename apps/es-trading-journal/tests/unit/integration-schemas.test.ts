@@ -192,6 +192,18 @@ describe('mt5-riskpilot/1.1 golden fixtures', () => {
       3_000_000,
     );
     expect((close.deal?.feeMicros ?? 0) + (open.deal?.feeMicros ?? 0)).toBe(1_500_000);
+    expect(close.deal?.part).toEqual({
+      parentTicket: '2001',
+      role: 'close',
+      parentVolumeMicros: 1_500_000,
+      parentEconomics: {
+        commissionMicros: 3_000_000,
+        feeMicros: 1_500_000,
+        swapMicros: 0,
+        profitMicros: 150_000_000,
+      },
+    });
+    expect(open.deal?.part?.role).toBe('open');
   });
 
   it('preserves a signed rebate instead of converting it to an expense', () => {

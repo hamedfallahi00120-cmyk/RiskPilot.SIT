@@ -122,7 +122,7 @@ describe('explicit filename bootstrap', () => {
 
     expect(existsSync(filename)).toBe(true);
     expect(existsSync(join(root, 'journal.db'))).toBe(false);
-    expect(runtime.schemaVersion).toBe(9);
+    expect(runtime.schemaVersion).toBe(10);
   });
 });
 
@@ -142,15 +142,15 @@ describe('account runtime lifecycle', () => {
     expect(b.identity.accountId).toBe(accountB);
     expect(a.identity.accountDbUuid).not.toBe(b.identity.accountDbUuid);
     expect(a.filename).not.toBe(b.filename);
-    expect(a.schemaVersion).toBe(9);
-    expect(b.schemaVersion).toBe(9);
+    expect(a.schemaVersion).toBe(10);
+    expect(b.schemaVersion).toBe(10);
     const migrationsA = a.db
       .prepare('SELECT version FROM schema_migrations ORDER BY version')
       .all();
     const migrationsB = b.db
       .prepare('SELECT version FROM schema_migrations ORDER BY version')
       .all();
-    expect(migrationsA).toHaveLength(9);
+    expect(migrationsA).toHaveLength(10);
     expect(migrationsB).toEqual(migrationsA);
     expect(a.instruments.list().map((instrument) => instrument.symbol)).toEqual(['ES', 'MES']);
     expect(b.instruments.list().map((instrument) => instrument.symbol)).toEqual(['ES', 'MES']);
