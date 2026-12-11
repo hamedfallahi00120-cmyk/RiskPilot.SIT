@@ -166,7 +166,7 @@ export interface AccountSplitPreviewReport {
   };
 }
 
-interface MovableTableSpec {
+export interface MovableTableSpec {
   readonly table: string;
   readonly idColumn: string;
   readonly accountColumn: string | null;
@@ -174,7 +174,7 @@ interface MovableTableSpec {
   readonly external: { readonly sourceColumn: string; readonly idColumn: string } | null;
 }
 
-type Resolution =
+export type Resolution =
   | {
       status: 'assigned';
       accountId: string;
@@ -194,7 +194,7 @@ type Resolution =
       detail: string;
     };
 
-interface ParentCandidate {
+export interface ParentCandidate {
   table: string;
   id: string;
   resolution: Resolution;
@@ -221,7 +221,7 @@ interface AccountAccumulator {
 
 const DEFAULT_UNRESOLVED_SAMPLE_LIMIT = 1000;
 
-const MOVABLE_TABLES: readonly MovableTableSpec[] = [
+export const MOVABLE_TABLES: readonly MovableTableSpec[] = [
   {
     table: 'trading_days',
     idColumn: 'id',
@@ -398,7 +398,7 @@ const SHARED_DEPENDENCIES: readonly {
   },
 ];
 
-function asString(value: unknown): string | null {
+export function asString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
@@ -466,19 +466,19 @@ function prepareReadOnlySource(filename: string): { filename: string; cleanup: (
   }
 }
 
-function tableExists(db: JournalDatabase, table: string): boolean {
+export function tableExists(db: JournalDatabase, table: string): boolean {
   const row = db
     .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(table) as { present: number } | undefined;
   return Boolean(row);
 }
 
-function tableColumns(db: JournalDatabase, table: string): Set<string> {
+export function tableColumns(db: JournalDatabase, table: string): Set<string> {
   const rows = db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[];
   return new Set(rows.map((row) => row.name));
 }
 
-function iterateRows(
+export function iterateRows(
   db: JournalDatabase,
   table: string,
 ): IterableIterator<Record<string, unknown>> {
@@ -487,7 +487,7 @@ function iterateRows(
   >;
 }
 
-function resolveRow(
+export function resolveRow(
   ownAccountId: string | null,
   parents: readonly ParentCandidate[],
   accountIds: ReadonlySet<string>,
