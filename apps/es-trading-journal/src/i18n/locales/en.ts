@@ -1185,6 +1185,7 @@ export const en = {
     broker: 'Broker',
     server: 'Server',
     accountAlias: 'Account alias',
+    accountFingerprint: 'Account fingerprint',
     eventCount: 'Events',
     mapToAccount: 'Map to account',
     mapToInstrument: 'Map to instrument',

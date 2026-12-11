@@ -13,6 +13,7 @@ import {
   positionEvent,
   positionPayload,
 } from '../fixtures/mt5-events';
+import { v1EntryIn } from '../fixtures/mt5-contract-v1';
 
 const migrationsDir = join(process.cwd(), 'data', 'migrations');
 
@@ -723,6 +724,7 @@ describe('MT5 read-only integration service', () => {
         broker: 'BrokerName',
         server: 'BrokerServer',
         accountAlias: 'Unknown-Account',
+        accountFingerprint: null,
         currency: 'USD',
       },
     });
@@ -734,6 +736,195 @@ describe('MT5 read-only integration service', () => {
       runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
     ).toEqual({ count: 0 });
     expect(result.status.unmappedAccounts[0]?.accountAlias).toBe('Unknown-Account');
+  });
+
+  describe('account fingerprint identity', () => {
+    const fingerprint = 'mt5fp1_e84Fnw2MPUu0vLxz4XhMZVVqlVMpKiXouE0-21-4QPU';
+
+    function liveAccount() {
+      const account = runtime.accounts.list().find((row) => row.accountAlias === 'MT5-USD');
+      if (!account) throw new Error('Expected the fixture account.');
+      return account;
+    }
+
+    function lastProcessingError(): string {
+      const row = runtime.db
+        .prepare('SELECT last_error FROM ea_event_processing ORDER BY rowid DESC LIMIT 1')
+        .get() as { last_error: string | null };
+      return row.last_error ?? '';
+    }
+
+    it('resolves a known fingerprint to exactly one account and survives an alias rename', () => {
+      const account = liveAccount();
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const renamed = runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'Renamed-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const bound = renamed.accountMappings.filter(
+        (mapping) => mapping.accountFingerprint === fingerprint,
+      );
+      expect(bound).toHaveLength(1);
+      expect(bound[0]).toMatchObject({
+        accountAlias: 'Renamed-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+
+      writeEvents('events.jsonl', [JSON.stringify(v1EntryIn())]);
+      const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(0);
+      expect(result.run.eventsApplied).toBe(1);
+      const position = runtime.db
+        .prepare('SELECT account_id FROM positions WHERE external_position_id = ?')
+        .get('7001') as { account_id: string };
+      expect(position.account_id).toBe(account.id);
+    });
+
+    it('fails closed when a fingerprint is unknown instead of falling back to the alias', () => {
+      const account = liveAccount();
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const wire = v1EntryIn();
+      (wire.account as Record<string, unknown>).account_fingerprint = `mt5fp1_${'A'.repeat(43)}`;
+      writeEvents('events.jsonl', [JSON.stringify(wire)]);
+      const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(1);
+      expect(result.run.eventsApplied).toBe(0);
+      expect(
+        runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
+      ).toEqual({ count: 0 });
+      expect(lastProcessingError()).toContain('UNMAPPED_ACCOUNT');
+    });
+
+    it('quarantines an ambiguous legacy alias instead of guessing an account', () => {
+      const primary = liveAccount();
+      const secondary = runtime.accounts.create({
+        displayName: 'MT5 Second',
+        accountAlias: 'MT5-USD-2',
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        platform: 'MetaTrader5',
+        environment: 'live',
+        baseCurrency: 'USD',
+      });
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'Ambiguous-Account',
+        accountId: primary.id,
+      });
+      runtime.integration.saveAccountMapping({
+        broker: 'AnotherBroker',
+        server: 'AnotherServer',
+        accountAlias: 'Ambiguous-Account',
+        accountId: secondary.id,
+      });
+      const event = dealEvent({
+        account: {
+          broker: 'RenamedBroker',
+          server: 'RenamedServer',
+          accountAlias: 'Ambiguous-Account',
+          accountFingerprint: null,
+          currency: 'USD',
+        },
+      });
+      writeEvents('events.jsonl', [eventLine(event)]);
+      const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(1);
+      expect(
+        runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
+      ).toEqual({ count: 0 });
+      expect(lastProcessingError()).toContain('AMBIGUOUS_LEGACY_ACCOUNT');
+    });
+
+    it('keeps one mapping per fingerprint and rejects a duplicate row', () => {
+      const account = liveAccount();
+      const first = runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const second = runtime.integration.saveAccountMapping({
+        broker: 'OtherBroker',
+        server: 'OtherServer',
+        accountAlias: 'Renamed-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const firstMapping = first.accountMappings.find(
+        (mapping) => mapping.accountFingerprint === fingerprint,
+      );
+      const secondMapping = second.accountMappings.find(
+        (mapping) => mapping.accountFingerprint === fingerprint,
+      );
+      expect(secondMapping?.id).toBe(firstMapping?.id);
+      expect(
+        second.accountMappings.filter((mapping) => mapping.accountFingerprint === fingerprint),
+      ).toHaveLength(1);
+
+      expect(() =>
+        runtime.db
+          .prepare(
+            `INSERT INTO integration_account_maps
+              (id, source_id, broker, server, account_alias, account_fingerprint, account_id)
+             VALUES ('duplicate-id', ?, 'ThirdBroker', 'ThirdServer', 'Third-Alias', ?, ?)`,
+          )
+          .run(second.source!.id, fingerprint, account.id),
+      ).toThrow();
+    });
+
+    it('stores the fingerprint without storing or logging a raw login', () => {
+      const account = liveAccount();
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const columns = runtime.db.prepare('PRAGMA table_info(integration_account_maps)').all() as {
+        name: string;
+      }[];
+      expect(columns.map((column) => column.name)).not.toContain('login');
+
+      writeEvents('events.jsonl', [JSON.stringify(v1EntryIn())]);
+      expect(runtime.integration.scan().run.eventsApplied).toBe(1);
+      const row = runtime.db
+        .prepare('SELECT account_fingerprint, raw_payload_json FROM ea_events LIMIT 1')
+        .get() as { account_fingerprint: string; raw_payload_json: string };
+      expect(row.account_fingerprint).toBe(fingerprint);
+      expect(row.raw_payload_json).not.toContain('login');
+    });
+
+    it('rejects a malformed fingerprint at the service boundary', () => {
+      const account = liveAccount();
+      expect(() =>
+        runtime.integration.saveAccountMapping({
+          broker: 'BrokerName',
+          server: 'BrokerServer',
+          accountAlias: 'RiskPilot-Account',
+          accountFingerprint: 'mt5fp1_short',
+          accountId: account.id,
+        }),
+      ).toThrow(ServiceError);
+    });
   });
 
   it('blocks mapping the MT5 source to a futures instrument', () => {

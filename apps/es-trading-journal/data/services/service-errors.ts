@@ -34,6 +34,7 @@ export type ServiceErrorCode =
   | 'INTEGRATION_INVALID_PATH'
   | 'INTEGRATION_OUTBOX_UNAVAILABLE'
   | 'INTEGRATION_MAPPING_REQUIRED'
+  | 'INTEGRATION_MAPPING_CONFLICT'
   | 'INTEGRATION_UNSUPPORTED_INSTRUMENT'
   | 'INTEGRATION_UNSUPPORTED_EVENT'
   | 'INTEGRATION_SCHEMA_UNSUPPORTED'
@@ -119,6 +120,16 @@ export function mapUniqueConstraint(error: unknown): ServiceError {
   }
   if (matches('ux_trading_days') || matches('trading_days.')) {
     return new ServiceError('DUPLICATE_DAY', 'A trading day with this identity already exists.');
+  }
+  if (
+    matches('ux_integration_account_map_fingerprint') ||
+    matches('integration_account_maps.account_fingerprint')
+  ) {
+    return new ServiceError(
+      'INTEGRATION_MAPPING_CONFLICT',
+      'The account fingerprint is already mapped to a journal account.',
+      { accountFingerprint: 'Remove or update the existing fingerprint mapping first.' },
+    );
   }
   return new ServiceError('DATABASE_ERROR', 'The record could not be saved.');
 }

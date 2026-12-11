@@ -50,6 +50,7 @@ export interface IntegrationAccountIdentity {
   broker: string;
   server: string;
   accountAlias: string;
+  accountFingerprint: string | null;
   currency: string;
 }
 
@@ -152,6 +153,7 @@ export interface IntegrationAccountMappingRecord {
   broker: string;
   server: string;
   accountAlias: string;
+  accountFingerprint: string | null;
   accountId: string;
   createdAtUtc: string;
 }
@@ -175,6 +177,7 @@ export interface IntegrationEventRecord {
   broker: string | null;
   server: string | null;
   accountAlias: string | null;
+  accountFingerprint: string | null;
   symbol: string | null;
   assetClass: AssetClass | null;
   externalId: string | null;
@@ -225,7 +228,13 @@ export interface IntegrationStatusSnapshot {
   queueFiles: IntegrationQueueFileRecord[];
   accountMappings: IntegrationAccountMappingRecord[];
   instrumentMappings: IntegrationInstrumentMappingRecord[];
-  unmappedAccounts: Array<{ broker: string; server: string; accountAlias: string; count: number }>;
+  unmappedAccounts: Array<{
+    broker: string;
+    server: string;
+    accountAlias: string;
+    accountFingerprint: string | null;
+    count: number;
+  }>;
   unmappedInstruments: Array<{ symbol: string; assetClass: string; count: number }>;
   recentEvents: IntegrationEventRecord[];
   recentRuns: IntegrationImportRunRecord[];
@@ -256,6 +265,7 @@ export interface IntegrationAccountMappingInput {
   broker: string;
   server: string;
   accountAlias: string;
+  accountFingerprint?: string | null;
   accountId: string;
 }
 

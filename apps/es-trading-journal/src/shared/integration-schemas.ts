@@ -10,7 +10,7 @@ const LEGACY_SUPPORTED_SCHEMA = /^mt5-riskpilot\/1\.(?:0|[2-9][0-9]*)$/;
 const SAFE_EVENT_ID = /^[A-Za-z0-9._:-]{8,200}$/;
 const SAFE_IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,200}$/;
 const PRODUCER_ID = /^[A-Za-z0-9._-]{8,80}$/;
-const ACCOUNT_FINGERPRINT = /^mt5fp1_[A-Za-z0-9_-]{43}$/;
+export const ACCOUNT_FINGERPRINT_PATTERN = /^mt5fp1_[A-Za-z0-9_-]{43}$/;
 const CANONICAL_UNSIGNED = /^(?:0|[1-9][0-9]*)$/;
 const DECIMAL_STRING = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 const UTC_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z$/;
@@ -361,7 +361,7 @@ const v1AccountSchema = z
   .object({
     account_fingerprint: z
       .string()
-      .regex(ACCOUNT_FINGERPRINT, 'account_fingerprint is not a valid mt5fp1 fingerprint.'),
+      .regex(ACCOUNT_FINGERPRINT_PATTERN, 'account_fingerprint is not a valid mt5fp1 fingerprint.'),
     account_alias: z.string().min(1).max(120).optional(),
     broker: z.string().min(1).max(120),
     server: z.string().min(1).max(120),
@@ -641,6 +641,7 @@ function toEnvelope(value: WireEnvelope): IntegrationEventEnvelope {
       broker: value.account.broker,
       server: value.account.server,
       accountAlias: value.account.account_alias ?? value.account.account_fingerprint ?? '',
+      accountFingerprint: value.account.account_fingerprint ?? null,
       currency: value.account.currency.toUpperCase(),
     },
     instrument: {
@@ -786,6 +787,17 @@ export const integrationAccountMappingInputSchema = z.object({
   broker: z.string().min(1).max(120),
   server: z.string().min(1).max(120),
   accountAlias: z.string().min(1).max(120),
+  accountFingerprint: z
+    .union([
+      z
+        .string()
+        .regex(
+          ACCOUNT_FINGERPRINT_PATTERN,
+          'account_fingerprint is not a valid mt5fp1 fingerprint.',
+        ),
+      z.null(),
+    ])
+    .optional(),
   accountId: z.string().uuid(),
 });
 

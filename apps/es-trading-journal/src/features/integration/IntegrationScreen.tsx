@@ -193,8 +193,13 @@ export function IntegrationScreen(_props: ScreenProps) {
   const openOutbox = () =>
     runAction('open', () => bridge.integration.openOutboxFolder(), 'integration.toastOutboxOpened');
 
-  const mapAccount = (unmapped: { broker: string; server: string; accountAlias: string }) => {
-    const key = `${unmapped.broker}|${unmapped.server}|${unmapped.accountAlias}`;
+  const mapAccount = (unmapped: {
+    broker: string;
+    server: string;
+    accountAlias: string;
+    accountFingerprint: string | null;
+  }) => {
+    const key = `${unmapped.broker}|${unmapped.server}|${unmapped.accountAlias}|${unmapped.accountFingerprint ?? ''}`;
     const accountId = accountChoices[key];
     if (!accountId) return;
     void runAction(
@@ -204,6 +209,7 @@ export function IntegrationScreen(_props: ScreenProps) {
           broker: unmapped.broker,
           server: unmapped.server,
           accountAlias: unmapped.accountAlias,
+          accountFingerprint: unmapped.accountFingerprint,
           accountId,
         }),
       'integration.toastMappingSaved',
@@ -472,6 +478,7 @@ export function IntegrationScreen(_props: ScreenProps) {
                   <th>{t('integration.broker' as never)}</th>
                   <th>{t('integration.server' as never)}</th>
                   <th>{t('integration.accountAlias' as never)}</th>
+                  <th>{t('integration.accountFingerprint' as never)}</th>
                   <th>{t('integration.eventCount' as never)}</th>
                   <th>{t('integration.mapToAccount' as never)}</th>
                   <th />
@@ -479,7 +486,7 @@ export function IntegrationScreen(_props: ScreenProps) {
               </thead>
               <tbody>
                 {snapshot.unmappedAccounts.map((unmapped) => {
-                  const key = `${unmapped.broker}|${unmapped.server}|${unmapped.accountAlias}`;
+                  const key = `${unmapped.broker}|${unmapped.server}|${unmapped.accountAlias}|${unmapped.accountFingerprint ?? ''}`;
                   return (
                     <tr key={key}>
                       <td>
@@ -490,6 +497,9 @@ export function IntegrationScreen(_props: ScreenProps) {
                       </td>
                       <td>
                         <Ltr>{unmapped.accountAlias}</Ltr>
+                      </td>
+                      <td>
+                        <Ltr>{unmapped.accountFingerprint ?? '—'}</Ltr>
                       </td>
                       <td className="numeric">{formatting.integer(unmapped.count)}</td>
                       <td>
@@ -604,6 +614,7 @@ export function IntegrationScreen(_props: ScreenProps) {
               <thead>
                 <tr>
                   <th>{t('integration.accountAlias' as never)}</th>
+                  <th>{t('integration.accountFingerprint' as never)}</th>
                   <th>{t('integration.account' as never)}</th>
                   <th />
                 </tr>
@@ -613,6 +624,9 @@ export function IntegrationScreen(_props: ScreenProps) {
                   <tr key={mapping.id}>
                     <td>
                       <Ltr>{mapping.accountAlias}</Ltr>
+                    </td>
+                    <td>
+                      <Ltr>{mapping.accountFingerprint ?? '—'}</Ltr>
                     </td>
                     <td>{accountName(mapping.accountId)}</td>
                     <td>

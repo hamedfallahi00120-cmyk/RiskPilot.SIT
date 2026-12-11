@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { IntegrationEventEnvelope } from '@domain/integration/types';
-import { parseIntegrationEventLine } from '@shared/integration-schemas';
+import {
+  integrationAccountMappingInputSchema,
+  parseIntegrationEventLine,
+} from '@shared/integration-schemas';
 import { dealEvent, eventLine, orderEvent, positionEvent } from '../fixtures/mt5-events';
 import {
   v1Corrected,
@@ -589,5 +592,52 @@ describe('mt5-riskpilot/1.0 legacy compatibility', () => {
     const wire = rawWire(dealEvent()) as Record<string, unknown>;
     wire.schema_version = 'mt5-riskpilot/2.0';
     expectRejected(wire, /Unsupported integration schema version/i);
+  });
+});
+
+describe('account fingerprint identity boundary', () => {
+  const validFingerprint = 'mt5fp1_e84Fnw2MPUu0vLxz4XhMZVVqlVMpKiXouE0-21-4QPU';
+  const accountId = '018f1f7e-7b3a-7c4d-8e2f-1234567890ab';
+
+  it('exposes the canonical fingerprint on a v1.1 event', () => {
+    const event = expectAccepted(v1EntryIn());
+    expect(event.account.accountFingerprint).toBe(validFingerprint);
+  });
+
+  it('leaves the fingerprint null on a legacy 1.0 event', () => {
+    const event = expectAccepted(rawWire(dealEvent()));
+    expect(event.account.accountFingerprint).toBeNull();
+  });
+
+  it('accepts a canonical fingerprint in an account mapping input', () => {
+    const result = integrationAccountMappingInputSchema.safeParse({
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Account',
+      accountFingerprint: validFingerprint,
+      accountId,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a legacy alias-only account mapping input without a fingerprint', () => {
+    const result = integrationAccountMappingInputSchema.safeParse({
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Account',
+      accountId,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a malformed account mapping fingerprint', () => {
+    const result = integrationAccountMappingInputSchema.safeParse({
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Account',
+      accountFingerprint: 'mt5fp1_not-a-valid-fingerprint',
+      accountId,
+    });
+    expect(result.success).toBe(false);
   });
 });

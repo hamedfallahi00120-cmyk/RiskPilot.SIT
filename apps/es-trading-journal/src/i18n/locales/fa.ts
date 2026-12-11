@@ -1182,6 +1182,7 @@ export const fa: TranslationShape = {
     broker: 'بروکر',
     server: 'سرور',
     accountAlias: 'نام مستعار حساب',
+    accountFingerprint: 'اثر انگشت حساب',
     eventCount: 'رویدادها',
     mapToAccount: 'نگاشت به حساب',
     mapToInstrument: 'نگاشت به ابزار',

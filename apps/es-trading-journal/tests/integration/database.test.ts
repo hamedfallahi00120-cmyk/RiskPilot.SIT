@@ -37,23 +37,25 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(5);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5]);
+    expect(runtime.schemaVersion).toBe(6);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
     expect(rows[3]?.name).toBe('review_psychology_evidence');
     expect(rows[4]?.name).toBe('mt5_readonly_integration');
+    expect(rows[5]?.name).toBe('account_fingerprint_mapping');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[3]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[4]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(5);
+    expect(rows[5]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(6);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -61,7 +63,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '5' },
+        { key: 'db_schema_version', value: '6' },
         { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
       ]),
     );
@@ -72,7 +74,7 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(5);
+    expect(second.schemaVersion).toBe(6);
     second.db.close();
     runtime.db.close();
   });
@@ -427,6 +429,124 @@ describe('release migration and file-permission checks', () => {
     expect(position.quantity_opened_micros).toBe(quantity(1));
     expect(position.quantity_closed_micros).toBe(quantity(1));
     phaseFive.db.close();
+  });
+
+  it('upgrades an untouched schema-5 database to schema 6 and keeps legacy alias mappings', () => {
+    const root = tempRoot();
+    const phaseMigrations = join(root, 'migrations');
+    mkdirSync(phaseMigrations, { recursive: true });
+    for (const name of [
+      '0001_initial.up.sql',
+      '0002_manual_trade_core.up.sql',
+      '0003_daily_preparation.up.sql',
+      '0004_review_psychology_evidence.up.sql',
+      '0005_mt5_readonly_integration.up.sql',
+    ]) {
+      copyFileSync(join(migrationsDir, name), join(phaseMigrations, name));
+    }
+
+    const dataRoot = join(root, 'data');
+    const phaseFive = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseFive.schemaVersion).toBe(5);
+    const firstAccount = phaseFive.accounts.create({
+      displayName: 'Legacy mapping account',
+      accountAlias: 'legacy-mapping',
+      broker: null,
+      server: null,
+      platform: 'manual',
+      environment: 'live',
+      baseCurrency: 'USD',
+      startingBalanceMicros: 10_000_000_000,
+    });
+    const secondAccount = phaseFive.accounts.create({
+      displayName: 'Ambiguous legacy account',
+      accountAlias: 'legacy-mapping-2',
+      broker: null,
+      server: null,
+      platform: 'manual',
+      environment: 'live',
+      baseCurrency: 'USD',
+      startingBalanceMicros: 10_000_000_000,
+    });
+    const sourceId = '00000000-0000-4000-8000-000000000001';
+    const firstMappingId = '00000000-0000-4000-8000-000000000002';
+    const secondMappingId = '00000000-0000-4000-8000-000000000003';
+    phaseFive.db
+      .prepare(
+        `INSERT INTO integration_sources
+          (id, source_type, display_name, platform, status, is_enabled)
+         VALUES (?, 'mt5_riskpilot', 'RiskPilot MT5 (read-only)', 'MetaTrader5', 'disabled', 0)`,
+      )
+      .run(sourceId);
+    // The same legacy alias maps to two different accounts under different brokers. The
+    // migration must preserve both rows and leave them unmapped rather than guessing.
+    phaseFive.db
+      .prepare(
+        `INSERT INTO integration_account_maps
+          (id, source_id, broker, server, account_alias, account_id)
+         VALUES (?, ?, 'BrokerName', 'BrokerServer', 'Legacy-Account', ?)`,
+      )
+      .run(firstMappingId, sourceId, firstAccount.id);
+    phaseFive.db
+      .prepare(
+        `INSERT INTO integration_account_maps
+          (id, source_id, broker, server, account_alias, account_id)
+         VALUES (?, ?, 'AnotherBroker', 'AnotherServer', 'Legacy-Account', ?)`,
+      )
+      .run(secondMappingId, sourceId, secondAccount.id);
+    phaseFive.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0006_account_fingerprint_mapping.up.sql'),
+      join(phaseMigrations, '0006_account_fingerprint_mapping.up.sql'),
+    );
+    const phaseSix = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseSix.schemaVersion).toBe(6);
+    expect(phaseSix.appliedMigrations).toEqual([6]);
+
+    const mappings = phaseSix.db
+      .prepare(
+        `SELECT id, broker, server, account_alias, account_fingerprint, account_id
+         FROM integration_account_maps ORDER BY id`,
+      )
+      .all() as Array<{
+      id: string;
+      broker: string;
+      server: string;
+      account_alias: string;
+      account_fingerprint: string | null;
+      account_id: string;
+    }>;
+    expect(mappings).toEqual([
+      {
+        id: firstMappingId,
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        account_alias: 'Legacy-Account',
+        account_fingerprint: null,
+        account_id: firstAccount.id,
+      },
+      {
+        id: secondMappingId,
+        broker: 'AnotherBroker',
+        server: 'AnotherServer',
+        account_alias: 'Legacy-Account',
+        account_fingerprint: null,
+        account_id: secondAccount.id,
+      },
+    ]);
+
+    const eventColumns = phaseSix.db.prepare('PRAGMA table_info(ea_events)').all() as {
+      name: string;
+    }[];
+    expect(eventColumns.map((column) => column.name)).toContain('account_fingerprint');
+    const indexes = phaseSix.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all() as { name: string }[];
+    expect(indexes.map((row) => row.name)).toContain('ux_integration_account_map_fingerprint');
+    expect(phaseSix.db.pragma('foreign_key_check')).toEqual([]);
+    expect(phaseSix.db.pragma('integrity_check', { simple: true })).toBe('ok');
+    phaseSix.db.close();
   });
 
   it('creates the data root and database with restrictive POSIX permissions', () => {
