@@ -80,6 +80,10 @@ export const IPC_CHANNELS = {
   integrationRetryRejected: 'integration:retry-rejected',
   integrationEvents: 'integration:events',
   integrationOpenOutboxFolder: 'integration:open-outbox-folder',
+  accountStorageSnapshot: 'account-storage:snapshot',
+  accountStorageCreateNew: 'account-storage:create-new',
+  accountStorageAttachExisting: 'account-storage:attach-existing',
+  accountStorageVerify: 'account-storage:verify',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

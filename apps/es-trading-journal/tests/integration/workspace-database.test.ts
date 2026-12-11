@@ -62,8 +62,8 @@ describe('workspace database bootstrap', () => {
     const root = tempRoot();
     const first = openWorkspace(root);
 
-    expect(first.schemaVersion).toBe(1);
-    expect(first.appliedMigrations).toEqual([1]);
+    expect(first.schemaVersion).toBe(2);
+    expect(first.appliedMigrations).toEqual([1, 2]);
     expect(first.preferenceImport).toMatchObject({
       status: 'completed',
       parity: true,
@@ -78,10 +78,11 @@ describe('workspace database bootstrap', () => {
         'workspace_settings',
         'account_storage',
         'account_storage_history',
+        'account_database_paths',
       ]),
     );
     expect(first.meta.get('app_version')).toBe('test');
-    expect(first.meta.get('workspace_schema_version')).toBe('1');
+    expect(first.meta.get('workspace_schema_version')).toBe('2');
     expect(statSync(join(root, 'workspace.db')).mode & 0o777).toBe(0o600);
 
     const accountId = uuidv7();
@@ -91,7 +92,7 @@ describe('workspace database bootstrap', () => {
     openWorkspaces.pop();
 
     const second = openWorkspace(root);
-    expect(second.schemaVersion).toBe(1);
+    expect(second.schemaVersion).toBe(2);
     expect(second.appliedMigrations).toEqual([]);
     expect(second.preferences.get('language')).toBe('"fa"');
     expect(second.accounts.get(accountId)).toMatchObject({
@@ -331,8 +332,13 @@ describe('workspace migrations', () => {
         name: 'workspace_registry',
         checksum: expect.stringMatching(/^[a-f0-9]{64}$/),
       },
+      {
+        version: 2,
+        name: 'account_database_paths',
+        checksum: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
     ]);
-    expect(workspace.db.pragma('user_version', { simple: true })).toBe(1);
+    expect(workspace.db.pragma('user_version', { simple: true })).toBe(2);
     expect(workspace.db.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(workspace.db.pragma('secure_delete', { simple: true })).toBe(1);
   });

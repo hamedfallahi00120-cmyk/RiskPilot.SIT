@@ -16,7 +16,8 @@ export type AccountDatabaseErrorCode =
   | 'ACCOUNT_DB_INTEGRITY_FAILED'
   | 'ACCOUNT_DB_OPEN_FAILED'
   | 'ACCOUNT_DB_ALREADY_OPEN'
-  | 'ACCOUNT_DB_PATH_IN_USE';
+  | 'ACCOUNT_DB_PATH_IN_USE'
+  | 'ACCOUNT_DB_LOCKED';
 
 /**
  * A fail-closed account database failure. The code is the status callers switch on; the

@@ -5,6 +5,7 @@ import type { EvidenceBridge, PsychologyBridge, ReviewBridge } from './review-ip
 import type { AnalyticsBridge } from './analytics-ipc';
 import type { DataManagementBridge } from './data-management-types';
 import type { IntegrationBridge } from './integration-types';
+import type { AccountStorageBridge } from './account-storage-types';
 
 export interface AppInfo {
   appVersion: string;
@@ -42,6 +43,7 @@ export interface EsJournalBridge {
   analytics: AnalyticsBridge;
   dataManagement: DataManagementBridge;
   integration: IntegrationBridge;
+  accountStorage: AccountStorageBridge;
   ping(): Promise<{ ok: true; atUtc: string }>;
 }
 
