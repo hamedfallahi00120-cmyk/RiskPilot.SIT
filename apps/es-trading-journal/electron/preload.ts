@@ -165,6 +165,7 @@ const bridge: EsJournalBridge = {
     attachExisting: (accountId) =>
       invokeResult(IPC_CHANNELS.accountStorageAttachExisting, { accountId }),
     verify: (accountId) => invokeResult(IPC_CHANNELS.accountStorageVerify, { accountId }),
+    move: (accountId) => invokeResult(IPC_CHANNELS.accountStorageMove, { accountId }),
   },
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.ping),
 };

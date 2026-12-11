@@ -16,6 +16,31 @@ export interface AccountStorageAccountView {
   lastVerifiedAtUtc: string | null;
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
+  /**
+   * The original file retained after the most recent completed move. It is never deleted by
+   * the application; the owner removes it explicitly.
+   */
+  retainedSourcePath: string | null;
+}
+
+export interface AccountStorageMoveResult {
+  account: AccountStorageAccountView;
+  moveId: string;
+  sourcePath: string;
+  targetPath: string;
+  safetyCopyPath: string;
+  retainedSourcePath: string;
+}
+
+export interface AccountStorageRecoveryEntry {
+  accountId: string;
+  moveId: string;
+  action: 'completed' | 'rolled_back' | 'abandoned';
+  message: string;
+}
+
+export interface AccountStorageRecoveryReport {
+  recovered: AccountStorageRecoveryEntry[];
 }
 
 /**
@@ -41,4 +66,6 @@ export interface AccountStorageBridge {
   attachExisting(accountId: string): Promise<AccountStorageAccountView | null>;
   /** Verifies the already registered database without replacing it. */
   verify(accountId: string): Promise<AccountStorageAccountView>;
+  /** Opens a native save dialog, then moves one account database and retains the source. */
+  move(accountId: string): Promise<AccountStorageMoveResult | null>;
 }

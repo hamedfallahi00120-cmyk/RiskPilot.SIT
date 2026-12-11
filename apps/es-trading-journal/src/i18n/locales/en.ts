@@ -1302,11 +1302,13 @@ export const en = {
     create: 'Create new database',
     attach: 'Attach existing',
     verify: 'Verify now',
+    move: 'Move database…',
     notRegistered: 'Not registered',
     empty: 'No trading accounts yet. Create an account first.',
     evidenceRoot: 'Evidence root',
     backupRoot: 'Backup root',
     outboxPath: 'JSONL outbox path',
+    retainedSource: 'Original database retained at {{path}}',
     status: {
       verified: 'Verified',
       unverified: 'Unverified',
@@ -1318,6 +1320,8 @@ export const en = {
     toastCreate: 'Account database created and verified.',
     toastAttach: 'Account database attached and verified.',
     toastVerify: 'Account database verified.',
+    toastMove:
+      'Account database moved and verified. The original file was retained and was not deleted.',
     toastActionFailed: 'The account storage action could not be completed.',
     toastLoadFailed: 'Account storage status could not be loaded.',
   },

@@ -270,15 +270,29 @@ async function bootstrap(): Promise<void> {
   registerDataManagementIpcHandlers(runtime);
   registerIntegrationIpcHandlers(runtime);
   accountRuntimes = new AccountRuntimeRegistry();
-  registerAccountStorageIpcHandlers(
-    new AccountStorageService({
-      journal: runtime,
-      workspace,
-      migrationsDir: resolveMigrationsDir(),
-      runtimeRegistry: accountRuntimes,
-      integration: new IntegrationRepository(runtime.db),
-    }),
-  );
+  const accountStorage = new AccountStorageService({
+    journal: runtime,
+    workspace,
+    migrationsDir: resolveMigrationsDir(),
+    runtimeRegistry: accountRuntimes,
+    integration: new IntegrationRepository(runtime.db),
+  });
+  try {
+    const recovery = accountStorage.recoverInterruptedMoves();
+    if (recovery.recovered.length > 0) {
+      runtime.audit.record({
+        action: 'account_storage.move.recovered',
+        entityType: 'account_database',
+        details: recovery,
+      });
+    }
+  } catch (error) {
+    const message = redactText(
+      error instanceof Error ? error.message : 'Unknown account storage recovery error',
+    );
+    console.error(`[account-storage] ${message}`);
+  }
+  registerAccountStorageIpcHandlers(accountStorage);
   startIntegrationPolling(runtime);
   createWindow(initialPreferences);
 
