@@ -927,6 +927,260 @@ describe('MT5 read-only integration service', () => {
     });
   });
 
+  it('keeps identical MT5 tickets independent per account and fails closed on a cross-account reference', () => {
+    const primary = runtime.accounts.list().find((row) => row.accountAlias === 'MT5-USD');
+    if (!primary) throw new Error('Expected the fixture account.');
+    const secondary = runtime.accounts.create({
+      displayName: 'MT5 Second',
+      accountAlias: 'MT5-USD-2',
+      broker: 'BrokerName2',
+      server: 'BrokerServer2',
+      platform: 'MetaTrader5',
+      environment: 'live',
+      baseCurrency: 'USD',
+    });
+    runtime.integration.saveAccountMapping({
+      broker: 'BrokerName2',
+      server: 'BrokerServer2',
+      accountAlias: 'RiskPilot-Account-2',
+      accountId: secondary.id,
+    });
+
+    const accountA = {
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Account',
+      accountFingerprint: null,
+      currency: 'USD',
+    };
+    const accountB = {
+      broker: 'BrokerName2',
+      server: 'BrokerServer2',
+      accountAlias: 'RiskPilot-Account-2',
+      accountFingerprint: null,
+      currency: 'USD',
+    };
+
+    const entryA = dealEvent({
+      occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      account: accountA,
+      deal: dealPayload({
+        ticket: '1001',
+        orderTicket: '9001',
+        positionTicket: '7001',
+        side: 'buy',
+        entry: 'in',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_000_000_000,
+        commissionMicros: 2_000_000,
+        feeMicros: 1_000_000,
+        profitMicros: 0,
+        occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      }),
+      position: positionPayload({ occurredAtUtc: '2026-12-05T08:30:00.000Z' }),
+    });
+    const exitA = dealEvent({
+      occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      account: accountA,
+      deal: dealPayload({
+        ticket: '1002',
+        orderTicket: '9002',
+        positionTicket: '7001',
+        side: 'sell',
+        entry: 'out',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_010_000_000,
+        commissionMicros: 1_000_000,
+        feeMicros: 0,
+        profitMicros: 1_000_000,
+        occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      }),
+      position: positionPayload({
+        status: 'closed',
+        volumeClosedMicros: 1_000_000,
+        occurredAtUtc: '2026-12-05T09:00:00.000Z',
+      }),
+    });
+    const entryB = dealEvent({
+      occurredAtUtc: '2026-12-05T08:31:00.000Z',
+      account: accountB,
+      deal: dealPayload({
+        ticket: '1001',
+        orderTicket: '9001',
+        positionTicket: '7001',
+        side: 'buy',
+        entry: 'in',
+        volumeMicros: 2_000_000,
+        priceMicros: 6_100_000_000,
+        commissionMicros: 4_000_000,
+        feeMicros: 2_000_000,
+        profitMicros: 0,
+        occurredAtUtc: '2026-12-05T08:31:00.000Z',
+      }),
+      position: positionPayload({
+        volumeInitialMicros: 2_000_000,
+        volumeCurrentMicros: 2_000_000,
+        entryPriceMicros: 6_100_000_000,
+        occurredAtUtc: '2026-12-05T08:31:00.000Z',
+      }),
+    });
+    const exitB = dealEvent({
+      occurredAtUtc: '2026-12-05T09:01:00.000Z',
+      account: accountB,
+      deal: dealPayload({
+        ticket: '1002',
+        orderTicket: '9002',
+        positionTicket: '7001',
+        side: 'sell',
+        entry: 'out',
+        volumeMicros: 2_000_000,
+        priceMicros: 6_120_000_000,
+        commissionMicros: 2_000_000,
+        feeMicros: 0,
+        profitMicros: 4_000_000,
+        occurredAtUtc: '2026-12-05T09:01:00.000Z',
+      }),
+      position: positionPayload({
+        status: 'closed',
+        volumeInitialMicros: 2_000_000,
+        volumeClosedMicros: 2_000_000,
+        entryPriceMicros: 6_100_000_000,
+        exitPriceMicros: 6_120_000_000,
+        occurredAtUtc: '2026-12-05T09:01:00.000Z',
+      }),
+    });
+    const orderA = orderEvent({
+      occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      account: accountA,
+      order: orderPayload({ ticket: '9001', positionTicket: '7001' }),
+    });
+    const orderB = orderEvent({
+      occurredAtUtc: '2026-12-05T08:31:00.000Z',
+      account: accountB,
+      order: orderPayload({ ticket: '9001', positionTicket: '7001' }),
+    });
+
+    const lines = [entryA, exitA, entryB, exitB, orderA, orderB].map(eventLine);
+    writeEvents('events.jsonl', lines);
+    const result = runtime.integration.scan();
+    expect(result.run.eventsRejected).toBe(0);
+    expect(result.run.eventsApplied).toBe(6);
+
+    const positions = runtime.db
+      .prepare(
+        `SELECT id, account_id, quantity_opened_micros, quantity_closed_micros, net_pnl_micros
+         FROM positions WHERE external_position_id = '7001' ORDER BY account_id`,
+      )
+      .all() as Array<{
+      id: string;
+      account_id: string;
+      quantity_opened_micros: number;
+      quantity_closed_micros: number;
+      net_pnl_micros: number | null;
+    }>;
+    expect(positions).toHaveLength(2);
+    const positionA = positions.find((row) => row.account_id === primary.id);
+    const positionB = positions.find((row) => row.account_id === secondary.id);
+    expect(positionA).toMatchObject({
+      quantity_opened_micros: 1_000_000,
+      quantity_closed_micros: 1_000_000,
+    });
+    expect(positionB).toMatchObject({
+      quantity_opened_micros: 2_000_000,
+      quantity_closed_micros: 2_000_000,
+    });
+    expect(positionA?.net_pnl_micros).not.toBe(positionB?.net_pnl_micros);
+
+    const deals = runtime.db
+      .prepare(
+        `SELECT account_id, external_deal_id, quantity_micros, realized_pnl_micros
+         FROM deals WHERE external_position_id = '7001' ORDER BY account_id, external_deal_id`,
+      )
+      .all() as Array<{
+      account_id: string;
+      external_deal_id: string;
+      quantity_micros: number;
+      realized_pnl_micros: number | null;
+    }>;
+    expect(deals).toHaveLength(4);
+    expect(deals.filter((row) => row.account_id === primary.id)).toMatchObject([
+      { external_deal_id: '1001', quantity_micros: 1_000_000 },
+      { external_deal_id: '1002', quantity_micros: 1_000_000, realized_pnl_micros: 1_000_000 },
+    ]);
+    expect(deals.filter((row) => row.account_id === secondary.id)).toMatchObject([
+      { external_deal_id: '1001', quantity_micros: 2_000_000 },
+      { external_deal_id: '1002', quantity_micros: 2_000_000, realized_pnl_micros: 4_000_000 },
+    ]);
+
+    const executions = runtime.db
+      .prepare(
+        `SELECT account_id, external_deal_id FROM executions
+         WHERE external_deal_id IN ('1001','1002') ORDER BY account_id, external_deal_id`,
+      )
+      .all() as Array<{ account_id: string; external_deal_id: string }>;
+    expect(executions).toHaveLength(4);
+
+    const orders = runtime.db
+      .prepare(
+        `SELECT account_id, external_order_id FROM orders
+         WHERE external_order_id = '9001' ORDER BY account_id`,
+      )
+      .all() as Array<{ account_id: string; external_order_id: string }>;
+    expect(orders).toEqual([
+      { account_id: primary.id, external_order_id: '9001' },
+      { account_id: secondary.id, external_order_id: '9001' },
+    ]);
+
+    writeEvents('events-repeat.jsonl', lines);
+    const rescan = runtime.integration.scan();
+    expect(rescan.run.eventsDuplicate).toBe(6);
+    expect(
+      runtime.db.prepare('SELECT COUNT(*) AS count FROM deals').get() as { count: number },
+    ).toEqual({ count: 4 });
+    expect(
+      runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
+    ).toEqual({ count: 2 });
+
+    const third = runtime.accounts.create({
+      displayName: 'MT5 Third',
+      accountAlias: 'MT5-USD-3',
+      broker: 'BrokerName3',
+      server: 'BrokerServer3',
+      platform: 'MetaTrader5',
+      environment: 'live',
+      baseCurrency: 'USD',
+    });
+    runtime.integration.saveAccountMapping({
+      broker: 'BrokerName3',
+      server: 'BrokerServer3',
+      accountAlias: 'RiskPilot-Account-3',
+      accountId: third.id,
+    });
+    const conflict = orderEvent({
+      occurredAtUtc: '2026-12-05T10:00:00.000Z',
+      account: {
+        broker: 'BrokerName3',
+        server: 'BrokerServer3',
+        accountAlias: 'RiskPilot-Account-3',
+        accountFingerprint: null,
+        currency: 'USD',
+      },
+      order: orderPayload({ ticket: '9001', positionTicket: '7001' }),
+    });
+    writeEvents('conflict.jsonl', [eventLine(conflict)]);
+    const conflictResult = runtime.integration.scan();
+    expect(conflictResult.run.eventsRejected).toBe(1);
+    const conflictError = runtime.db
+      .prepare('SELECT last_error FROM ea_event_processing ORDER BY rowid DESC LIMIT 1')
+      .get() as { last_error: string | null };
+    expect(conflictError.last_error).toContain('ACCOUNT_IDENTITY_CONFLICT');
+    expect(
+      runtime.db
+        .prepare('SELECT COUNT(*) AS count FROM orders WHERE account_id = ?')
+        .get(third.id) as { count: number },
+    ).toEqual({ count: 0 });
+  });
+
   it('blocks mapping the MT5 source to a futures instrument', () => {
     const futures = runtime.instruments
       .list()
