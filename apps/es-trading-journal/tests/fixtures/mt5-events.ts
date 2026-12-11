@@ -9,6 +9,7 @@ const ACCOUNT = {
   broker: 'BrokerName',
   server: 'BrokerServer',
   accountAlias: 'RiskPilot-Account',
+  accountFingerprint: null,
   currency: 'USD',
 };
 
@@ -161,6 +162,9 @@ function toWire(event: IntegrationEventEnvelope) {
       broker: event.account.broker,
       server: event.account.server,
       account_alias: event.account.accountAlias,
+      ...(event.account.accountFingerprint
+        ? { account_fingerprint: event.account.accountFingerprint }
+        : {}),
       currency: event.account.currency,
     },
     instrument: {

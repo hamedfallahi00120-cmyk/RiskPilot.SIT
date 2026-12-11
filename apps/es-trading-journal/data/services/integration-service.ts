@@ -13,6 +13,7 @@ import {
   redactText,
 } from '@domain/integration/redact';
 import type {
+  IntegrationAccountMappingRecord,
   IntegrationEventEnvelope,
   ImportRunMode,
   IntegrationReconcileResult,
@@ -24,6 +25,7 @@ import type {
 import type { AssetClass, InstrumentSpec, PositionSide } from '@domain/trading/types';
 import { uuidv7 } from '@domain/trading/uuid';
 import {
+  ACCOUNT_FINGERPRINT_PATTERN,
   integrationEventQuerySchema,
   parseIntegrationEventLine,
 } from '@shared/integration-schemas';
@@ -236,6 +238,7 @@ export class IntegrationService {
     broker: string;
     server: string;
     accountAlias: string;
+    accountFingerprint?: string | null;
     accountId: string;
   }): IntegrationStatusSnapshot {
     const source = this.deps.integration.ensureSource();
@@ -252,12 +255,54 @@ export class IntegrationService {
         { accountId: 'Choose a non-demo account.' },
       );
     }
-    this.deps.integration.upsertAccountMapping(source.id, input);
+    const accountFingerprint = input.accountFingerprint ?? null;
+    if (accountFingerprint !== null && !ACCOUNT_FINGERPRINT_PATTERN.test(accountFingerprint)) {
+      throw new ServiceError(
+        'VALIDATION_FAILED',
+        'The account fingerprint is not a valid mt5fp1 value.',
+        { accountFingerprint: 'Use the canonical mt5fp1_ fingerprint emitted by RiskPilot.' },
+      );
+    }
+    const byFingerprint = accountFingerprint
+      ? this.deps.integration.findAccountMappingsByFingerprint(source.id, accountFingerprint)
+      : [];
+    if (byFingerprint.length > 1) {
+      throw new ServiceError(
+        'INTEGRATION_MAPPING_CONFLICT',
+        'The account fingerprint already resolves to more than one mapping.',
+        { accountFingerprint: 'Resolve the duplicate mapping before saving.' },
+      );
+    }
+    const byAlias = this.deps.integration.findAccountMapping(
+      source.id,
+      input.broker,
+      input.server,
+      input.accountAlias,
+    );
+    if (accountFingerprint && byFingerprint[0] && byAlias && byFingerprint[0].id !== byAlias.id) {
+      throw new ServiceError(
+        'INTEGRATION_MAPPING_CONFLICT',
+        'The account alias is already mapped to a different fingerprint.',
+        { accountAlias: 'Choose a different alias or remove the existing mapping.' },
+      );
+    }
+    if (
+      accountFingerprint &&
+      byAlias?.accountFingerprint &&
+      byAlias.accountFingerprint !== accountFingerprint
+    ) {
+      throw new ServiceError(
+        'INTEGRATION_MAPPING_CONFLICT',
+        'The account alias is already bound to a different fingerprint.',
+        { accountAlias: 'Choose a different alias or remove the existing mapping.' },
+      );
+    }
+    this.deps.integration.upsertAccountMapping(source.id, { ...input, accountFingerprint });
     this.deps.audit.record({
       action: 'integration.account-map.save',
       entityType: 'integration_source',
       entityId: source.id,
-      details: { accountId: input.accountId },
+      details: { accountId: input.accountId, hasFingerprint: accountFingerprint !== null },
     });
     return this.status();
   }
@@ -615,6 +660,7 @@ export class IntegrationService {
             broker: event.account.broker,
             server: event.account.server,
             accountAlias: event.account.accountAlias,
+            accountFingerprint: event.account.accountFingerprint,
             symbol: event.instrument.symbol,
             assetClass: event.instrument.assetClass,
             revision: event.revision,
@@ -808,6 +854,48 @@ export class IntegrationService {
     return firstError;
   }
 
+  private resolveAccountMapping(
+    sourceId: string,
+    event: IntegrationEventEnvelope,
+  ): { mapping: IntegrationAccountMappingRecord } | { errorCode: string; message: string } {
+    const fingerprint = event.account.accountFingerprint;
+    if (fingerprint) {
+      const matches = this.deps.integration.findAccountMappingsByFingerprint(sourceId, fingerprint);
+      if (matches.length === 0) {
+        return {
+          errorCode: 'UNMAPPED_ACCOUNT',
+          message: 'The MT5 account fingerprint is not mapped to a journal account.',
+        };
+      }
+      if (matches.length > 1) {
+        return {
+          errorCode: 'AMBIGUOUS_ACCOUNT_FINGERPRINT',
+          message: 'The MT5 account fingerprint resolves to more than one journal account mapping.',
+        };
+      }
+      return { mapping: matches[0]! };
+    }
+    const matches = this.deps.integration.findAccountMappingsByAlias(
+      sourceId,
+      event.account.accountAlias,
+    );
+    const accountIds = new Set(matches.map((mapping) => mapping.accountId));
+    if (accountIds.size === 0) {
+      return {
+        errorCode: 'UNMAPPED_ACCOUNT',
+        message: 'The MT5 account alias is not mapped to a journal account.',
+      };
+    }
+    if (accountIds.size > 1) {
+      return {
+        errorCode: 'AMBIGUOUS_LEGACY_ACCOUNT',
+        message:
+          'The legacy MT5 account alias maps to more than one journal account; add an account fingerprint mapping.',
+      };
+    }
+    return { mapping: matches[0]! };
+  }
+
   private processEvent(
     source: IntegrationSourceRecord,
     eventRowId: string,
@@ -821,19 +909,11 @@ export class IntegrationService {
           `Unsupported schema version ${event.schemaVersion}.`,
         );
       }
-      const accountMap = this.deps.integration.findAccountMapping(
-        source.id,
-        event.account.broker,
-        event.account.server,
-        event.account.accountAlias,
-      );
-      if (!accountMap) {
-        return rejected(
-          'UNMAPPED_ACCOUNT',
-          'The MT5 account alias is not mapped to a journal account.',
-        );
+      const resolved = this.resolveAccountMapping(source.id, event);
+      if ('errorCode' in resolved) {
+        return rejected(resolved.errorCode, resolved.message);
       }
-      const account = this.deps.accounts.get(accountMap.accountId);
+      const account = this.deps.accounts.get(resolved.mapping.accountId);
       if (!account) {
         return rejected('ACCOUNT_NOT_FOUND', 'The mapped journal account no longer exists.');
       }

@@ -11,6 +11,7 @@ import type { IntegrationBridge } from '@shared/integration-types';
 
 const SOURCE_ID = 'preview-mt5-source';
 const OUTBOX = 'preview://in-memory-outbox (not persisted)';
+const PREVIEW_FINGERPRINT = 'mt5fp1_e84Fnw2MPUu0vLxz4XhMZVVqlVMpKiXouE0-21-4QPU';
 
 function source(): IntegrationSourceRecord {
   const now = new Date().toISOString();
@@ -57,6 +58,7 @@ export function createPreviewIntegration(): IntegrationBridge {
             broker: 'BrokerName',
             server: 'BrokerServer',
             accountAlias: 'RiskPilot-Account',
+            accountFingerprint: PREVIEW_FINGERPRINT,
             count: 1,
           },
         ];
@@ -120,6 +122,7 @@ export function createPreviewIntegration(): IntegrationBridge {
       broker: 'BrokerName',
       server: 'BrokerServer',
       accountAlias: 'RiskPilot-Account',
+      accountFingerprint: PREVIEW_FINGERPRINT,
       symbol: 'US500.i',
       assetClass: 'index_cfd',
       externalId: 'preview-deal-1',
@@ -176,13 +179,28 @@ export function createPreviewIntegration(): IntegrationBridge {
       return snapshot();
     },
     saveAccountMapping: async (input) => {
+      const accountFingerprint = input.accountFingerprint ?? null;
       const existing = accountMappings.find(
         (mapping) =>
-          mapping.broker === input.broker &&
-          mapping.server === input.server &&
-          mapping.accountAlias === input.accountAlias,
+          (accountFingerprint !== null && mapping.accountFingerprint === accountFingerprint) ||
+          (mapping.broker === input.broker &&
+            mapping.server === input.server &&
+            mapping.accountAlias === input.accountAlias),
       );
-      if (!existing) {
+      if (existing) {
+        accountMappings = accountMappings.map((mapping) =>
+          mapping.id === existing.id
+            ? {
+                ...mapping,
+                broker: input.broker,
+                server: input.server,
+                accountAlias: input.accountAlias,
+                accountFingerprint: accountFingerprint ?? mapping.accountFingerprint,
+                accountId: input.accountId,
+              }
+            : mapping,
+        );
+      } else {
         accountMappings = [
           ...accountMappings,
           {
@@ -191,6 +209,7 @@ export function createPreviewIntegration(): IntegrationBridge {
             broker: input.broker,
             server: input.server,
             accountAlias: input.accountAlias,
+            accountFingerprint,
             accountId: input.accountId,
             createdAtUtc: new Date().toISOString(),
           },

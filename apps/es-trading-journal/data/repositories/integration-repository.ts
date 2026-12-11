@@ -49,6 +49,7 @@ interface AccountMapRow {
   broker: string;
   server: string;
   account_alias: string;
+  account_fingerprint: string | null;
   account_id: string;
   created_at_utc: string;
 }
@@ -72,6 +73,7 @@ interface EventRow {
   broker: string | null;
   server: string | null;
   account_alias: string | null;
+  account_fingerprint: string | null;
   symbol: string | null;
   asset_class: AssetClass | null;
   external_id: string | null;
@@ -177,6 +179,7 @@ export interface InsertEventInput {
   broker: string;
   server: string;
   accountAlias: string;
+  accountFingerprint: string | null;
   symbol: string;
   assetClass: AssetClass;
   revision: number;
@@ -256,6 +259,7 @@ function accountMapFromRow(row: AccountMapRow): IntegrationAccountMappingRecord 
     broker: row.broker,
     server: row.server,
     accountAlias: row.account_alias,
+    accountFingerprint: row.account_fingerprint,
     accountId: row.account_id,
     createdAtUtc: row.created_at_utc,
   };
@@ -283,6 +287,7 @@ function eventFromRow(row: EventRow): IntegrationEventRecord {
     broker: row.broker,
     server: row.server,
     accountAlias: row.account_alias,
+    accountFingerprint: row.account_fingerprint,
     symbol: row.symbol,
     assetClass: row.asset_class,
     externalId: row.external_id,
@@ -437,8 +442,10 @@ export class IntegrationRepository {
   listAccountMappings(sourceId: string): IntegrationAccountMappingRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, source_id, broker, server, account_alias, account_id, created_at_utc
-         FROM integration_account_maps WHERE source_id = ? ORDER BY account_alias COLLATE NOCASE`,
+        `SELECT id, source_id, broker, server, account_alias, account_fingerprint, account_id,
+                created_at_utc
+         FROM integration_account_maps WHERE source_id = ?
+         ORDER BY account_alias COLLATE NOCASE, account_fingerprint`,
       )
       .all(sourceId) as AccountMapRow[];
     return rows.map(accountMapFromRow);
@@ -452,7 +459,8 @@ export class IntegrationRepository {
   ): IntegrationAccountMappingRecord | null {
     const row = this.db
       .prepare(
-        `SELECT id, source_id, broker, server, account_alias, account_id, created_at_utc
+        `SELECT id, source_id, broker, server, account_alias, account_fingerprint, account_id,
+                created_at_utc
          FROM integration_account_maps
          WHERE source_id = ? AND broker = ? AND server = ? AND account_alias = ?`,
       )
@@ -460,33 +468,94 @@ export class IntegrationRepository {
     return row ? accountMapFromRow(row) : null;
   }
 
+  findAccountMappingsByFingerprint(
+    sourceId: string,
+    accountFingerprint: string,
+  ): IntegrationAccountMappingRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, source_id, broker, server, account_alias, account_fingerprint, account_id,
+                created_at_utc
+         FROM integration_account_maps
+         WHERE source_id = ? AND account_fingerprint = ?
+         ORDER BY created_at_utc`,
+      )
+      .all(sourceId, accountFingerprint) as AccountMapRow[];
+    return rows.map(accountMapFromRow);
+  }
+
+  findAccountMappingsByAlias(
+    sourceId: string,
+    accountAlias: string,
+  ): IntegrationAccountMappingRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, source_id, broker, server, account_alias, account_fingerprint, account_id,
+                created_at_utc
+         FROM integration_account_maps
+         WHERE source_id = ? AND account_alias = ?
+         ORDER BY created_at_utc`,
+      )
+      .all(sourceId, accountAlias) as AccountMapRow[];
+    return rows.map(accountMapFromRow);
+  }
+
   upsertAccountMapping(
     sourceId: string,
-    input: { broker: string; server: string; accountAlias: string; accountId: string },
+    input: {
+      broker: string;
+      server: string;
+      accountAlias: string;
+      accountFingerprint?: string | null;
+      accountId: string;
+    },
   ): IntegrationAccountMappingRecord {
-    const existing = this.findAccountMapping(
+    const accountFingerprint = input.accountFingerprint ?? null;
+    const byFingerprint = accountFingerprint
+      ? (this.findAccountMappingsByFingerprint(sourceId, accountFingerprint)[0] ?? null)
+      : null;
+    const byAlias = this.findAccountMapping(
       sourceId,
       input.broker,
       input.server,
       input.accountAlias,
     );
+    const existing = byFingerprint ?? byAlias;
     if (existing) {
+      const nextFingerprint = accountFingerprint ?? existing.accountFingerprint;
       this.db
         .prepare(
-          `UPDATE integration_account_maps SET account_id = ?,
-             updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
+          `UPDATE integration_account_maps
+           SET broker = ?, server = ?, account_alias = ?, account_fingerprint = ?, account_id = ?,
+               updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE id = ?`,
         )
-        .run(input.accountId, existing.id);
+        .run(
+          input.broker,
+          input.server,
+          input.accountAlias,
+          nextFingerprint,
+          input.accountId,
+          existing.id,
+        );
       return this.findAccountMapping(sourceId, input.broker, input.server, input.accountAlias)!;
     }
     const id = uuidv7();
     this.db
       .prepare(
         `INSERT INTO integration_account_maps
-          (id, source_id, broker, server, account_alias, account_id)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+          (id, source_id, broker, server, account_alias, account_fingerprint, account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, sourceId, input.broker, input.server, input.accountAlias, input.accountId);
+      .run(
+        id,
+        sourceId,
+        input.broker,
+        input.server,
+        input.accountAlias,
+        accountFingerprint,
+        input.accountId,
+      );
     return this.findAccountMapping(sourceId, input.broker, input.server, input.accountAlias)!;
   }
 
@@ -573,8 +642,9 @@ export class IntegrationRepository {
           `INSERT INTO ea_events
             (id, event_id, source_id, event_type, schema_version, external_id, occurred_at_utc,
              received_at_utc, idempotency_key, raw_payload_json, payload_sha256, source_version,
-             broker, server, account_alias, symbol, asset_class, revision, supersedes_event_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             broker, server, account_alias, account_fingerprint, symbol, asset_class, revision,
+             supersedes_event_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -592,6 +662,7 @@ export class IntegrationRepository {
           input.broker,
           input.server,
           input.accountAlias,
+          input.accountFingerprint,
           input.symbol,
           input.assetClass,
           input.revision,
@@ -721,9 +792,10 @@ export class IntegrationRepository {
     const rows = this.db
       .prepare(
         `SELECT e.id, e.event_id, e.event_type, e.schema_version, e.revision, e.source_version,
-                e.broker, e.server, e.account_alias, e.symbol, e.asset_class, e.external_id,
-                e.occurred_at_utc, e.received_at_utc, e.idempotency_key, e.payload_sha256,
-                p.status, p.last_error, p.attempts, p.applied_entity_type, p.applied_entity_id
+                e.broker, e.server, e.account_alias, e.account_fingerprint, e.symbol,
+                e.asset_class, e.external_id, e.occurred_at_utc, e.received_at_utc,
+                e.idempotency_key, e.payload_sha256, p.status, p.last_error, p.attempts,
+                p.applied_entity_type, p.applied_entity_id
          FROM ea_events e
          JOIN ea_event_processing p ON p.event_id = e.id
          WHERE ${where.join(' AND ')}
@@ -778,31 +850,40 @@ export class IntegrationRepository {
     return rows.map((row) => row.id);
   }
 
-  listUnmappedAccounts(
-    sourceId: string,
-  ): Array<{ broker: string; server: string; accountAlias: string; count: number }> {
+  listUnmappedAccounts(sourceId: string): Array<{
+    broker: string;
+    server: string;
+    accountAlias: string;
+    accountFingerprint: string | null;
+    count: number;
+  }> {
     const rows = this.db
       .prepare(
-        `SELECT e.broker, e.server, e.account_alias, COUNT(*) AS count
+        `SELECT e.broker, e.server, e.account_alias, e.account_fingerprint, COUNT(*) AS count
          FROM ea_events e
          LEFT JOIN integration_account_maps m
-           ON m.source_id = e.source_id AND m.broker = e.broker
-          AND m.server = e.server AND m.account_alias = e.account_alias
+           ON m.source_id = e.source_id
+          AND (
+            (e.account_fingerprint IS NOT NULL AND m.account_fingerprint = e.account_fingerprint)
+            OR (e.account_fingerprint IS NULL AND m.account_alias = e.account_alias)
+          )
          WHERE e.source_id = ? AND e.broker IS NOT NULL AND e.server IS NOT NULL
            AND e.account_alias IS NOT NULL AND m.id IS NULL
-         GROUP BY e.broker, e.server, e.account_alias
-         ORDER BY e.account_alias COLLATE NOCASE`,
+         GROUP BY e.broker, e.server, e.account_alias, e.account_fingerprint
+         ORDER BY e.account_alias COLLATE NOCASE, e.account_fingerprint`,
       )
       .all(sourceId) as Array<{
       broker: string;
       server: string;
       account_alias: string;
+      account_fingerprint: string | null;
       count: number;
     }>;
     return rows.map((row) => ({
       broker: row.broker,
       server: row.server,
       accountAlias: row.account_alias,
+      accountFingerprint: row.account_fingerprint,
       count: row.count,
     }));
   }
