@@ -5,7 +5,7 @@
 -- negative internal cost. The initial schema constrained both columns to be non-negative.
 -- SQLite cannot drop an unnamed CHECK constraint in place. Replacing the constrained column
 -- with an unconstrained copy preserves every existing value, foreign key, index, and STRICT
--- type while removing only the non-negative CHECK. This is additive and forward-only;
+-- type while removing only the non-negative CHECK. This is a narrow, forward-only change;
 -- schema_migrations is maintained by the migration runner, not this file.
 
 -- positions
