@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -37,12 +38,12 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(8);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(runtime.schemaVersion).toBe(9);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(9);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
@@ -51,6 +52,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[5]?.name).toBe('account_fingerprint_mapping');
     expect(rows[6]?.name).toBe('account_scoped_external_identity');
     expect(rows[7]?.name).toBe('instrument_mapping_broker_scope');
+    expect(rows[8]?.name).toBe('account_outbox_sources');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
@@ -59,7 +61,8 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[5]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[6]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[7]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(8);
+    expect(rows[8]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(9);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -67,7 +70,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '8' },
+        { key: 'db_schema_version', value: '9' },
         { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
       ]),
     );
@@ -78,9 +81,65 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(8);
+    expect(second.schemaVersion).toBe(9);
     second.db.close();
     runtime.db.close();
+  });
+
+  it('adds account source bindings without changing the legacy source', () => {
+    const root = tempRoot();
+    const dataRoot = join(root, 'data');
+    const phaseMigrations = join(root, 'migrations');
+    mkdirSync(phaseMigrations, { recursive: true });
+    for (const name of readdirSync(migrationsDir).filter((name) =>
+      /^000[1-8]_.*\.up\.sql$/.test(name),
+    )) {
+      copyFileSync(join(migrationsDir, name), join(phaseMigrations, name));
+    }
+    const phaseEight = initializeDatabase({
+      dataRoot,
+      migrationsDir: phaseMigrations,
+      appVersion: 'test',
+    });
+    expect(phaseEight.schemaVersion).toBe(8);
+    const outboxPath = join(root, 'legacy-outbox');
+    phaseEight.db
+      .prepare(
+        `INSERT INTO integration_sources
+          (id, source_type, display_name, platform, status, is_enabled, outbox_path)
+         VALUES ('legacy-source', 'mt5_riskpilot', 'RiskPilot MT5', 'MetaTrader5', 'connected', 1, ?)`,
+      )
+      .run(outboxPath);
+    phaseEight.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0009_account_outbox_sources.up.sql'),
+      join(phaseMigrations, '0009_account_outbox_sources.up.sql'),
+    );
+    const upgraded = initializeDatabase({
+      dataRoot,
+      migrationsDir: phaseMigrations,
+      appVersion: 'test',
+    });
+    expect(upgraded.schemaVersion).toBe(9);
+    expect(
+      upgraded.db
+        .prepare(
+          `SELECT account_id, account_fingerprint, outbox_path
+           FROM integration_sources WHERE id = 'legacy-source'`,
+        )
+        .get(),
+    ).toEqual({ account_id: null, account_fingerprint: null, outbox_path: outboxPath });
+    const indexes = upgraded.db.prepare(`PRAGMA index_list('integration_sources')`).all() as {
+      name: string;
+    }[];
+    expect(indexes.map((index) => index.name)).toEqual(
+      expect.arrayContaining([
+        'ux_integration_sources_account',
+        'ux_integration_sources_fingerprint',
+      ]),
+    );
+    upgraded.db.close();
   });
 
   it('upgrades a Phase 1 database through Phase 5 without losing data', () => {

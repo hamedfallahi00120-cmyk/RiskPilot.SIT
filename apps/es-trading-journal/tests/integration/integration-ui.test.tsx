@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { createPreviewBridge } from '@/services/preview-bridge';
 import type {
+  IntegrationAccountSourceConfigInput,
+  IntegrationAccountSourceView,
   IntegrationInstrumentMappingRecord,
   IntegrationStatusSnapshot,
 } from '@domain/integration/types';
@@ -126,6 +128,7 @@ describe('Integration screen', () => {
     };
     const status = async (): Promise<IntegrationStatusSnapshot> => ({
       source,
+      accountSources: [],
       queueDepth: 0,
       queueFiles: [],
       accountMappings: [],
@@ -244,5 +247,93 @@ describe('Integration screen', () => {
     expect(rows[1]).toHaveTextContent('BrokerB');
     expect(rows[1]).toHaveTextContent('ServerB');
     expect(rows[1]).toHaveTextContent('US 500 Index CFD (Broker B)');
+  });
+
+  it('configures two account outboxes independently and shows only fingerprint suffixes', async () => {
+    installMatchMedia(false);
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const base = await bridge.integration.status();
+    const accountIdA = '11111111-1111-4111-8111-111111111111';
+    const accountIdB = '22222222-2222-4222-8222-222222222222';
+    const accountSources: IntegrationAccountSourceView[] = [
+      {
+        sourceId: 'source-a',
+        accountId: accountIdA,
+        accountAlias: 'Alpha',
+        broker: 'BrokerA',
+        server: 'ServerA',
+        fingerprintSuffix: 'AAAAAAAA',
+        outboxPath: '/tmp/outbox-a',
+        isEnabled: true,
+        status: 'connected',
+        lastScanAtUtc: '2026-12-10T10:00:00.000Z',
+        lastScanStatus: 'completed',
+        lastError: null,
+      },
+      {
+        sourceId: 'source-b',
+        accountId: accountIdB,
+        accountAlias: 'Bravo',
+        broker: 'BrokerB',
+        server: 'ServerB',
+        fingerprintSuffix: 'BBBBBBBB',
+        outboxPath: '/tmp/outbox-b',
+        isEnabled: false,
+        status: 'disabled',
+        lastScanAtUtc: null,
+        lastScanStatus: null,
+        lastError: null,
+      },
+    ];
+    const configured: IntegrationAccountSourceConfigInput[] = [];
+    const status = async (): Promise<IntegrationStatusSnapshot> => ({
+      ...base,
+      accountSources: accountSources.map((source) => ({ ...source })),
+    });
+    const integration: IntegrationBridge = {
+      ...bridge.integration,
+      status,
+      pickOutboxDirectory: async () => ({ path: '/tmp/picked-outbox' }),
+      configureAccountSource: async (input) => {
+        configured.push(input);
+        const index = accountSources.findIndex((source) => source.accountId === input.accountId);
+        if (index >= 0) {
+          accountSources[index] = {
+            ...accountSources[index]!,
+            outboxPath: input.outboxPath,
+            isEnabled: input.isEnabled,
+            status: input.isEnabled ? 'connected' : 'disabled',
+          };
+        }
+        return status();
+      },
+    };
+    const customBridge: EsJournalBridge = { ...bridge, integration };
+    window.esJournal = customBridge;
+
+    const user = userEvent.setup();
+    renderApp({ language: 'en', theme: 'light' }, customBridge);
+    await openIntegration(user);
+
+    const table = await screen.findByTestId('integration-account-sources');
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(table).toHaveTextContent('Alpha');
+    expect(table).toHaveTextContent('BrokerA / ServerA');
+    expect(table).toHaveTextContent('AAAAAAAA');
+    expect(table).toHaveTextContent('Bravo');
+    expect(table).toHaveTextContent('BrokerB / ServerB');
+    expect(table).not.toHaveTextContent('mt5fp1_');
+
+    await user.click(screen.getByTestId(`integration-account-source-pick-${accountIdA}`));
+    const pathA = screen.getByTestId(`integration-account-source-path-${accountIdA}`);
+    await waitFor(() => expect(pathA).toHaveValue('/tmp/picked-outbox'));
+    await user.click(screen.getByTestId(`integration-account-source-save-${accountIdA}`));
+    await screen.findByText('Account outbox configuration saved.');
+    expect(configured).toEqual([
+      { accountId: accountIdA, outboxPath: '/tmp/picked-outbox', isEnabled: true },
+    ]);
+    expect(screen.getByTestId(`integration-account-source-path-${accountIdB}`)).toHaveValue(
+      '/tmp/outbox-b',
+    );
   });
 });

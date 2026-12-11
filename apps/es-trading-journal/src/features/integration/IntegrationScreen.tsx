@@ -74,6 +74,9 @@ export function IntegrationScreen(_props: ScreenProps) {
   const [options, setOptions] = useState<TradeOptions | null>(null);
   const [outboxPath, setOutboxPath] = useState('');
   const [enabled, setEnabled] = useState(false);
+  const [sourceDrafts, setSourceDrafts] = useState<
+    Record<string, { outboxPath: string; isEnabled: boolean }>
+  >({});
   const [busy, setBusy] = useState<string | null>(null);
   const [lastRun, setLastRun] = useState<IntegrationImportRunRecord | null>(null);
   const [lastReconcile, setLastReconcile] = useState<IntegrationReconcileResult | null>(null);
@@ -94,6 +97,14 @@ export function IntegrationScreen(_props: ScreenProps) {
     setOptions(tradeOptions.options);
     setOutboxPath(nextStatus.source?.outboxPath ?? '');
     setEnabled(Boolean(nextStatus.source?.isEnabled));
+    const drafts: Record<string, { outboxPath: string; isEnabled: boolean }> = {};
+    for (const source of nextStatus.accountSources) {
+      drafts[source.accountId] = {
+        outboxPath: source.outboxPath ?? '',
+        isEnabled: source.isEnabled,
+      };
+    }
+    setSourceDrafts(drafts);
   };
 
   useEffect(() => {
@@ -200,6 +211,64 @@ export function IntegrationScreen(_props: ScreenProps) {
 
   const openOutbox = () =>
     runAction('open', () => bridge.integration.openOutboxFolder(), 'integration.toastOutboxOpened');
+
+  const updateSourceDraft = (
+    accountId: string,
+    patch: Partial<{ outboxPath: string; isEnabled: boolean }>,
+  ) =>
+    setSourceDrafts((current) => ({
+      ...current,
+      [accountId]: {
+        outboxPath: current[accountId]?.outboxPath ?? '',
+        isEnabled: current[accountId]?.isEnabled ?? false,
+        ...patch,
+      },
+    }));
+
+  const pickSourceOutbox = async (accountId: string) => {
+    setBusy(`pick-${accountId}`);
+    try {
+      const picked = await bridge.integration.pickOutboxDirectory();
+      if (picked.path) updateSourceDraft(accountId, { outboxPath: picked.path });
+    } catch {
+      notify({ type: 'error', messageKey: 'integration.toastActionFailed' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveSourceOutbox = (accountId: string) => {
+    const draft = sourceDrafts[accountId];
+    return runAction(
+      `save-source-${accountId}`,
+      () =>
+        bridge.integration.configureAccountSource({
+          accountId,
+          outboxPath: draft?.outboxPath.trim() || null,
+          isEnabled: draft?.isEnabled ?? false,
+        }),
+      'integration.toastSourceSaved',
+    );
+  };
+
+  const scanSourceOutbox = (accountId: string) =>
+    runAction(
+      `scan-source-${accountId}`,
+      async () => {
+        const result = await bridge.integration.scanAccountSource(accountId);
+        setLastRun(result.run);
+        setLastReconcile(null);
+        return result;
+      },
+      'integration.toastScanDone',
+    );
+
+  const openSourceOutbox = (accountId: string) =>
+    runAction(
+      `open-source-${accountId}`,
+      () => bridge.integration.openAccountSourceOutbox(accountId),
+      'integration.toastOutboxOpened',
+    );
 
   const mapAccount = (unmapped: {
     broker: string;
@@ -516,6 +585,140 @@ export function IntegrationScreen(_props: ScreenProps) {
             {t('integration.openOutbox' as never)}
           </Button>
         </div>
+      </Card>
+
+      <Card
+        title={t('integration.accountSourcesTitle' as never)}
+        subtitle={t('integration.accountSourcesBody' as never)}
+      >
+        {snapshot && snapshot.accountSources.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table" data-testid="integration-account-sources">
+              <thead>
+                <tr>
+                  <th>{t('integration.accountAlias' as never)}</th>
+                  <th>{t('integration.brokerServer' as never)}</th>
+                  <th>{t('integration.fingerprintSuffix' as never)}</th>
+                  <th>{t('integration.outboxPath' as never)}</th>
+                  <th>{t('integration.enabledLabel' as never)}</th>
+                  <th>{t('integration.lastScan' as never)}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.accountSources.map((source) => {
+                  const draft = sourceDrafts[source.accountId] ?? {
+                    outboxPath: source.outboxPath ?? '',
+                    isEnabled: source.isEnabled,
+                  };
+                  return (
+                    <tr
+                      key={source.accountId}
+                      data-testid={`integration-account-source-${source.accountId}`}
+                    >
+                      <td>
+                        <Ltr>{source.accountAlias}</Ltr>
+                      </td>
+                      <td>
+                        <Ltr>
+                          {source.broker ?? '—'} / {source.server ?? '—'}
+                        </Ltr>
+                      </td>
+                      <td>
+                        <Ltr>{source.fingerprintSuffix ?? '—'}</Ltr>
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={draft.outboxPath}
+                          onChange={(event) =>
+                            updateSourceDraft(source.accountId, { outboxPath: event.target.value })
+                          }
+                          placeholder={t('integration.outboxPathPlaceholder' as never)}
+                          aria-label={t('integration.outboxPath' as never)}
+                          data-testid={`integration-account-source-path-${source.accountId}`}
+                        />
+                      </td>
+                      <td>
+                        <label className="checkbox-field">
+                          <input
+                            type="checkbox"
+                            checked={draft.isEnabled}
+                            onChange={(event) =>
+                              updateSourceDraft(source.accountId, {
+                                isEnabled: event.target.checked,
+                              })
+                            }
+                            data-testid={`integration-account-source-enabled-${source.accountId}`}
+                          />
+                          <Badge tone={badgeTone(source.status)}>
+                            {t(`integration.status.${source.status}` as never)}
+                          </Badge>
+                        </label>
+                      </td>
+                      <td>
+                        {source.lastScanStatus ? (
+                          <Badge tone={badgeTone(source.lastScanStatus)}>
+                            {t(`integration.runStatuses.${source.lastScanStatus}` as never)}
+                          </Badge>
+                        ) : (
+                          <span className="note">{t('integration.notScanned' as never)}</span>
+                        )}
+                        {source.lastScanAtUtc ? (
+                          <div className="note">{formatting.dateTime(source.lastScanAtUtc)}</div>
+                        ) : null}
+                        {source.lastError ? <div className="note">{source.lastError}</div> : null}
+                      </td>
+                      <td>
+                        <div className="table-actions">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void pickSourceOutbox(source.accountId)}
+                            disabled={busy !== null}
+                            data-testid={`integration-account-source-pick-${source.accountId}`}
+                          >
+                            {t('integration.chooseFolder' as never)}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void saveSourceOutbox(source.accountId)}
+                            disabled={busy !== null}
+                            data-testid={`integration-account-source-save-${source.accountId}`}
+                          >
+                            {t('integration.saveConfig' as never)}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void scanSourceOutbox(source.accountId)}
+                            disabled={busy !== null || !draft.isEnabled}
+                            data-testid={`integration-account-source-scan-${source.accountId}`}
+                          >
+                            {t('integration.scanNow' as never)}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void openSourceOutbox(source.accountId)}
+                            disabled={busy !== null}
+                            data-testid={`integration-account-source-open-${source.accountId}`}
+                          >
+                            {t('integration.openOutbox' as never)}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="note">{t('integration.noAccountSources' as never)}</p>
+        )}
       </Card>
 
       <Card

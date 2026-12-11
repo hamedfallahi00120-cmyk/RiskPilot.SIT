@@ -1168,6 +1168,14 @@ export const fa: TranslationShape = {
     enabledHint: 'خواننده محلی و فقط‌خواندنی outbox را فعال کنید.',
     saveConfig: 'ذخیره پیکربندی',
     openOutbox: 'باز کردن پوشه outbox',
+    accountSourcesTitle: 'outbox هر حساب',
+    accountSourcesBody:
+      'هر حساب نگاشت‌شده می‌تواند outbox محلی JSONL مستقل خود را داشته باشد. پایگاه‌داده حساب، ریشه شواهد و ریشه پشتیبان هرگز به عنوان پوشه outbox پذیرفته نمی‌شوند.',
+    fingerprintSuffix: 'اثر انگشت',
+    lastScan: 'آخرین اسکن',
+    notScanned: 'هنوز اسکن نشده',
+    chooseFolder: 'انتخاب پوشه',
+    noAccountSources: 'برای پیکربندی outbox مستقل، ابتدا حساب MT5 را به حساب ژورنال نگاشت کنید.',
     mappingsTitle: 'نگاشت حساب و ابزار',
     mappingsBody:
       'هر حساب و نماد MT5 باید صریحاً نگاشت شود. منبع MT5 را نمی‌توان به ابزار ES Futures نگاشت کرد.',
@@ -1285,6 +1293,7 @@ export const fa: TranslationShape = {
     toastOutboxOpenFailed: 'پوشه outbox باز نشد.',
     toastMappingSaved: 'نگاشت ذخیره شد.',
     toastMappingRemoved: 'نگاشت حذف شد.',
+    toastSourceSaved: 'پیکربندی outbox حساب ذخیره شد.',
   },
   accountStorage: {
     title: 'ذخیره‌سازی حساب',

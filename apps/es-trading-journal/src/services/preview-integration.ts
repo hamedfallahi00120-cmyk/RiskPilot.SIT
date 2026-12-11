@@ -1,9 +1,12 @@
 import type {
   IntegrationAccountMappingRecord,
+  IntegrationAccountSourceConfigInput,
+  IntegrationAccountSourceView,
   IntegrationEventRecord,
   IntegrationImportRunRecord,
   IntegrationInstrumentMappingRecord,
   IntegrationSourceRecord,
+  IntegrationStatus,
   IntegrationStatusSnapshot,
 } from '@domain/integration/types';
 import { uuidv7 } from '@domain/trading/uuid';
@@ -26,6 +29,8 @@ function source(): IntegrationSourceRecord {
     status: 'disabled',
     isEnabled: false,
     outboxPath: OUTBOX,
+    accountId: null,
+    accountFingerprint: null,
     lastSeenAtUtc: null,
     lastEventAtUtc: null,
     lastImportAtUtc: null,
@@ -42,6 +47,53 @@ export function createPreviewIntegration(): IntegrationBridge {
   let runs: IntegrationImportRunRecord[] = [];
   let accountMappings: IntegrationAccountMappingRecord[] = [];
   let instrumentMappings: IntegrationInstrumentMappingRecord[] = [];
+
+  interface PreviewAccountSourceConfig {
+    sourceId: string;
+    outboxPath: string | null;
+    isEnabled: boolean;
+    status: IntegrationStatus;
+    lastScanAtUtc: string | null;
+    lastScanStatus: IntegrationImportRunRecord['status'] | null;
+    lastError: string | null;
+  }
+  const accountSourceConfigs = new Map<string, PreviewAccountSourceConfig>();
+
+  const accountSources = (): IntegrationAccountSourceView[] => {
+    const byAccount = new Map<string, IntegrationAccountMappingRecord[]>();
+    for (const mapping of accountMappings) {
+      const list = byAccount.get(mapping.accountId) ?? [];
+      list.push(mapping);
+      byAccount.set(mapping.accountId, list);
+    }
+    const views: IntegrationAccountSourceView[] = [];
+    for (const [accountId, mappings] of byAccount) {
+      const first = mappings[0]!;
+      const fingerprints = [
+        ...new Set(
+          mappings
+            .map((mapping) => mapping.accountFingerprint)
+            .filter((value): value is string => value !== null),
+        ),
+      ];
+      const config = accountSourceConfigs.get(accountId);
+      views.push({
+        sourceId: config?.sourceId ?? '',
+        accountId,
+        accountAlias: first.accountAlias,
+        broker: first.broker,
+        server: first.server,
+        fingerprintSuffix: fingerprints.length === 1 ? fingerprints[0]!.slice(-8) : null,
+        outboxPath: config?.outboxPath ?? null,
+        isEnabled: config?.isEnabled ?? false,
+        status: config?.status ?? 'disabled',
+        lastScanAtUtc: config?.lastScanAtUtc ?? null,
+        lastScanStatus: config?.lastScanStatus ?? null,
+        lastError: config?.lastError ?? null,
+      });
+    }
+    return views.sort((left, right) => left.accountAlias.localeCompare(right.accountAlias));
+  };
 
   const snapshot = (): IntegrationStatusSnapshot => {
     const counts: IntegrationStatusSnapshot['eventCounts'] = {
@@ -76,6 +128,7 @@ export function createPreviewIntegration(): IntegrationBridge {
     ).map((unmapped) => ({ ...unmapped, count: 1 }));
     return {
       source: { ...current },
+      accountSources: accountSources(),
       queueDepth: 0,
       queueFiles: [],
       accountMappings: [...accountMappings],
@@ -187,6 +240,36 @@ export function createPreviewIntegration(): IntegrationBridge {
       };
       return snapshot();
     },
+    configureAccountSource: async (input: IntegrationAccountSourceConfigInput) => {
+      const existing = accountSourceConfigs.get(input.accountId);
+      accountSourceConfigs.set(input.accountId, {
+        sourceId: existing?.sourceId ?? `preview-source-${input.accountId}`,
+        outboxPath: input.outboxPath ?? `/preview/outbox/${input.accountId}`,
+        isEnabled: input.isEnabled,
+        status: input.isEnabled ? 'connected' : 'disabled',
+        lastScanAtUtc: existing?.lastScanAtUtc ?? null,
+        lastScanStatus: existing?.lastScanStatus ?? null,
+        lastError: null,
+      });
+      return snapshot();
+    },
+    scanAccountSource: async (accountId) => {
+      const now = new Date().toISOString();
+      const record = run('scan', 'completed', { eventsRead: 0, eventsApplied: 0 });
+      const existing = accountSourceConfigs.get(accountId);
+      if (existing) {
+        accountSourceConfigs.set(accountId, {
+          ...existing,
+          status: 'connected',
+          lastScanAtUtc: now,
+          lastScanStatus: record.status,
+          lastError: null,
+        });
+      }
+      return { run: record, status: snapshot() };
+    },
+    openAccountSourceOutbox: async () => ({ opened: true }),
+    pickOutboxDirectory: async () => ({ path: '/preview/outbox' }),
     saveAccountMapping: async (input) => {
       const accountFingerprint = input.accountFingerprint ?? null;
       const existing = accountMappings.find(

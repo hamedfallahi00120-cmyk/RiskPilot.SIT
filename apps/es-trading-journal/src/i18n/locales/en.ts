@@ -1171,6 +1171,14 @@ export const en = {
     enabledHint: 'Enable the read-only local outbox reader.',
     saveConfig: 'Save configuration',
     openOutbox: 'Open outbox folder',
+    accountSourcesTitle: 'Account outboxes',
+    accountSourcesBody:
+      'Each mapped account can use its own local JSONL outbox. Account databases, the evidence root and the backup root are never accepted as outbox folders.',
+    fingerprintSuffix: 'Fingerprint',
+    lastScan: 'Last scan',
+    notScanned: 'Not scanned yet',
+    chooseFolder: 'Choose folder',
+    noAccountSources: 'Map an MT5 account to a journal account to configure its own outbox.',
     mappingsTitle: 'Account and instrument mapping',
     mappingsBody:
       'Every MT5 account and symbol must be mapped explicitly. The MT5 source cannot be mapped to an ES Futures instrument.',
@@ -1288,6 +1296,7 @@ export const en = {
     toastOutboxOpenFailed: 'The outbox folder could not be opened.',
     toastMappingSaved: 'Mapping saved.',
     toastMappingRemoved: 'Mapping removed.',
+    toastSourceSaved: 'Account outbox configuration saved.',
   },
   accountStorage: {
     title: 'Account storage',
