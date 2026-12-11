@@ -1,6 +1,7 @@
 import { copyFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { isSafeManagedFileName } from '@domain/data-management/paths';
+import { WORKSPACE_DB_FILENAME } from '@shared/constants';
 import type {
   BackupCreateResult,
   BackupHistoryEntry,
@@ -207,6 +208,10 @@ function assertSafeDestination(dataRoot: string, destinationPath: string): void 
     join(base, 'journal.db'),
     join(base, 'journal.db-wal'),
     join(base, 'journal.db-shm'),
+    join(base, WORKSPACE_DB_FILENAME),
+    join(base, `${WORKSPACE_DB_FILENAME}-wal`),
+    join(base, `${WORKSPACE_DB_FILENAME}-shm`),
+    join(base, `${WORKSPACE_DB_FILENAME}-journal`),
     join(base, 'evidence'),
     join(base, 'backups'),
     join(base, 'restore'),

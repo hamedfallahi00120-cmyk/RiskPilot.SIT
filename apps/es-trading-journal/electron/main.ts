@@ -2,12 +2,14 @@ import { join } from 'node:path';
 import { app, BrowserWindow, nativeTheme, session } from 'electron';
 import { secureHandle } from './ipc-security';
 import { initializeDatabase, type JournalRuntime } from '@data/db/database';
+import { initializeWorkspace, type WorkspaceRuntime } from '@data/db/workspace';
 import {
   APP_DATA_DIRECTORY,
   APP_VERSION,
   EA_ADAPTER_VERSION,
   EXPORT_VERSION,
   METRIC_DEFINITION_VERSION,
+  WORKSPACE_MIGRATIONS_DIRECTORY,
 } from '@shared/constants';
 import type { AppInfo, PreferencesSnapshot } from '@shared/ipc';
 import type { AppPreferences, ThemePreference } from '@domain/settings/preferences';
@@ -27,6 +29,7 @@ import {
 } from '@data/services/restore-service';
 
 let runtime: JournalRuntime | null = null;
+let workspace: WorkspaceRuntime | null = null;
 let mainWindow: BrowserWindow | null = null;
 let integrationTimer: NodeJS.Timeout | null = null;
 let integrationScanRunning = false;
@@ -241,6 +244,17 @@ async function bootstrap(): Promise<void> {
       details: restoreOutcome,
     });
   }
+  workspace = initializeWorkspace({
+    dataRoot,
+    migrationsDir: join(resolveMigrationsDir(), WORKSPACE_MIGRATIONS_DIRECTORY),
+    appVersion: APP_VERSION,
+    legacyPreferences: runtime.preferences.exportAll(),
+  });
+  if (!workspace.preferenceImport.parity) {
+    console.warn(
+      `[workspace] Preference parity is not proven: ${workspace.preferenceImport.conflicts.length} conflict(s), ${workspace.preferenceImport.invalidKeys.length} invalid key(s).`,
+    );
+  }
   const initialPreferences = runtime.preferences.get().preferences;
   applyNativeTheme(initialPreferences.theme);
   registerIpcHandlers(runtime);
@@ -292,6 +306,8 @@ app.on('before-quit', () => {
     clearInterval(integrationTimer);
     integrationTimer = null;
   }
+  workspace?.close();
+  workspace = null;
   runtime?.db.close();
   runtime = null;
 });

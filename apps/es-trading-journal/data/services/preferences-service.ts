@@ -8,6 +8,7 @@ import { preferencesPatchSchema } from '@shared/preferences-schema';
 import type {
   PreferencesRepository,
   LoadedPreferences,
+  StoredPreferenceEntry,
 } from '../repositories/preferences-repository';
 
 export class PreferencesValidationError extends Error {
@@ -25,6 +26,10 @@ export class PreferencesService {
 
   get(): LoadedPreferences {
     return this.repository.load();
+  }
+
+  exportAll(): StoredPreferenceEntry[] {
+    return this.repository.exportAll();
   }
 
   update(patch: PreferencesPatch): AppPreferences {
