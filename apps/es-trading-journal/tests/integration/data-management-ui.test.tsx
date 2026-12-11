@@ -7,6 +7,7 @@ import type {
   BackupValidationReport,
   ImportPreview,
 } from '@domain/data-management/types';
+import { DB_SCHEMA_VERSION } from '@shared/constants';
 import type { AppInfo, EsJournalBridge } from '@shared/ipc';
 import { renderApp } from '../helpers/render-app';
 import { installMatchMedia } from '../helpers/match-media';
@@ -149,7 +150,7 @@ describe('Data Management screen in Browser Preview', () => {
     expect(within(table).getByText('Simulated')).toBeInTheDocument();
     expect(within(table).queryByText('Valid')).not.toBeInTheDocument();
     expect(within(table).getByText('Not created (simulated)')).toBeInTheDocument();
-    expect(within(table).getByText('5')).toBeInTheDocument();
+    expect(within(table).getByText(String(DB_SCHEMA_VERSION))).toBeInTheDocument();
     expect(within(table).getByRole('button', { name: 'Restore' })).toBeDisabled();
 
     expect(screen.getByText('Archive SHA-256')).toBeInTheDocument();
@@ -187,7 +188,9 @@ describe('Data Management screen in Browser Preview', () => {
     await user.click(screen.getByRole('button', { name: 'Choose and validate a backup…' }));
     const report = await screen.findByTestId('validation-panel');
     expect(within(report).getByText('Cannot restore')).toBeInTheDocument();
-    expect(within(report).getByText('5 / 5')).toBeInTheDocument();
+    expect(
+      within(report).getByText(`${DB_SCHEMA_VERSION} / ${DB_SCHEMA_VERSION}`),
+    ).toBeInTheDocument();
     expect(within(report).getByTestId('validation-preview-notice')).toHaveTextContent(
       'This validation report is simulated',
     );

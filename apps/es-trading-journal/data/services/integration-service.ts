@@ -34,9 +34,10 @@ import type { JournalDatabase } from '../db/connection';
 import type { AccountRepository } from '../repositories/account-repository';
 import type { AuditRepository } from '../repositories/audit-repository';
 import type { InstrumentRepository } from '../repositories/instrument-repository';
-import type {
-  IntegrationRepository,
-  ImportedPositionRow,
+import {
+  IntegrationIdentityConflictError,
+  type IntegrationRepository,
+  type ImportedPositionRow,
 } from '../repositories/integration-repository';
 import type { TradeRepository } from '../repositories/trade-repository';
 import type { TradingDayRepository } from '../repositories/trading-day-repository';
@@ -410,7 +411,19 @@ export class IntegrationService {
       const positions = this.deps.integration.listImportedPositions(source.id);
       for (const position of positions) {
         positionsChecked += 1;
-        const deals = this.deps.integration.dealsForPosition(position.external_position_id);
+        const accountId = position.account_id;
+        if (!accountId) {
+          positionsWithIssues += 1;
+          issues.push(
+            `${position.external_position_id}: no provable account association; quarantined.`,
+          );
+          continue;
+        }
+        const deals = this.deps.integration.dealsForPosition(
+          source.id,
+          accountId,
+          position.external_position_id,
+        );
         if (deals.length === 0) {
           positionsWithIssues += 1;
           issues.push(`${position.external_position_id}: no deals have been received.`);
@@ -430,6 +443,7 @@ export class IntegrationService {
         });
         const snapshot = this.deps.integration.latestPositionSnapshot(
           source.id,
+          accountId,
           position.external_position_id,
         );
         let snapshotGap: string | null = null;
@@ -458,7 +472,7 @@ export class IntegrationService {
           );
           continue;
         }
-        const account = position.account_id ? this.deps.accounts.get(position.account_id) : null;
+        const account = this.deps.accounts.get(accountId);
         const currencyMismatch = Boolean(account && account.baseCurrency !== position.currency);
         this.deps.integration.updatePositionFromDerived(position.id, {
           openedAtUtc: derived.openedAtUtc,
@@ -475,7 +489,11 @@ export class IntegrationService {
           swapMicros: currencyMismatch ? null : derived.swapMicros,
           netPnlMicros: currencyMismatch ? null : derived.netPnlMicros,
           status: derived.status,
-          sourceRevision: this.deps.integration.latestDealRevision(position.external_position_id),
+          sourceRevision: this.deps.integration.latestDealRevision(
+            source.id,
+            accountId,
+            position.external_position_id,
+          ),
         });
         const derivedHasIssues = derived.issues.length > 0;
         if (derivedHasIssues) {
@@ -926,6 +944,11 @@ export class IntegrationService {
           'The mapped account currency differs from the event account currency.',
         );
       }
+      this.deps.integration.assignEventAccount(
+        eventRowId,
+        account.id,
+        eventExternalId(event) ?? event.eventId,
+      );
       const instrumentMap = this.deps.integration.findInstrumentMapping(
         source.id,
         event.instrument.symbol,
@@ -978,7 +1001,7 @@ export class IntegrationService {
         return this.applyPositionEvent(source, eventRowId, event, account.id, instrument);
       }
       if (event.eventType.startsWith('order.')) {
-        return this.applyOrderEvent(source, eventRowId, event);
+        return this.applyOrderEvent(source, eventRowId, event, account.id);
       }
       if (event.eventType === 'account.snapshot') {
         return {
@@ -990,6 +1013,9 @@ export class IntegrationService {
       }
       return rejected('UNSUPPORTED_EVENT_TYPE', `Unsupported event type ${event.eventType}.`);
     } catch (error) {
+      if (error instanceof IntegrationIdentityConflictError) {
+        return rejected(error.code, error.message);
+      }
       const message = redactText(error instanceof Error ? error.message : String(error));
       return failed('EVENT_PROCESSING_FAILED', message);
     }
@@ -1037,6 +1063,8 @@ export class IntegrationService {
       return rejected('POSITION_SIDE_UNKNOWN', 'The position side could not be inferred.');
     }
     const dealResult = this.deps.integration.upsertDeal({
+      sourceId: source.id,
+      accountId,
       positionId: position.id,
       externalDealId: deal.ticket,
       externalOrderId: deal.orderTicket,
@@ -1071,7 +1099,11 @@ export class IntegrationService {
     if (dealResult.status === 'duplicate') {
       // The deal is already present. Recompute the position so a corrected or late
       // sibling deal still reconciles without counting this event twice.
-      const existingDeals = this.deps.integration.dealsForPosition(deal.positionTicket);
+      const existingDeals = this.deps.integration.dealsForPosition(
+        source.id,
+        accountId,
+        deal.positionTicket,
+      );
       const specRecord =
         this.deps.instruments.getSpecAt(instrument.id, deal.occurredAtUtc) ?? instrument.spec;
       const stop =
@@ -1086,7 +1118,7 @@ export class IntegrationService {
           derived,
           instrument,
           accountId,
-          this.deps.integration.latestDealRevision(deal.positionTicket),
+          this.deps.integration.latestDealRevision(source.id, accountId, deal.positionTicket),
         );
       }
       return {
@@ -1098,6 +1130,8 @@ export class IntegrationService {
       };
     }
     const executionResult = this.deps.integration.upsertExecutionForDeal({
+      sourceId: source.id,
+      accountId,
       positionId: position.id,
       externalDealId: deal.ticket,
       externalOrderId: deal.orderTicket,
@@ -1127,7 +1161,11 @@ export class IntegrationService {
         finalStopPriceMicros: event.position.stopLossPriceMicros,
       });
     }
-    const deals = this.deps.integration.dealsForPosition(deal.positionTicket);
+    const deals = this.deps.integration.dealsForPosition(
+      source.id,
+      accountId,
+      deal.positionTicket,
+    );
     const specRecord =
       this.deps.instruments.getSpecAt(instrument.id, deal.occurredAtUtc) ?? instrument.spec;
     const stop = position.initial_stop_price_micros ?? event.position?.stopLossPriceMicros ?? null;
@@ -1171,7 +1209,11 @@ export class IntegrationService {
       swapMicros: currencyMismatch ? null : derived.swapMicros,
       netPnlMicros: currencyMismatch ? null : derived.netPnlMicros,
       status: derived.status,
-      sourceRevision: this.deps.integration.latestDealRevision(deal.positionTicket),
+      sourceRevision: this.deps.integration.latestDealRevision(
+        source.id,
+        accountId,
+        deal.positionTicket,
+      ),
     });
     return {
       status: 'reconciled',
@@ -1198,6 +1240,7 @@ export class IntegrationService {
     }
     let position = this.deps.integration.findPositionByExternal(
       source.id,
+      accountId,
       snapshot.externalPositionId,
     );
     if (!position) {
@@ -1257,7 +1300,11 @@ export class IntegrationService {
         finalStopPriceMicros: snapshot.stopLossPriceMicros,
       });
     }
-    const deals = this.deps.integration.dealsForPosition(snapshot.externalPositionId);
+    const deals = this.deps.integration.dealsForPosition(
+      source.id,
+      accountId,
+      snapshot.externalPositionId,
+    );
     if (deals.length > 0) {
       const specRecord =
         this.deps.instruments.getSpecAt(
@@ -1319,14 +1366,29 @@ export class IntegrationService {
     source: IntegrationSourceRecord,
     eventRowId: string,
     event: IntegrationEventEnvelope,
+    accountId: string,
   ): ProcessOutcome {
     const order = event.order;
     if (!order) return rejected('MISSING_ORDER', 'An order event requires the order object.');
     if (!order.positionTicket) {
       return rejected('ORDER_WITHOUT_POSITION', 'The order is not linked to a position ticket.');
     }
-    const position = this.deps.integration.findPositionByExternal(source.id, order.positionTicket);
+    const position = this.deps.integration.findPositionByExternal(
+      source.id,
+      accountId,
+      order.positionTicket,
+    );
     if (!position) {
+      const otherAccount = this.deps.integration.findPositionByExternalInAnyAccount(
+        source.id,
+        order.positionTicket,
+      );
+      if (otherAccount) {
+        return rejected(
+          'ACCOUNT_IDENTITY_CONFLICT',
+          `External position ${order.positionTicket} is already bound to a different journal account.`,
+        );
+      }
       return rejected(
         'POSITION_NOT_FOUND',
         'The order position has not been imported yet. Retry after the position or deal event arrives.',
@@ -1341,6 +1403,8 @@ export class IntegrationService {
     const isLimit = order.orderType === 'limit';
     const isStop = order.orderType === 'stop';
     this.deps.integration.upsertOrder({
+      sourceId: source.id,
+      accountId,
       positionId: position.id,
       externalOrderId: order.ticket,
       side: order.side,
@@ -1372,7 +1436,11 @@ export class IntegrationService {
     side: 'buy' | 'sell',
     occurredAtUtc: string,
   ): ImportedPositionRow | null {
-    const existing = this.deps.integration.findPositionByExternal(source.id, externalPositionId);
+    const existing = this.deps.integration.findPositionByExternal(
+      source.id,
+      accountId,
+      externalPositionId,
+    );
     if (existing) return existing;
     const positionSide = sideFromEntry(entry, side);
     if (!positionSide) return null;
@@ -1430,7 +1498,8 @@ export class IntegrationService {
       source: 'mt5_riskpilot',
       isDemo: false,
     });
-    return this.deps.integration.findPositionByExternal(source.id, externalPositionId);
+    this.deps.integration.assignPositionSourceId(id, source.id);
+    return this.deps.integration.findPositionByExternal(source.id, accountId, externalPositionId);
   }
 
   private updatePositionFromSnapshot(

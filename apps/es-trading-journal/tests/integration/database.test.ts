@@ -37,25 +37,27 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(6);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(runtime.schemaVersion).toBe(7);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(7);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
     expect(rows[3]?.name).toBe('review_psychology_evidence');
     expect(rows[4]?.name).toBe('mt5_readonly_integration');
     expect(rows[5]?.name).toBe('account_fingerprint_mapping');
+    expect(rows[6]?.name).toBe('account_scoped_external_identity');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[3]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[4]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[5]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(6);
+    expect(rows[6]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(7);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -63,7 +65,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '6' },
+        { key: 'db_schema_version', value: '7' },
         { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
       ]),
     );
@@ -74,7 +76,7 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(6);
+    expect(second.schemaVersion).toBe(7);
     second.db.close();
     runtime.db.close();
   });
@@ -547,6 +549,331 @@ describe('release migration and file-permission checks', () => {
     expect(phaseSix.db.pragma('foreign_key_check')).toEqual([]);
     expect(phaseSix.db.pragma('integrity_check', { simple: true })).toBe('ok');
     phaseSix.db.close();
+  });
+
+  it('upgrades a schema-6 database to schema 7 and scopes external identity by account', () => {
+    const root = tempRoot();
+    const phaseMigrations = join(root, 'migrations');
+    mkdirSync(phaseMigrations, { recursive: true });
+    for (const name of [
+      '0001_initial.up.sql',
+      '0002_manual_trade_core.up.sql',
+      '0003_daily_preparation.up.sql',
+      '0004_review_psychology_evidence.up.sql',
+      '0005_mt5_readonly_integration.up.sql',
+      '0006_account_fingerprint_mapping.up.sql',
+    ]) {
+      copyFileSync(join(migrationsDir, name), join(phaseMigrations, name));
+    }
+
+    const dataRoot = join(root, 'data');
+    const phaseSix = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseSix.schemaVersion).toBe(6);
+
+    const firstAccount = phaseSix.accounts.create({
+      displayName: 'Account One',
+      accountAlias: 'account-one',
+      broker: 'Broker',
+      server: 'Server',
+      platform: 'MetaTrader5',
+      environment: 'live',
+      baseCurrency: 'USD',
+    });
+    const secondAccount = phaseSix.accounts.create({
+      displayName: 'Account Two',
+      accountAlias: 'account-two',
+      broker: 'Broker',
+      server: 'Server',
+      platform: 'MetaTrader5',
+      environment: 'live',
+      baseCurrency: 'USD',
+    });
+    const instrument = phaseSix.instruments.create({
+      symbol: 'US500.i',
+      displayName: 'US 500 Index CFD',
+      assetClass: 'index_cfd',
+      marketVenue: 'MT5',
+      currency: 'USD',
+      quantityUnit: 'lot',
+      spec: {
+        tickSizeMicros: 10_000,
+        tickValueMicros: 1_000_000,
+        contractMultiplierMicros: 100_000_000,
+        minQuantityMicros: 100_000,
+        quantityStepMicros: 100_000,
+      },
+    });
+
+    const sourceId = '00000000-0000-4000-8000-000000000101';
+    const eventId = '00000000-0000-4000-8000-000000000102';
+    const dayOne = '00000000-0000-4000-8000-000000000103';
+    const dayTwo = '00000000-0000-4000-8000-000000000104';
+    const setupOne = '00000000-0000-4000-8000-000000000105';
+    const setupTwo = '00000000-0000-4000-8000-000000000106';
+
+    phaseSix.db
+      .prepare(
+        `INSERT INTO integration_sources
+          (id, source_type, display_name, platform, status, is_enabled)
+         VALUES (?, 'mt5_riskpilot', 'RiskPilot MT5 (read-only)', 'MetaTrader5', 'disabled', 0)`,
+      )
+      .run(sourceId);
+    phaseSix.db
+      .prepare(
+        `INSERT INTO ea_events
+          (id, event_id, source_id, event_type, schema_version, external_id, occurred_at_utc,
+           received_at_utc, idempotency_key, raw_payload_json)
+         VALUES (?, 'evt-legacy-1', ?, 'deal.executed', 'mt5-riskpilot/1.0', '1001',
+                 '2026-12-05T08:30:00.000Z', '2026-12-05T08:30:01.000Z', 'idem-legacy-1', '{}')`,
+      )
+      .run(eventId, sourceId);
+
+    for (const [id, date, accountId] of [
+      [dayOne, '2026-12-05', firstAccount.id],
+      [dayTwo, '2026-12-05', secondAccount.id],
+    ] as const) {
+      phaseSix.db
+        .prepare(
+          `INSERT INTO trading_days (id, trading_date, session_name, instrument_id, account_id)
+           VALUES (?, ?, 'MT5 import', ?, ?)`,
+        )
+        .run(id, date, instrument.id, accountId);
+    }
+    for (const [id, dayId, accountId] of [
+      [setupOne, dayOne, firstAccount.id],
+      [setupTwo, dayTwo, secondAccount.id],
+    ] as const) {
+      phaseSix.db
+        .prepare(
+          `INSERT INTO setups (id, trading_day_id, instrument_id, account_id, direction_thesis, source)
+           VALUES (?, ?, ?, ?, 'long', 'mt5_riskpilot')`,
+        )
+        .run(id, dayId, instrument.id, accountId);
+    }
+    const ambiguousSetup = '00000000-0000-4000-8000-000000000107';
+    const ambiguousDay = '00000000-0000-4000-8000-000000000108';
+    phaseSix.db
+      .prepare(
+        `INSERT INTO trading_days (id, trading_date, session_name, instrument_id, account_id)
+         VALUES (?, '2026-12-05', 'MT5 import', ?, NULL)`,
+      )
+      .run(ambiguousDay, instrument.id);
+    phaseSix.db
+      .prepare(
+        `INSERT INTO setups (id, trading_day_id, instrument_id, account_id, direction_thesis, source)
+         VALUES (?, ?, ?, NULL, 'long', 'mt5_riskpilot')`,
+      )
+      .run(ambiguousSetup, ambiguousDay, instrument.id);
+
+    phaseSix.db
+      .prepare(
+        `INSERT INTO positions
+          (id, setup_id, account_id, instrument_id, external_position_id, side, trading_date,
+           currency, source)
+         VALUES ('pos-one', ?, ?, ?, '7001', 'long', '2026-12-05', 'USD', 'mt5_riskpilot')`,
+      )
+      .run(setupOne, firstAccount.id, instrument.id);
+    phaseSix.db
+      .prepare(
+        `INSERT INTO positions
+          (id, setup_id, account_id, instrument_id, external_position_id, side, trading_date,
+           currency, source)
+         VALUES ('pos-ambiguous', ?, NULL, ?, '8001', 'long', '2026-12-05', 'USD', 'mt5_riskpilot')`,
+      )
+      .run(ambiguousSetup, instrument.id);
+
+    phaseSix.db
+      .prepare(
+        `INSERT INTO orders
+          (id, position_id, external_order_id, side, order_type, quantity_micros, source,
+           source_event_id)
+         VALUES ('order-one', 'pos-one', '9001', 'buy', 'market', 100000, 'mt5_riskpilot', ?)`,
+      )
+      .run(eventId);
+    phaseSix.db
+      .prepare(
+        `INSERT INTO orders
+          (id, position_id, external_order_id, side, order_type, quantity_micros, source)
+         VALUES ('order-ambiguous', 'pos-ambiguous', '9002', 'buy', 'market', 100000,
+                 'mt5_riskpilot')`,
+      )
+      .run();
+    phaseSix.db
+      .prepare(
+        `INSERT INTO executions
+          (id, position_id, external_deal_id, execution_type, side, quantity_micros,
+           price_micros, occurred_at_utc, source, source_event_id)
+         VALUES ('execution-one', 'pos-one', '1001', 'entry', 'buy', 100000, 6000000000,
+                 '2026-12-05T08:30:00.000Z', 'mt5_riskpilot', ?)`,
+      )
+      .run(eventId);
+    phaseSix.db
+      .prepare(
+        `INSERT INTO executions
+          (id, position_id, external_deal_id, execution_type, side, quantity_micros,
+           price_micros, occurred_at_utc, source)
+         VALUES ('execution-ambiguous', 'pos-ambiguous', '1002', 'entry', 'buy', 100000,
+                 6000000000, '2026-12-05T08:30:00.000Z', 'mt5_riskpilot')`,
+      )
+      .run();
+    phaseSix.db
+      .prepare(
+        `INSERT INTO deals
+          (id, position_id, external_deal_id, side, quantity_micros, price_micros,
+           occurred_at_utc, source, source_event_id)
+         VALUES ('deal-one', 'pos-one', '1001', 'buy', 100000, 6000000000,
+                 '2026-12-05T08:30:00.000Z', 'mt5_riskpilot', ?)`,
+      )
+      .run(eventId);
+    phaseSix.db
+      .prepare(
+        `INSERT INTO deals
+          (id, position_id, external_deal_id, side, quantity_micros, price_micros,
+           occurred_at_utc, source)
+         VALUES ('deal-ambiguous', 'pos-ambiguous', '1002', 'buy', 100000, 6000000000,
+                 '2026-12-05T08:30:00.000Z', 'mt5_riskpilot')`,
+      )
+      .run();
+    phaseSix.db
+      .prepare(
+        `INSERT INTO deals
+          (id, position_id, external_deal_id, side, quantity_micros, price_micros,
+           occurred_at_utc, source)
+         VALUES ('deal-orphan', NULL, '1003', 'buy', 100000, 6000000000,
+                 '2026-12-05T08:30:00.000Z', 'mt5_riskpilot')`,
+      )
+      .run();
+    phaseSix.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0007_account_scoped_external_identity.up.sql'),
+      join(phaseMigrations, '0007_account_scoped_external_identity.up.sql'),
+    );
+    const phaseSeven = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseSeven.schemaVersion).toBe(7);
+    expect(phaseSeven.appliedMigrations).toEqual([7]);
+
+    const positionColumns = phaseSeven.db.prepare('PRAGMA table_info(positions)').all() as {
+      name: string;
+    }[];
+    expect(positionColumns.map((column) => column.name)).toContain('source_id');
+    for (const table of ['orders', 'executions', 'deals']) {
+      const columns = phaseSeven.db.prepare(`PRAGMA table_info(${table})`).all() as {
+        name: string;
+      }[];
+      expect(columns.map((column) => column.name)).toEqual(
+        expect.arrayContaining(['source_id', 'account_id']),
+      );
+    }
+
+    const scoped = phaseSeven.db
+      .prepare(
+        `SELECT id, source_id, account_id FROM positions
+         WHERE external_position_id = '7001'`,
+      )
+      .get() as { id: string; source_id: string; account_id: string };
+    expect(scoped).toEqual({ id: 'pos-one', source_id: sourceId, account_id: firstAccount.id });
+
+    const backfilled = phaseSeven.db
+      .prepare(
+        `SELECT
+           (SELECT account_id FROM orders WHERE id = 'order-one') AS order_account,
+           (SELECT account_id FROM executions WHERE id = 'execution-one') AS execution_account,
+           (SELECT account_id FROM deals WHERE id = 'deal-one') AS deal_account,
+           (SELECT source_id FROM orders WHERE id = 'order-one') AS order_source,
+           (SELECT source_id FROM executions WHERE id = 'execution-one') AS execution_source,
+           (SELECT source_id FROM deals WHERE id = 'deal-one') AS deal_source,
+           (SELECT account_id FROM positions WHERE id = 'pos-ambiguous') AS ambiguous_account`,
+      )
+      .get() as Record<string, string | null>;
+    expect(backfilled).toEqual({
+      order_account: firstAccount.id,
+      execution_account: firstAccount.id,
+      deal_account: firstAccount.id,
+      order_source: sourceId,
+      execution_source: sourceId,
+      deal_source: sourceId,
+      ambiguous_account: null,
+    });
+
+    const quarantine = phaseSeven.db
+      .prepare(
+        `SELECT entity_table, entity_id, reason FROM integration_identity_quarantine
+         ORDER BY entity_table, entity_id`,
+      )
+      .all() as Array<{ entity_table: string; entity_id: string; reason: string }>;
+    expect(quarantine).toEqual([
+      { entity_table: 'deals', entity_id: 'deal-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
+      { entity_table: 'deals', entity_id: 'deal-orphan', reason: 'ACCOUNT_UNRESOLVED' },
+      { entity_table: 'executions', entity_id: 'execution-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
+      { entity_table: 'orders', entity_id: 'order-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
+      { entity_table: 'positions', entity_id: 'pos-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
+    ]);
+
+    const indexes = phaseSeven.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all() as { name: string }[];
+    const indexNames = indexes.map((row) => row.name);
+    expect(indexNames).not.toContain('ux_positions_external');
+    expect(indexNames).not.toContain('ux_deals_external');
+    expect(indexNames).toEqual(
+      expect.arrayContaining([
+        'ux_positions_external_account',
+        'ux_orders_external_account',
+        'ux_executions_external_account',
+        'ux_deals_external_account',
+      ]),
+    );
+
+    const insertPosition = phaseSeven.db.prepare(
+      `INSERT INTO positions
+        (id, setup_id, account_id, instrument_id, external_position_id, side, trading_date,
+         currency, source, source_id)
+       VALUES (?, ?, ?, ?, '7001', 'long', '2026-12-05', 'USD', 'mt5_riskpilot', ?)`,
+    );
+    expect(() =>
+      insertPosition.run('pos-two', setupTwo, secondAccount.id, instrument.id, sourceId),
+    ).not.toThrow();
+    expect(() =>
+      insertPosition.run('pos-one-dup', setupOne, firstAccount.id, instrument.id, sourceId),
+    ).toThrow();
+
+    const insertDeal = phaseSeven.db.prepare(
+      `INSERT INTO deals
+        (id, position_id, external_deal_id, side, quantity_micros, price_micros,
+         occurred_at_utc, source, source_id, account_id)
+       VALUES (?, ?, '1001', 'buy', 100000, 6000000000, '2026-12-05T08:30:00.000Z',
+               'mt5_riskpilot', ?, ?)`,
+    );
+    expect(() => insertDeal.run('deal-two', 'pos-two', sourceId, secondAccount.id)).not.toThrow();
+    expect(() => insertDeal.run('deal-one-dup', 'pos-one', sourceId, firstAccount.id)).toThrow();
+
+    const insertOrder = phaseSeven.db.prepare(
+      `INSERT INTO orders
+        (id, position_id, external_order_id, side, order_type, quantity_micros, source,
+         source_id, account_id)
+       VALUES (?, ?, '9001', 'buy', 'market', 100000, 'mt5_riskpilot', ?, ?)`,
+    );
+    expect(() => insertOrder.run('order-two', 'pos-two', sourceId, secondAccount.id)).not.toThrow();
+    expect(() => insertOrder.run('order-one-dup', 'pos-one', sourceId, firstAccount.id)).toThrow();
+
+    const insertExecution = phaseSeven.db.prepare(
+      `INSERT INTO executions
+        (id, position_id, external_deal_id, execution_type, side, quantity_micros,
+         price_micros, occurred_at_utc, source, source_id, account_id)
+       VALUES (?, ?, '1001', 'entry', 'buy', 100000, 6000000000,
+               '2026-12-05T08:30:00.000Z', 'mt5_riskpilot', ?, ?)`,
+    );
+    expect(() =>
+      insertExecution.run('execution-two', 'pos-two', sourceId, secondAccount.id),
+    ).not.toThrow();
+    expect(() =>
+      insertExecution.run('execution-one-dup', 'pos-one', sourceId, firstAccount.id),
+    ).toThrow();
+
+    expect(phaseSeven.db.pragma('foreign_key_check')).toEqual([]);
+    expect(phaseSeven.db.pragma('integrity_check', { simple: true })).toBe('ok');
+    phaseSeven.db.close();
   });
 
   it('creates the data root and database with restrictive POSIX permissions', () => {

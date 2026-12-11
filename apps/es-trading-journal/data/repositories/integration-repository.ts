@@ -192,6 +192,8 @@ export type InsertEventResult =
   | { status: 'conflict'; id: string };
 
 export interface UpsertDealInput {
+  sourceId: string;
+  accountId: string;
   positionId: string | null;
   externalDealId: string;
   externalOrderId: string | null;
@@ -218,6 +220,8 @@ export type UpsertDealResult =
   | { status: 'conflict'; id: string };
 
 export interface UpsertOrderInput {
+  sourceId: string;
+  accountId: string;
   positionId: string;
   externalOrderId: string;
   side: ExecutionSide;
@@ -335,6 +339,18 @@ function queueFileFromRow(row: QueueFileRow): IntegrationQueueFileRecord {
     status: row.status,
     error: row.error,
   };
+}
+
+export class IntegrationIdentityConflictError extends Error {
+  readonly code = 'ACCOUNT_IDENTITY_CONFLICT';
+
+  constructor(
+    readonly entity: string,
+    readonly externalId: string,
+  ) {
+    super(`External ${entity} ${externalId} is already bound to a different journal account.`);
+    this.name = 'IntegrationIdentityConflictError';
+  }
 }
 
 function dealFactFromRow(row: DealRow): DealFact {
@@ -716,6 +732,19 @@ export class IntegrationRepository {
       );
   }
 
+  assignEventAccount(eventRowId: string, accountId: string, externalId: string | null): void {
+    const existing = this.db
+      .prepare('SELECT account_id FROM ea_events WHERE id = ?')
+      .get(eventRowId) as { account_id: string | null } | undefined;
+    if (!existing) return;
+    if (existing.account_id !== null && existing.account_id !== accountId) {
+      throw new IntegrationIdentityConflictError('event', externalId ?? eventRowId);
+    }
+    if (existing.account_id === null) {
+      this.db.prepare('UPDATE ea_events SET account_id = ? WHERE id = ?').run(accountId, eventRowId);
+    }
+  }
+
   getEventRow(eventRowId: string): {
     id: string;
     eventId: string;
@@ -761,17 +790,19 @@ export class IntegrationRepository {
 
   latestPositionSnapshot(
     sourceId: string,
+    accountId: string,
     externalPositionId: string,
   ): { occurredAtUtc: string; rawPayloadJson: string } | null {
     const row = this.db
       .prepare(
         `SELECT occurred_at_utc, raw_payload_json
          FROM ea_events
-         WHERE source_id = ? AND external_id = ? AND event_type LIKE 'position.%'
+         WHERE source_id = ? AND account_id = ? AND external_id = ?
+           AND event_type LIKE 'position.%'
          ORDER BY occurred_at_utc DESC, revision DESC, received_at_utc DESC
          LIMIT 1`,
       )
-      .get(sourceId, externalPositionId) as
+      .get(sourceId, accountId, externalPositionId) as
       { occurred_at_utc: string; raw_payload_json: string } | undefined;
     return row
       ? { occurredAtUtc: row.occurred_at_utc, rawPayloadJson: row.raw_payload_json }
@@ -1054,7 +1085,15 @@ export class IntegrationRepository {
     return rows.map(runFromRow);
   }
 
-  findPositionByExternal(sourceId: string, externalPositionId: string): ImportedPositionRow | null {
+  assignPositionSourceId(positionId: string, sourceId: string): void {
+    this.db.prepare('UPDATE positions SET source_id = ? WHERE id = ?').run(sourceId, positionId);
+  }
+
+  findPositionByExternal(
+    sourceId: string,
+    accountId: string,
+    externalPositionId: string,
+  ): ImportedPositionRow | null {
     const row = this.db
       .prepare(
         `SELECT p.id, p.setup_id, p.account_id, p.instrument_id, p.external_position_id, p.side,
@@ -1067,14 +1106,28 @@ export class IntegrationRepository {
                 i.asset_class AS instrument_asset_class, i.quantity_unit AS instrument_quantity_unit
          FROM positions p
          JOIN instruments i ON i.id = p.instrument_id
-         WHERE p.source = 'mt5_riskpilot' AND p.external_position_id = ?
+         WHERE p.source_id = ? AND p.account_id = ? AND p.external_position_id = ?
            AND p.deleted_at_utc IS NULL
          LIMIT 1`,
       )
-      .get(externalPositionId) as ImportedPositionRow | undefined;
-    // sourceId is reserved for future multi-source external IDs. The current adapter has one
-    // MT5 source and the external ID is already unique per source.
-    void sourceId;
+      .get(sourceId, accountId, externalPositionId) as ImportedPositionRow | undefined;
+    if (row && row.account_id !== accountId) {
+      throw new IntegrationIdentityConflictError('position', externalPositionId);
+    }
+    return row ?? null;
+  }
+
+  findPositionByExternalInAnyAccount(
+    sourceId: string,
+    externalPositionId: string,
+  ): { id: string; account_id: string | null } | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, account_id FROM positions
+         WHERE source_id = ? AND external_position_id = ? AND deleted_at_utc IS NULL
+         LIMIT 1`,
+      )
+      .get(sourceId, externalPositionId) as { id: string; account_id: string | null } | undefined;
     return row ?? null;
   }
 
@@ -1091,25 +1144,25 @@ export class IntegrationRepository {
                 i.asset_class AS instrument_asset_class, i.quantity_unit AS instrument_quantity_unit
          FROM positions p
          JOIN instruments i ON i.id = p.instrument_id
-         WHERE p.source = 'mt5_riskpilot' AND p.deleted_at_utc IS NULL
+         WHERE p.source_id = ? AND p.deleted_at_utc IS NULL
          ORDER BY p.opened_at_utc, p.id`,
       )
-      .all() as ImportedPositionRow[];
-    void sourceId;
+      .all(sourceId) as ImportedPositionRow[];
     return rows;
   }
 
   upsertDeal(input: UpsertDealInput): UpsertDealResult {
     const existing = this.db
       .prepare(
-        `SELECT id, source_revision, quantity_micros, price_micros, commission_micros,
+        `SELECT id, account_id, source_revision, quantity_micros, price_micros, commission_micros,
                 fee_micros, swap_micros, realized_pnl_micros, occurred_at_utc, side, entry_type,
                 external_order_id, external_position_id
-         FROM deals WHERE source = 'mt5_riskpilot' AND external_deal_id = ?`,
+         FROM deals WHERE source_id = ? AND account_id = ? AND external_deal_id = ?`,
       )
-      .get(input.externalDealId) as
+      .get(input.sourceId, input.accountId, input.externalDealId) as
       | {
           id: string;
+          account_id: string;
           source_revision: number;
           quantity_micros: number;
           price_micros: number;
@@ -1124,6 +1177,9 @@ export class IntegrationRepository {
           external_position_id: string | null;
         }
       | undefined;
+    if (existing && existing.account_id !== input.accountId) {
+      throw new IntegrationIdentityConflictError('deal', input.externalDealId);
+    }
     if (existing) {
       if (input.sourceRevision < existing.source_revision) {
         return { status: 'stale', id: existing.id };
@@ -1179,9 +1235,9 @@ export class IntegrationRepository {
         `INSERT INTO deals
           (id, position_id, external_deal_id, external_order_id, external_position_id, side,
            entry_type, quantity_micros, price_micros, commission_micros, fee_micros, swap_micros,
-           realized_pnl_micros, occurred_at_utc, source, source_event_id, reconciliation_status,
-           raw_payload_json, source_revision)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mt5_riskpilot', ?, 'matched', ?, ?)`,
+           realized_pnl_micros, occurred_at_utc, source, source_id, account_id, source_event_id,
+           reconciliation_status, raw_payload_json, source_revision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mt5_riskpilot', ?, ?, ?, 'matched', ?, ?)`,
       )
       .run(
         id,
@@ -1198,6 +1254,8 @@ export class IntegrationRepository {
         input.swapMicros,
         input.realizedPnlMicros,
         input.occurredAtUtc,
+        input.sourceId,
+        input.accountId,
         input.sourceEventId,
         input.rawPayloadJson,
         input.sourceRevision,
@@ -1211,14 +1269,15 @@ export class IntegrationRepository {
   } {
     const existing = this.db
       .prepare(
-        `SELECT id, source_revision, quantity_micros, price_micros, commission_micros,
+        `SELECT id, account_id, source_revision, quantity_micros, price_micros, commission_micros,
                 fee_micros, swap_micros, occurred_at_utc, side, execution_type,
                 external_order_id
-         FROM executions WHERE source = 'mt5_riskpilot' AND external_deal_id = ?`,
+         FROM executions WHERE source_id = ? AND account_id = ? AND external_deal_id = ?`,
       )
-      .get(input.externalDealId) as
+      .get(input.sourceId, input.accountId, input.externalDealId) as
       | {
           id: string;
+          account_id: string;
           source_revision: number;
           quantity_micros: number;
           price_micros: number;
@@ -1231,6 +1290,9 @@ export class IntegrationRepository {
           external_order_id: string | null;
         }
       | undefined;
+    if (existing && existing.account_id !== input.accountId) {
+      throw new IntegrationIdentityConflictError('execution', input.externalDealId);
+    }
     const executionType =
       input.entryType === 'in'
         ? 'entry'
@@ -1285,8 +1347,9 @@ export class IntegrationRepository {
         `INSERT INTO executions
           (id, position_id, external_order_id, external_deal_id, execution_type, side,
            quantity_micros, price_micros, occurred_at_utc, commission_micros, fee_micros,
-           swap_micros, source, source_event_id, is_canonical, source_revision)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mt5_riskpilot', ?, 1, ?)`,
+           swap_micros, source, source_id, account_id, source_event_id, is_canonical,
+           source_revision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mt5_riskpilot', ?, ?, ?, 1, ?)`,
       )
       .run(
         id,
@@ -1301,6 +1364,8 @@ export class IntegrationRepository {
         input.commissionMicros,
         input.feeMicros,
         input.swapMicros,
+        input.sourceId,
+        input.accountId,
         input.sourceEventId,
         input.sourceRevision,
       );
@@ -1310,10 +1375,15 @@ export class IntegrationRepository {
   upsertOrder(input: UpsertOrderInput): { status: 'inserted' | 'updated'; id: string } {
     const existing = this.db
       .prepare(
-        `SELECT id, source_revision FROM orders
-         WHERE source = 'mt5_riskpilot' AND external_order_id = ?`,
+        `SELECT id, account_id, source_revision FROM orders
+         WHERE source_id = ? AND account_id = ? AND external_order_id = ?`,
       )
-      .get(input.externalOrderId) as { id: string; source_revision: number } | undefined;
+      .get(input.sourceId, input.accountId, input.externalOrderId) as
+      | { id: string; account_id: string; source_revision: number }
+      | undefined;
+    if (existing && existing.account_id !== input.accountId) {
+      throw new IntegrationIdentityConflictError('order', input.externalOrderId);
+    }
     if (existing && input.sourceRevision < existing.source_revision) {
       return { status: 'updated', id: existing.id };
     }
@@ -1347,9 +1417,9 @@ export class IntegrationRepository {
       .prepare(
         `INSERT INTO orders
           (id, position_id, external_order_id, side, order_type, quantity_micros,
-           limit_price_micros, stop_price_micros, status, submitted_at_utc, source,
-           source_event_id, source_revision, source_state)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mt5_riskpilot', ?, ?, ?)`,
+           limit_price_micros, stop_price_micros, status, submitted_at_utc, source, source_id,
+           account_id, source_event_id, source_revision, source_state)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mt5_riskpilot', ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1362,6 +1432,8 @@ export class IntegrationRepository {
         input.stopPriceMicros,
         input.status,
         input.submittedAtUtc,
+        input.sourceId,
+        input.accountId,
         input.sourceEventId,
         input.sourceRevision,
         input.sourceState,
@@ -1369,7 +1441,11 @@ export class IntegrationRepository {
     return { status: 'inserted', id };
   }
 
-  dealsForPosition(externalPositionId: string): DealFact[] {
+  dealsForPosition(
+    sourceId: string,
+    accountId: string,
+    externalPositionId: string,
+  ): DealFact[] {
     const rows = this.db
       .prepare(
         `SELECT id, position_id, execution_id, external_deal_id, external_order_id,
@@ -1377,10 +1453,10 @@ export class IntegrationRepository {
                 commission_micros, fee_micros, swap_micros, realized_pnl_micros,
                 occurred_at_utc, source_revision
          FROM deals
-         WHERE source = 'mt5_riskpilot' AND external_position_id = ?
+         WHERE source_id = ? AND account_id = ? AND external_position_id = ?
            AND deleted_at_utc IS NULL`,
       )
-      .all(externalPositionId) as DealRow[];
+      .all(sourceId, accountId, externalPositionId) as DealRow[];
     return rows.map(dealFactFromRow);
   }
 
@@ -1450,23 +1526,55 @@ export class IntegrationRepository {
       .run(input.initialStopPriceMicros ?? null, input.finalStopPriceMicros ?? null, positionId);
   }
 
-  latestDealRevision(externalPositionId: string): number {
+  latestDealRevision(
+    sourceId: string,
+    accountId: string,
+    externalPositionId: string,
+  ): number {
     const row = this.db
       .prepare(
         `SELECT COALESCE(MAX(source_revision), 0) AS revision FROM deals
-         WHERE source = 'mt5_riskpilot' AND external_position_id = ?`,
+         WHERE source_id = ? AND account_id = ? AND external_position_id = ?`,
       )
-      .get(externalPositionId) as { revision: number };
+      .get(sourceId, accountId, externalPositionId) as { revision: number };
     return row.revision;
   }
 
-  hasDeal(externalDealId: string): boolean {
+  hasDeal(sourceId: string, accountId: string, externalDealId: string): boolean {
     const row = this.db
       .prepare(
         `SELECT 1 AS present FROM deals
-         WHERE source = 'mt5_riskpilot' AND external_deal_id = ?`,
+         WHERE source_id = ? AND account_id = ? AND external_deal_id = ?`,
       )
-      .get(externalDealId) as { present: number } | undefined;
+      .get(sourceId, accountId, externalDealId) as { present: number } | undefined;
     return Boolean(row);
+  }
+
+  listIdentityQuarantine(): Array<{
+    entityTable: string;
+    entityId: string;
+    sourceId: string | null;
+    externalId: string | null;
+    reason: string;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT entity_table, entity_id, source_id, external_id, reason
+         FROM integration_identity_quarantine ORDER BY entity_table, entity_id`,
+      )
+      .all() as Array<{
+      entity_table: string;
+      entity_id: string;
+      source_id: string | null;
+      external_id: string | null;
+      reason: string;
+    }>;
+    return rows.map((row) => ({
+      entityTable: row.entity_table,
+      entityId: row.entity_id,
+      sourceId: row.source_id,
+      externalId: row.external_id,
+      reason: row.reason,
+    }));
   }
 }
