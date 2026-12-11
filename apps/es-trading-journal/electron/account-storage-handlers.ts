@@ -146,4 +146,39 @@ export function registerAccountStorageIpcHandlers(service: AccountStorageService
     }
     return envelope(() => service.verify(parsed.data.accountId));
   });
+
+  secureHandle(IPC_CHANNELS.accountStorageMove, async (event, input: unknown) => {
+    const parsed = accountStorageAccountInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: { code: 'VALIDATION_FAILED', message: 'The account storage request is invalid.' },
+      } satisfies BridgeResult<never>;
+    }
+    const view = service
+      .snapshot()
+      .accounts.find((account) => account.accountId === parsed.data.accountId);
+    if (!view) {
+      return {
+        ok: false,
+        error: { code: 'NOT_FOUND', message: 'The account was not found.' },
+      } satisfies BridgeResult<never>;
+    }
+    if (!view.databasePath) {
+      return {
+        ok: false,
+        error: {
+          code: 'ACCOUNT_STORAGE_NOT_REGISTERED',
+          message: 'No database is registered for this account yet.',
+        },
+      } satisfies BridgeResult<never>;
+    }
+    try {
+      const path = await showSaveDialog(event.sender, defaultFileName(view.accountAlias));
+      if (!path) return { ok: true, data: null } satisfies BridgeResult<null>;
+      return envelope(() => service.move(parsed.data.accountId, path));
+    } catch (error) {
+      return { ok: false, error: toErrorPayload(error) };
+    }
+  });
 }

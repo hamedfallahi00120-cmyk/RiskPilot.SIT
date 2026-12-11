@@ -84,6 +84,7 @@ export const IPC_CHANNELS = {
   accountStorageCreateNew: 'account-storage:create-new',
   accountStorageAttachExisting: 'account-storage:attach-existing',
   accountStorageVerify: 'account-storage:verify',
+  accountStorageMove: 'account-storage:move',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

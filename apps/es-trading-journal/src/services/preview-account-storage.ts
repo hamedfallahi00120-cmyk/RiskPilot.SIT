@@ -43,6 +43,7 @@ export function createPreviewAccountStorage(accounts: AccountRecord[]): AccountS
         lastVerifiedAtUtc: null,
         lastErrorCode: null,
         lastErrorMessage: null,
+        retainedSourcePath: null,
       }
     );
   };
@@ -94,6 +95,38 @@ export function createPreviewAccountStorage(accounts: AccountRecord[]): AccountS
       };
       registry.set(accountId, verified);
       return verified;
+    },
+    move: async (accountId) => {
+      const account = findAccount(accountId);
+      const registered = registry.get(accountId);
+      if (!registered || !registered.databasePath) {
+        throw new TradeBridgeError({
+          code: 'ACCOUNT_STORAGE_NOT_REGISTERED',
+          message: 'No database is registered for this account yet.',
+        });
+      }
+      const safeAlias = account.accountAlias.replace(/[^A-Za-z0-9._-]+/g, '-');
+      const sourcePath = registered.databasePath;
+      const targetPath = `preview://in-memory/moved/${safeAlias}.db`;
+      const safetyCopyPath = `preview://in-memory/safety/${safeAlias}.db`;
+      const moved: AccountStorageAccountView = {
+        ...registered,
+        databasePath: targetPath,
+        status: 'verified',
+        lastVerifiedAtUtc: new Date().toISOString(),
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        retainedSourcePath: sourcePath,
+      };
+      registry.set(accountId, moved);
+      return {
+        account: moved,
+        moveId: uuidv7(),
+        sourcePath,
+        targetPath,
+        safetyCopyPath,
+        retainedSourcePath: sourcePath,
+      };
     },
   };
 }

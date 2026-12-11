@@ -105,6 +105,29 @@ export function AccountStoragePanel() {
     }
   };
 
+  const moveAccount = async (account: AccountStorageAccountView) => {
+    setBusy(`move:${account.accountId}`);
+    setError(null);
+    try {
+      const result = await bridge.accountStorage.move(account.accountId);
+      if (!result) return;
+      await load();
+      notify({ type: 'success', messageKey: 'accountStorage.toastMove' });
+    } catch (caught) {
+      const bridgeError = caught instanceof TradeBridgeError ? caught : null;
+      const status = bridgeError?.fieldErrors.status as AccountStorageStatus | undefined;
+      setError(
+        status
+          ? `${account.accountAlias}: ${translate(`accountStorage.status.${status}`)}`
+          : (bridgeError?.message ?? translate('accountStorage.toastActionFailed')),
+      );
+      notify({ type: 'error', messageKey: 'accountStorage.toastActionFailed' });
+      await load().catch(() => undefined);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <Card
       title={translate('accountStorage.title')}
@@ -151,7 +174,21 @@ export function AccountStoragePanel() {
                     </td>
                     <td>
                       {account.databasePath ? (
-                        <Ltr>{account.databasePath}</Ltr>
+                        <>
+                          <Ltr>{account.databasePath}</Ltr>
+                          {account.retainedSourcePath ? (
+                            <div
+                              className="table-message"
+                              data-testid={`account-storage-retained-${account.accountId}`}
+                            >
+                              <Ltr>
+                                {translate('accountStorage.retainedSource', {
+                                  path: account.retainedSourcePath,
+                                })}
+                              </Ltr>
+                            </div>
+                          ) : null}
+                        </>
                       ) : (
                         translate('accountStorage.notRegistered')
                       )}
@@ -171,15 +208,26 @@ export function AccountStoragePanel() {
                     <td>
                       <div className="table-actions">
                         {registered ? (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            disabled={busy !== null}
-                            onClick={() => void run('verify', account)}
-                            data-testid={`account-storage-verify-${account.accountId}`}
-                          >
-                            {translate('accountStorage.verify')}
-                          </Button>
+                          <>
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={busy !== null}
+                              onClick={() => void run('verify', account)}
+                              data-testid={`account-storage-verify-${account.accountId}`}
+                            >
+                              {translate('accountStorage.verify')}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={busy !== null}
+                              onClick={() => void moveAccount(account)}
+                              data-testid={`account-storage-move-${account.accountId}`}
+                            >
+                              {translate('accountStorage.move')}
+                            </Button>
+                          </>
                         ) : (
                           <>
                             <Button

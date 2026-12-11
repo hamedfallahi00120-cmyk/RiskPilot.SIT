@@ -37,6 +37,7 @@ function accountView(
     lastVerifiedAtUtc: null,
     lastErrorCode: null,
     lastErrorMessage: null,
+    retainedSourcePath: null,
     ...overrides,
   };
 }
@@ -74,6 +75,7 @@ describe('Account storage settings panel', () => {
         return created;
       },
       attachExisting: async () => null,
+      move: async () => null,
       verify: async () => {
         throw new Error('verify should not be called');
       },
@@ -101,6 +103,67 @@ describe('Account storage settings panel', () => {
     expect(createCalls).toBe(1);
   });
 
+  it('moves a registered database and displays the retained source location', async () => {
+    installMatchMedia(false);
+    const user = userEvent.setup();
+    const base = createPreviewBridge({ language: 'en', theme: 'light' });
+    let state = snapshotOf(
+      accountView({
+        databasePath: '/data/accounts/old.db',
+        status: 'verified',
+        accountDbUuid: 'db-uuid-1',
+        schemaVersion: 8,
+      }),
+    );
+    let moveCalls = 0;
+    const accountStorage: AccountStorageBridge = {
+      snapshot: async () => state,
+      createNew: async () => null,
+      attachExisting: async () => null,
+      verify: async () => {
+        throw new Error('verify should not be called');
+      },
+      move: async (accountId) => {
+        expect(accountId).toBe(ACCOUNT_ID);
+        moveCalls += 1;
+        const moved = accountView({
+          databasePath: '/data/accounts/new.db',
+          status: 'verified',
+          accountDbUuid: 'db-uuid-1',
+          schemaVersion: 8,
+          retainedSourcePath: '/data/accounts/old.db',
+        });
+        state = snapshotOf(moved);
+        return {
+          account: moved,
+          moveId: 'move-1',
+          sourcePath: '/data/accounts/old.db',
+          targetPath: '/data/accounts/new.db',
+          safetyCopyPath: '/data/safety/old.db',
+          retainedSourcePath: '/data/accounts/old.db',
+        };
+      },
+    };
+    const bridge: EsJournalBridge = { ...base, accountStorage };
+
+    renderApp({ language: 'en', theme: 'light' }, bridge);
+    await openSettings(user);
+
+    await screen.findByTestId(`account-storage-row-${ACCOUNT_ID}`);
+    await user.click(screen.getByTestId(`account-storage-move-${ACCOUNT_ID}`));
+
+    await screen.findByText(
+      'Account database moved and verified. The original file was retained and was not deleted.',
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId(`account-storage-retained-${ACCOUNT_ID}`)).toHaveTextContent(
+        '/data/accounts/old.db',
+      ),
+    );
+    expect(screen.getByText('/data/accounts/new.db')).toBeInTheDocument();
+    expect(moveCalls).toBe(1);
+  });
+
   it('keeps an unavailable account visible and never offers to replace it', async () => {
     installMatchMedia(false);
     const user = userEvent.setup();
@@ -121,6 +184,7 @@ describe('Account storage settings panel', () => {
         return null;
       },
       attachExisting: async () => null,
+      move: async () => null,
       verify: async () => {
         state = snapshotOf(
           accountView({
