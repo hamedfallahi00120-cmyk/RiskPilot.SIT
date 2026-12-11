@@ -13,11 +13,13 @@ import {
   positionEvent,
   positionPayload,
 } from '../fixtures/mt5-events';
-import { v1EntryIn } from '../fixtures/mt5-contract-v1';
+import { v1EntryIn, v1Rebate, v1ReversalClose, v1ReversalOpen } from '../fixtures/mt5-contract-v1';
 
 const migrationsDir = join(process.cwd(), 'data', 'migrations');
 
 interface PositionRow {
+  id: string;
+  is_demo: number;
   status: string;
   quantity_opened_micros: number;
   quantity_closed_micros: number;
@@ -96,6 +98,7 @@ describe('MT5 read-only integration service', () => {
   }
 
   interface RawWire {
+    account?: Record<string, unknown> | null;
     deal?: Record<string, unknown> | null;
     position?: Record<string, unknown> | null;
   }
@@ -386,29 +389,138 @@ describe('MT5 read-only integration service', () => {
     expect(result.issues.join(' ')).not.toContain('Fee differs');
   });
 
-  it('rejects a raw positive commission rebate that the non-negative cost schema cannot store', () => {
+  it('preserves signed commission and fee rebates and charges', () => {
     const entry = dealEvent({
-      deal: dealPayload({ ticket: '1001', volumeMicros: 1_000_000, priceMicros: 6_000_000_000 }),
+      occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      deal: dealPayload({
+        ticket: '1001',
+        positionTicket: '7001',
+        side: 'buy',
+        entry: 'in',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_000_000_000,
+        profitMicros: 0,
+        occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      }),
     });
-    const line = rawLine(entry, (wire) =>
-      Object.assign(wire.deal!, { commission: '0.5', fee: '0.0' }),
-    );
-    writeEvents('events.jsonl', [line]);
+    const close = dealEvent({
+      occurredAtUtc: '2026-12-05T09:30:00.000Z',
+      deal: dealPayload({
+        ticket: '1002',
+        positionTicket: '7001',
+        side: 'sell',
+        entry: 'out',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_100_000_000,
+        profitMicros: 10_000_000,
+        occurredAtUtc: '2026-12-05T09:30:00.000Z',
+      }),
+    });
+    writeEvents('events.jsonl', [
+      rawLine(entry, (wire) =>
+        Object.assign(wire.deal!, { commission: '0.5', fee: '0.0', swap: '0.0' }),
+      ),
+      rawLine(close, (wire) =>
+        Object.assign(wire.deal!, { commission: '-0.25', fee: '0.1', swap: '0.0' }),
+      ),
+    ]);
 
     const result = runtime.integration.scan();
-    expect(result.run.eventsRejected).toBe(1);
-    const processing = runtime.db
-      .prepare(
-        `SELECT p.status, p.last_error FROM ea_event_processing p
-         JOIN ea_events e ON e.id = p.event_id
-         WHERE e.event_type = 'deal.executed'`,
-      )
-      .get() as { status: string; last_error: string };
-    expect(processing.status).toBe('rejected');
-    expect(processing.last_error).toContain('UNSUPPORTED_REBATE_COST');
+    expect(result.run.eventsRejected).toBe(0);
+    expect(result.run.eventsApplied).toBe(2);
+    const row = position('7001');
+    expect(row.commission_micros).toBe(-250_000);
+    expect(row.fee_micros).toBe(-100_000);
+    expect(row.gross_pnl_micros).toBe(10_000_000);
+    expect(row.net_pnl_micros).toBe(10_350_000);
     expect(
-      runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
-    ).toEqual({ count: 0 });
+      runtime.db
+        .prepare(
+          'SELECT external_deal_id, commission_micros, fee_micros FROM deals ORDER BY external_deal_id',
+        )
+        .all(),
+    ).toEqual([
+      { external_deal_id: '1001', commission_micros: -500_000, fee_micros: 0 },
+      { external_deal_id: '1002', commission_micros: 250_000, fee_micros: -100_000 },
+    ]);
+  });
+
+  it('ingests demo-account events and excludes them from default analytics', () => {
+    const demoAccount = runtime.accounts.create({
+      displayName: 'MT5 Demo',
+      accountAlias: 'MT5-Demo',
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      platform: 'MetaTrader5',
+      environment: 'demo',
+      baseCurrency: 'USD',
+    });
+    runtime.db.prepare('UPDATE trading_accounts SET is_demo = 1 WHERE id = ?').run(demoAccount.id);
+    runtime.integration.saveAccountMapping({
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      accountAlias: 'RiskPilot-Demo',
+      accountId: demoAccount.id,
+    });
+
+    const entry = dealEvent({
+      occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      deal: dealPayload({
+        ticket: '2001',
+        positionTicket: '7101',
+        side: 'buy',
+        entry: 'in',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_000_000_000,
+        commissionMicros: 2_000_000,
+        feeMicros: 1_000_000,
+        profitMicros: 0,
+        occurredAtUtc: '2026-12-05T08:30:00.000Z',
+      }),
+    });
+    const close = dealEvent({
+      occurredAtUtc: '2026-12-05T09:30:00.000Z',
+      deal: dealPayload({
+        ticket: '2002',
+        positionTicket: '7101',
+        side: 'sell',
+        entry: 'out',
+        volumeMicros: 1_000_000,
+        priceMicros: 6_100_000_000,
+        commissionMicros: 1_000_000,
+        feeMicros: 0,
+        profitMicros: 10_000_000,
+        occurredAtUtc: '2026-12-05T09:30:00.000Z',
+      }),
+    });
+    const demoLine = (event: ReturnType<typeof dealEvent>) =>
+      rawLine(event, (wire) => {
+        (wire.account as Record<string, unknown>).account_alias = 'RiskPilot-Demo';
+      });
+    writeEvents('events.jsonl', [demoLine(entry), demoLine(close)]);
+
+    const result = runtime.integration.scan();
+    expect(result.run.eventsRejected).toBe(0);
+    expect(result.run.eventsApplied).toBe(2);
+    const row = position('7101');
+    expect(row.is_demo).toBe(1);
+    expect(row.status).toBe('closed');
+    expect(row.net_pnl_micros).toBe(6_000_000);
+    expect(
+      runtime.db
+        .prepare('SELECT is_demo FROM trading_days WHERE account_id = ?')
+        .get(demoAccount.id),
+    ).toEqual({ is_demo: 1 });
+    expect(
+      runtime.db.prepare('SELECT is_demo FROM setups WHERE account_id = ?').get(demoAccount.id),
+    ).toEqual({ is_demo: 1 });
+
+    const excluded = runtime.analytics.report({});
+    expect(excluded.demoIncluded).toBe(false);
+    expect(excluded.datasets.reduce((total, dataset) => total + dataset.n, 0)).toBe(0);
+    const only = runtime.analytics.report({ filter: { demo: 'only' } });
+    expect(only.demoIncluded).toBe(true);
+    expect(only.datasets.reduce((total, dataset) => total + dataset.n, 0)).toBe(1);
   });
 
   it('does not double count a duplicate event or a repeated file scan', () => {
@@ -790,6 +902,124 @@ describe('MT5 read-only integration service', () => {
         .prepare('SELECT account_id FROM positions WHERE external_position_id = ?')
         .get('7001') as { account_id: string };
       expect(position.account_id).toBe(account.id);
+    });
+
+    it('applies decomposed reversal close/open parts with distinct identities and exact economics', () => {
+      const account = liveAccount();
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+
+      writeEvents('events.jsonl', [
+        JSON.stringify(v1EntryIn()),
+        JSON.stringify(v1ReversalClose()),
+        JSON.stringify(v1ReversalOpen()),
+      ]);
+      const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(0);
+      expect(result.run.eventsApplied).toBe(3);
+
+      const closed = position('7001');
+      expect(closed.status).toBe('closed');
+      expect(closed.quantity_opened_micros).toBe(1_000_000);
+      expect(closed.quantity_closed_micros).toBe(1_000_000);
+      expect(closed.gross_pnl_micros).toBe(150_000_000);
+      expect(closed.commission_micros).toBe(4_000_000);
+      expect(closed.fee_micros).toBe(2_000_000);
+      expect(closed.net_pnl_micros).toBe(144_000_000);
+
+      const opened = position('7002');
+      expect(opened.status).toBe('open');
+      expect(opened.quantity_opened_micros).toBe(500_000);
+      expect(opened.quantity_closed_micros).toBe(0);
+      expect(opened.commission_micros).toBe(1_000_000);
+      expect(opened.fee_micros).toBe(500_000);
+      expect(opened.net_pnl_micros).toBeNull();
+
+      expect(
+        runtime.db
+          .prepare(
+            `SELECT external_deal_id, position_id, commission_micros, fee_micros,
+                    realized_pnl_micros
+             FROM deals WHERE external_deal_id IN ('2001:c', '2001:o')
+             ORDER BY external_deal_id`,
+          )
+          .all(),
+      ).toEqual([
+        {
+          external_deal_id: '2001:c',
+          position_id: closed.id,
+          commission_micros: 2_000_000,
+          fee_micros: 1_000_000,
+          realized_pnl_micros: 150_000_000,
+        },
+        {
+          external_deal_id: '2001:o',
+          position_id: opened.id,
+          commission_micros: 1_000_000,
+          fee_micros: 500_000,
+          realized_pnl_micros: 0,
+        },
+      ]);
+    });
+
+    it('persists a v1 positive wire rebate as a negative internal cost', () => {
+      const account = liveAccount();
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const rebate = v1Rebate();
+      (rebate.deal as Record<string, unknown>).position_ticket = '7001';
+      writeEvents('events.jsonl', [JSON.stringify(v1EntryIn()), JSON.stringify(rebate)]);
+
+      const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(0);
+      expect(result.run.eventsApplied).toBe(2);
+      const row = position('7001');
+      expect(row.status).toBe('closed');
+      expect(row.gross_pnl_micros).toBe(100_000_000);
+      expect(row.commission_micros).toBe(1_500_000);
+      expect(row.fee_micros).toBe(1_000_000);
+      expect(row.net_pnl_micros).toBe(97_500_000);
+      expect(
+        runtime.db
+          .prepare('SELECT commission_micros FROM deals WHERE external_deal_id = ?')
+          .get('3001'),
+      ).toEqual({ commission_micros: -500_000 });
+    });
+
+    it('marks v1 demo account-kind events as demo records', () => {
+      const account = liveAccount();
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: account.id,
+      });
+      const demoEvent = v1EntryIn();
+      (demoEvent.account as Record<string, unknown>).account_kind = 'demo';
+      writeEvents('events.jsonl', [JSON.stringify(demoEvent)]);
+
+      const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(0);
+      expect(position('7001').is_demo).toBe(1);
+      expect(
+        runtime.db
+          .prepare('SELECT is_demo FROM trading_days WHERE account_id = ?')
+          .get(account.id),
+      ).toEqual({ is_demo: 1 });
+      expect(
+        runtime.db.prepare('SELECT is_demo FROM setups WHERE account_id = ?').get(account.id),
+      ).toEqual({ is_demo: 1 });
     });
 
     it('fails closed when a fingerprint is unknown instead of falling back to the alias', () => {

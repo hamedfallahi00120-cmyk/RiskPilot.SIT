@@ -146,13 +146,11 @@ function issueError(issues: ReconciliationIssue[]): string | null {
 }
 
 /**
- * The journal stores commission and fee as non-negative expenses. A raw MT5 rebate (positive
- * on the wire) normalizes to a negative internal cost, which the current non-negative cost
- * schema cannot persist. Detect that case explicitly so the event is rejected with a clear
- * reason instead of failing a database CHECK constraint.
+ * A demo event must stay demo even when it is mapped to a demo journal account. The flag is
+ * propagated to the trading day, setup, and position so default analytics exclude it.
  */
-function hasRebateCost(values: Array<number | null | undefined>): boolean {
-  return values.some((value) => value !== null && value !== undefined && value < 0);
+function eventIsDemo(accountIsDemo: boolean, event: IntegrationEventEnvelope): boolean {
+  return accountIsDemo || event.account.accountKind === 'demo';
 }
 
 export interface IntegrationServiceDeps {
@@ -285,7 +283,7 @@ export class IntegrationService {
     const views: IntegrationAccountSourceView[] = [];
     for (const [accountId, mappings] of mappingsByAccount) {
       const account = this.deps.accounts.get(accountId);
-      if (!account || account.isDemo) continue;
+      if (!account) continue;
       const fingerprints = [
         ...new Set(
           mappings
@@ -319,9 +317,9 @@ export class IntegrationService {
 
   configureAccountSource(input: IntegrationAccountSourceConfigInput): IntegrationStatusSnapshot {
     const account = this.deps.accounts.get(input.accountId);
-    if (!account || account.isDemo) {
+    if (!account) {
       throw new ServiceError('NOT_FOUND', 'The selected account was not found.', {
-        accountId: 'Choose an existing non-demo account.',
+        accountId: 'Choose an existing account.',
       });
     }
     const fingerprints = this.deps.integration.findAccountFingerprintsByAccountId(account.id);
@@ -439,13 +437,6 @@ export class IntegrationService {
       throw new ServiceError('NOT_FOUND', 'The selected account was not found.', {
         accountId: 'Choose an existing account.',
       });
-    }
-    if (account.isDemo) {
-      throw new ServiceError(
-        'VALIDATION_FAILED',
-        'Demo accounts cannot receive imported platform records.',
-        { accountId: 'Choose a non-demo account.' },
-      );
     }
     const accountFingerprint = input.accountFingerprint ?? null;
     if (accountFingerprint !== null && !ACCOUNT_FINGERPRINT_PATTERN.test(accountFingerprint)) {
@@ -1225,9 +1216,6 @@ export class IntegrationService {
       if (!account) {
         return rejected('ACCOUNT_NOT_FOUND', 'The mapped journal account no longer exists.');
       }
-      if (account.isDemo) {
-        return rejected('DEMO_ACCOUNT', 'Imported platform records cannot use a demo account.');
-      }
       if (account.baseCurrency !== event.account.currency) {
         return rejected(
           'ACCOUNT_CURRENCY_MISMATCH',
@@ -1301,10 +1289,18 @@ export class IntegrationService {
           rawPayloadJson,
           account.id,
           instrument,
+          eventIsDemo(account.isDemo, event),
         );
       }
       if (event.eventType.startsWith('position.')) {
-        return this.applyPositionEvent(source, eventRowId, event, account.id, instrument);
+        return this.applyPositionEvent(
+          source,
+          eventRowId,
+          event,
+          account.id,
+          instrument,
+          eventIsDemo(account.isDemo, event),
+        );
       }
       if (event.eventType.startsWith('order.')) {
         return this.applyOrderEvent(source, eventRowId, event, account.id);
@@ -1334,13 +1330,14 @@ export class IntegrationService {
     rawPayloadJson: string,
     accountId: string,
     instrument: InstrumentRecord,
+    isDemo: boolean,
   ): ProcessOutcome {
     const deal = event.deal;
     if (!deal) return rejected('MISSING_DEAL', 'A deal event requires the deal object.');
     if (deal.entry === 'inout') {
       return rejected(
         'UNSUPPORTED_REVERSAL',
-        'Netting reversal (DEAL_ENTRY_INOUT) is not supported in this read-only phase.',
+        'A raw DEAL_ENTRY_INOUT deal must be decomposed into distinct close and open parts.',
       );
     }
     if (deal.entry === 'unknown') {
@@ -1348,12 +1345,6 @@ export class IntegrationService {
     }
     if (deal.volumeMicros <= 0 || deal.priceMicros <= 0) {
       return rejected('INVALID_DEAL', 'Deal volume and price must be positive.');
-    }
-    if (hasRebateCost([deal.commissionMicros, deal.feeMicros])) {
-      return rejected(
-        'UNSUPPORTED_REBATE_COST',
-        'A commission or fee rebate (a positive raw MT5 value) normalizes to a negative journal cost, which the current non-negative cost schema cannot store.',
-      );
     }
     const position = this.ensureImportedPosition(
       source,
@@ -1364,6 +1355,7 @@ export class IntegrationService {
       deal.entry,
       deal.side,
       deal.occurredAtUtc,
+      isDemo,
     );
     if (!position) {
       return rejected('POSITION_SIDE_UNKNOWN', 'The position side could not be inferred.');
@@ -1539,6 +1531,7 @@ export class IntegrationService {
     event: IntegrationEventEnvelope,
     accountId: string,
     instrument: InstrumentRecord,
+    isDemo: boolean,
   ): ProcessOutcome {
     const snapshot = event.position;
     if (!snapshot) {
@@ -1560,12 +1553,6 @@ export class IntegrationService {
           'The position snapshot does not contain enough information to create a position.',
         );
       }
-      if (hasRebateCost([snapshot.commissionMicros, snapshot.feeMicros])) {
-        return rejected(
-          'UNSUPPORTED_REBATE_COST',
-          'A position snapshot commission or fee rebate (a positive raw MT5 value) normalizes to a negative journal cost, which the current non-negative cost schema cannot store.',
-        );
-      }
       position = this.ensureImportedPosition(
         source,
         event,
@@ -1575,6 +1562,7 @@ export class IntegrationService {
         'in',
         snapshot.side === 'long' ? 'buy' : 'sell',
         snapshot.occurredAtUtc,
+        isDemo,
       );
       if (!position) {
         return rejected('POSITION_SIDE_UNKNOWN', 'The position side could not be inferred.');
@@ -1645,12 +1633,6 @@ export class IntegrationService {
         entityId: position.id,
         result: { stopsUpdated: Boolean(snapshot.stopLossPriceMicros), snapshotIncomplete: true },
       };
-    }
-    if (hasRebateCost([snapshot.commissionMicros, snapshot.feeMicros])) {
-      return rejected(
-        'UNSUPPORTED_REBATE_COST',
-        'A position snapshot commission or fee rebate (a positive raw MT5 value) normalizes to a negative journal cost, which the current non-negative cost schema cannot store.',
-      );
     }
     this.updatePositionFromSnapshot(
       position,
@@ -1741,6 +1723,7 @@ export class IntegrationService {
     entry: string,
     side: 'buy' | 'sell',
     occurredAtUtc: string,
+    isDemo: boolean,
   ): ImportedPositionRow | null {
     const existing = this.deps.integration.findPositionByExternal(
       source.id,
@@ -1757,7 +1740,7 @@ export class IntegrationService {
       accountId,
       instrumentId: instrument.id,
       sessionDefinitionId: null,
-      isDemo: false,
+      isDemo,
     });
     const setupId = this.deps.trades.insertSetup({
       tradingDayId: tradingDay.id,
@@ -1775,7 +1758,7 @@ export class IntegrationService {
       plannedRiskMicros: null,
       status: 'active',
       source: 'mt5_riskpilot',
-      isDemo: false,
+      isDemo,
     });
     const id = uuidv7();
     this.deps.trades.insertPosition({
@@ -1802,7 +1785,7 @@ export class IntegrationService {
       currency: instrument.currency,
       status: 'draft',
       source: 'mt5_riskpilot',
-      isDemo: false,
+      isDemo,
     });
     this.deps.integration.assignPositionSourceId(id, source.id);
     return this.deps.integration.findPositionByExternal(source.id, accountId, externalPositionId);

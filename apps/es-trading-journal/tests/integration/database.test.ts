@@ -38,12 +38,12 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(9);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(runtime.schemaVersion).toBe(10);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
@@ -53,6 +53,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[6]?.name).toBe('account_scoped_external_identity');
     expect(rows[7]?.name).toBe('instrument_mapping_broker_scope');
     expect(rows[8]?.name).toBe('account_outbox_sources');
+    expect(rows[9]?.name).toBe('signed_rebate_costs');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
@@ -62,7 +63,8 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[6]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[7]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[8]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(9);
+    expect(rows[9]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(10);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -70,7 +72,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '9' },
+        { key: 'db_schema_version', value: '10' },
         { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
       ]),
     );
@@ -81,7 +83,7 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(9);
+    expect(second.schemaVersion).toBe(10);
     second.db.close();
     runtime.db.close();
   });
@@ -139,6 +141,100 @@ describe('SQLite bootstrap and migrations', () => {
         'ux_integration_sources_fingerprint',
       ]),
     );
+    upgraded.db.close();
+  });
+
+  it('relaxes the non-negative cost CHECK for signed rebates without losing data', () => {
+    const root = tempRoot();
+    const dataRoot = join(root, 'data');
+    const phaseMigrations = join(root, 'migrations');
+    mkdirSync(phaseMigrations, { recursive: true });
+    for (const name of readdirSync(migrationsDir).filter((name) =>
+      /^000[1-9]_.*\.up\.sql$/.test(name),
+    )) {
+      copyFileSync(join(migrationsDir, name), join(phaseMigrations, name));
+    }
+
+    const phaseNine = initializeDatabase({
+      dataRoot,
+      migrationsDir: phaseMigrations,
+      appVersion: 'test',
+    });
+    expect(phaseNine.schemaVersion).toBe(9);
+    phaseNine.db.exec(`
+      INSERT INTO trading_accounts (id, display_name, account_alias, base_currency)
+        VALUES ('acc1', 'Account', 'acc1', 'USD');
+      INSERT INTO instruments
+        (id, symbol, display_name, asset_class, market_venue, currency, quantity_unit)
+        VALUES ('ins1', 'US500.i', 'US 500', 'index_cfd', 'MT5', 'USD', 'lot');
+      INSERT INTO trading_days (id, trading_date, session_name, instrument_id, account_id)
+        VALUES ('td1', '2026-12-05', 'MT5 import', 'ins1', 'acc1');
+      INSERT INTO setups
+        (id, trading_day_id, instrument_id, account_id, direction_thesis, source)
+        VALUES ('s1', 'td1', 'ins1', 'acc1', 'long', 'mt5_riskpilot');
+      INSERT INTO positions
+        (id, setup_id, account_id, instrument_id, side, trading_date, currency, status, source)
+        VALUES ('p1', 's1', 'acc1', 'ins1', 'long', '2026-12-05', 'USD', 'draft', 'mt5_riskpilot');
+      INSERT INTO executions
+        (id, position_id, execution_type, side, quantity_micros, price_micros,
+         occurred_at_utc, commission_micros, fee_micros, source)
+        VALUES ('e1', 'p1', 'entry', 'buy', 1000000, 6000000000,
+                '2026-12-05T08:00:00.000Z', 2000000, 1000000, 'mt5_riskpilot');
+      INSERT INTO deals
+        (id, position_id, execution_id, external_deal_id, side, quantity_micros, price_micros,
+         commission_micros, fee_micros, occurred_at_utc, source)
+        VALUES ('d1', 'p1', 'e1', '1001', 'buy', 1000000, 6000000000,
+                2000000, 1000000, '2026-12-05T08:00:00.000Z', 'mt5_riskpilot');
+    `);
+    phaseNine.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0010_signed_rebate_costs.up.sql'),
+      join(phaseMigrations, '0010_signed_rebate_costs.up.sql'),
+    );
+    const upgraded = initializeDatabase({
+      dataRoot,
+      migrationsDir: phaseMigrations,
+      appVersion: 'test',
+    });
+    expect(upgraded.schemaVersion).toBe(10);
+    expect(upgraded.appliedMigrations).toEqual([10]);
+    expect(
+      upgraded.db
+        .prepare('SELECT id, commission_micros, fee_micros FROM deals WHERE id = ?')
+        .get('d1'),
+    ).toEqual({ id: 'd1', commission_micros: 2000000, fee_micros: 1000000 });
+    expect(upgraded.db.pragma('foreign_key_check')).toEqual([]);
+
+    const schema = upgraded.db
+      .prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'table'`)
+      .all() as Array<{ name: string; sql: string }>;
+    for (const table of ['positions', 'executions', 'deals']) {
+      const ddl = schema.find((row) => row.name === table)?.sql ?? '';
+      expect(ddl).not.toMatch(/commission_micros\s+IS\s+NULL\s+OR\s+commission_micros\s+>=\s+0/);
+      expect(ddl).not.toMatch(/fee_micros\s+IS\s+NULL\s+OR\s+fee_micros\s+>=\s+0/);
+    }
+
+    upgraded.db.prepare('UPDATE positions SET commission_micros = ?, fee_micros = ? WHERE id = ?')
+      .run(-500000, -250000, 'p1');
+    upgraded.db.prepare('UPDATE executions SET commission_micros = ? WHERE id = ?')
+      .run(-500000, 'e1');
+    upgraded.db.prepare('UPDATE deals SET commission_micros = ? WHERE id = ?')
+      .run(-500000, 'd1');
+    expect(
+      upgraded.db
+        .prepare('SELECT commission_micros, fee_micros FROM positions WHERE id = ?')
+        .get('p1'),
+    ).toEqual({ commission_micros: -500000, fee_micros: -250000 });
+
+    upgraded.db.prepare(`
+      INSERT INTO deals
+        (id, external_deal_id, side, quantity_micros, price_micros, commission_micros,
+         fee_micros, occurred_at_utc, source)
+        VALUES ('d2', '2002', 'sell', 500000, 6000000000, -1000000, -500000,
+                '2026-12-05T09:00:00.000Z', 'mt5_riskpilot')
+    `).run();
+    expect(upgraded.db.pragma('foreign_key_check')).toEqual([]);
     upgraded.db.close();
   });
 
