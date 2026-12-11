@@ -22,6 +22,7 @@ import { usePreferences } from '@/app/providers/PreferencesProvider';
 import { useToast } from '@/app/providers/ToastProvider';
 import { preferencesSchema } from '@shared/preferences-schema';
 import type { TradeOptions } from '@shared/trade-types';
+import { AccountStoragePanel } from './AccountStoragePanel';
 import { CatalogManager } from './CatalogManager';
 import { PreparationCatalogManager } from './PreparationCatalogManager';
 
@@ -349,6 +350,8 @@ export function SettingsScreen({ onNavigate }: ScreenProps) {
           </dl>
         </Card>
       </div>
+
+      <AccountStoragePanel />
 
       <CatalogManager />
 

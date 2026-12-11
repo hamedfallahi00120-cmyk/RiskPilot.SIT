@@ -4,8 +4,8 @@ import { ACCOUNT_FINGERPRINT_PATTERN } from '@shared/integration-schemas';
 import { isUuid, uuidv7 } from '@domain/trading/uuid';
 import { AccountDatabaseError } from './account-errors';
 import { bootstrapJournalDatabase, buildJournalRuntime, type JournalRuntime } from './database';
-import type { JournalDatabase } from './connection';
-import { MigrationError } from './migration-runner';
+import { openReadOnlyDatabase, type JournalDatabase } from './connection';
+import { MigrationError, MigrationRunner } from './migration-runner';
 import {
   AccountDatabaseMetaRepository,
   type AccountDatabaseIdentity,
@@ -246,7 +246,11 @@ function mapAccountError(error: unknown, filename: string): AccountDatabaseError
         error,
       );
     }
-    if (/checksum mismatch/i.test(error.message)) {
+    if (
+      /checksum mismatch|older than the bundled schema|unknown migration version|user_version/i.test(
+        error.message,
+      )
+    ) {
       return new AccountDatabaseError(
         'ACCOUNT_DB_SCHEMA_MISMATCH',
         error.message,
@@ -284,6 +288,14 @@ function mapAccountError(error: unknown, filename: string): AccountDatabaseError
     return new AccountDatabaseError(
       'ACCOUNT_DB_MISSING',
       'The account database file disappeared before it could be opened.',
+      { filename },
+      error,
+    );
+  }
+  if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') {
+    return new AccountDatabaseError(
+      'ACCOUNT_DB_LOCKED',
+      'The account database is locked by another process.',
       { filename },
       error,
     );
@@ -377,5 +389,72 @@ export function openAccountRuntime(options: OpenAccountDatabaseOptions): Account
   } catch (error) {
     if (bootstrap.db.open) bootstrap.db.close();
     throw mapAccountError(error, options.filename);
+  }
+}
+
+export interface AccountDatabaseVerification {
+  identity: AccountDatabaseIdentity;
+  schemaVersion: number;
+}
+
+/**
+ * Verifies an existing account database without migrating, adopting or replacing it. The file
+ * is opened read-only so a failed check can never mutate the user's data.
+ */
+export function verifyAccountDatabaseReadOnly(
+  options: OpenAccountDatabaseOptions,
+): AccountDatabaseVerification {
+  validateOptions(options);
+  const existed = inspectDatabaseFile(options.filename);
+  if (!existed) {
+    throw new AccountDatabaseError(
+      'ACCOUNT_DB_MISSING',
+      'The account database does not exist and was not created.',
+      { filename: options.filename },
+    );
+  }
+
+  let db: JournalDatabase;
+  try {
+    db = openReadOnlyDatabase({ filename: options.filename });
+  } catch (error) {
+    throw mapAccountError(error, options.filename);
+  }
+
+  try {
+    assertRecognizedAccountDatabase(db);
+    const integrity = db.pragma('integrity_check', { simple: true }) as string;
+    if (integrity !== 'ok') {
+      throw new AccountDatabaseError(
+        'ACCOUNT_DB_INTEGRITY_FAILED',
+        'The account database failed its local integrity check.',
+        { filename: options.filename, result: integrity },
+      );
+    }
+    assertForeignKeyIntegrity(db);
+
+    let schemaVersion: number;
+    try {
+      schemaVersion = new MigrationRunner(db, options.migrationsDir, 'verify').verifyOnly();
+    } catch (error) {
+      throw mapAccountError(error, options.filename);
+    }
+
+    const stored = new AccountDatabaseMetaRepository(db).read();
+    if (!stored) {
+      throw new AccountDatabaseError(
+        'ACCOUNT_DB_IDENTITY_MISSING',
+        'The existing database has no account identity and was not adopted.',
+        { filename: options.filename },
+      );
+    }
+    assertIdentityMatches(stored, options.identity);
+    verifyCatalogueSnapshot(db, options.catalogue);
+
+    return { identity: stored, schemaVersion };
+  } catch (error) {
+    throw mapAccountError(error, options.filename);
+  } finally {
+    if (db.open) db.close();
   }
 }

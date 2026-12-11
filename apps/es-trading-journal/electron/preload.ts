@@ -159,6 +159,13 @@ const bridge: EsJournalBridge = {
     events: (query) => invokeResult(IPC_CHANNELS.integrationEvents, query),
     openOutboxFolder: () => invokeResult(IPC_CHANNELS.integrationOpenOutboxFolder),
   },
+  accountStorage: {
+    snapshot: () => invokeResult(IPC_CHANNELS.accountStorageSnapshot),
+    createNew: (accountId) => invokeResult(IPC_CHANNELS.accountStorageCreateNew, { accountId }),
+    attachExisting: (accountId) =>
+      invokeResult(IPC_CHANNELS.accountStorageAttachExisting, { accountId }),
+    verify: (accountId) => invokeResult(IPC_CHANNELS.accountStorageVerify, { accountId }),
+  },
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.ping),
 };
 

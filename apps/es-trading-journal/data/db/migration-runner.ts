@@ -70,6 +70,50 @@ export class MigrationRunner {
     return appliedNow;
   }
 
+  /**
+   * Inspects the applied migration state without applying, rolling back or writing anything.
+   * Returns the bundled schema version when the file matches this build exactly.
+   */
+  verifyOnly(): number {
+    const files = this.readMigrations();
+    const applied = this.appliedMigrations();
+    const appliedByVersion = new Map(applied.map((row) => [row.version, row]));
+    const userVersion = Number(this.db.pragma('user_version', { simple: true }));
+    const newestApplied = Math.max(
+      applied.reduce((max, row) => Math.max(max, row.version), 0),
+      Number.isInteger(userVersion) ? userVersion : 0,
+    );
+    const newestFile = files.reduce((max, file) => Math.max(max, file.version), 0);
+
+    if (newestApplied > newestFile) {
+      throw new MigrationError(
+        `Database schema ${newestApplied} is newer than the bundled schema ${newestFile}.`,
+      );
+    }
+    for (const file of files) {
+      const existing = appliedByVersion.get(file.version);
+      if (!existing) {
+        throw new MigrationError(`Database schema is older than the bundled schema ${newestFile}.`);
+      }
+      if (existing.checksum !== file.checksum) {
+        throw new MigrationError(
+          `Checksum mismatch for migration ${file.filename}. The file changed after it was applied.`,
+        );
+      }
+    }
+    if (applied.length !== files.length) {
+      throw new MigrationError(
+        `Database schema contains an unknown migration version at ${newestApplied}.`,
+      );
+    }
+    if (userVersion !== newestFile) {
+      throw new MigrationError(
+        `Database user_version ${userVersion} does not match the bundled schema ${newestFile}.`,
+      );
+    }
+    return newestFile;
+  }
+
   schemaVersion(): number {
     const row = this.db
       .prepare('SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations')

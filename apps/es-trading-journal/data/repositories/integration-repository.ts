@@ -520,6 +520,21 @@ export class IntegrationRepository {
     return rows.map(accountMapFromRow);
   }
 
+  /**
+   * Returns the distinct fingerprints mapped to one journal account across every source.
+   * Used to establish the expected account identity before an account database is created.
+   */
+  findAccountFingerprintsByAccountId(accountId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT account_fingerprint FROM integration_account_maps
+         WHERE account_id = ? AND account_fingerprint IS NOT NULL
+         ORDER BY account_fingerprint`,
+      )
+      .all(accountId) as { account_fingerprint: string }[];
+    return rows.map((row) => row.account_fingerprint);
+  }
+
   upsertAccountMapping(
     sourceId: string,
     input: {

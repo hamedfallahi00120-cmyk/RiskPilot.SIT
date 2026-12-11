@@ -7,6 +7,16 @@ export interface OpenDatabaseOptions {
   readonly filename: string;
 }
 
+/**
+ * Opens an existing database for inspection only. No pragma that can write to the file is
+ * applied, and a missing file is never created.
+ */
+export function openReadOnlyDatabase({ filename }: OpenDatabaseOptions): JournalDatabase {
+  const db = new Database(filename, { readonly: true, fileMustExist: true });
+  db.pragma('busy_timeout = 5000');
+  return db;
+}
+
 export function openDatabase({ filename }: OpenDatabaseOptions): JournalDatabase {
   const db = new Database(filename);
   db.pragma('foreign_keys = ON');

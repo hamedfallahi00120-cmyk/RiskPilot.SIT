@@ -22,6 +22,10 @@ import { registerReviewIpcHandlers } from './review-handlers';
 import { registerAnalyticsIpcHandlers } from './analytics-handlers';
 import { registerDataManagementIpcHandlers } from './data-management-handlers';
 import { registerIntegrationIpcHandlers } from './integration-handlers';
+import { registerAccountStorageIpcHandlers } from './account-storage-handlers';
+import { AccountRuntimeRegistry } from '@data/db/account-runtime-registry';
+import { AccountStorageService } from '@data/services/account-storage-service';
+import { IntegrationRepository } from '@data/repositories/integration-repository';
 import {
   applyPendingRestoreIfAny,
   finalizePendingRestore,
@@ -30,6 +34,7 @@ import {
 
 let runtime: JournalRuntime | null = null;
 let workspace: WorkspaceRuntime | null = null;
+let accountRuntimes: AccountRuntimeRegistry | null = null;
 let mainWindow: BrowserWindow | null = null;
 let integrationTimer: NodeJS.Timeout | null = null;
 let integrationScanRunning = false;
@@ -264,6 +269,16 @@ async function bootstrap(): Promise<void> {
   registerAnalyticsIpcHandlers(runtime);
   registerDataManagementIpcHandlers(runtime);
   registerIntegrationIpcHandlers(runtime);
+  accountRuntimes = new AccountRuntimeRegistry();
+  registerAccountStorageIpcHandlers(
+    new AccountStorageService({
+      journal: runtime,
+      workspace,
+      migrationsDir: resolveMigrationsDir(),
+      runtimeRegistry: accountRuntimes,
+      integration: new IntegrationRepository(runtime.db),
+    }),
+  );
   startIntegrationPolling(runtime);
   createWindow(initialPreferences);
 
@@ -306,6 +321,8 @@ app.on('before-quit', () => {
     clearInterval(integrationTimer);
     integrationTimer = null;
   }
+  accountRuntimes?.closeAll();
+  accountRuntimes = null;
   workspace?.close();
   workspace = null;
   runtime?.db.close();
