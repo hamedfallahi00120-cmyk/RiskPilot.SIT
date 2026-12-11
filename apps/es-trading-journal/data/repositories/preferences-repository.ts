@@ -30,8 +30,20 @@ export interface LoadedPreferences {
   invalidKeys: StoredKey[];
 }
 
+export interface StoredPreferenceEntry {
+  key: string;
+  valueJson: string;
+}
+
 export class PreferencesRepository {
   constructor(private readonly db: JournalDatabase) {}
+
+  exportAll(): StoredPreferenceEntry[] {
+    const rows = this.db
+      .prepare('SELECT key, value_json FROM app_settings ORDER BY key')
+      .all() as { key: string; value_json: string }[];
+    return rows.map((row) => ({ key: row.key, valueJson: row.value_json }));
+  }
 
   load(): LoadedPreferences {
     const rows = this.db
