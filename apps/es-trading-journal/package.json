@@ -11,6 +11,7 @@
     "build:electron": "node scripts/build-electron.mjs",
     "start": "electron .",
     "preview": "vite preview --port 4173 --strictPort",
+    "preview:split": "node scripts/preview-account-split.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
