@@ -37,12 +37,12 @@ afterEach(() => {
 describe('SQLite bootstrap and migrations', () => {
   it('applies the initial migration once and records its checksum', () => {
     const runtime = open();
-    expect(runtime.schemaVersion).toBe(7);
-    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(runtime.schemaVersion).toBe(8);
+    expect(runtime.appliedMigrations).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     const rows = runtime.db
       .prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       .all() as { version: number; name: string; checksum: string }[];
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(8);
     expect(rows[0]?.name).toBe('initial');
     expect(rows[1]?.name).toBe('manual_trade_core');
     expect(rows[2]?.name).toBe('daily_preparation');
@@ -50,6 +50,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[4]?.name).toBe('mt5_readonly_integration');
     expect(rows[5]?.name).toBe('account_fingerprint_mapping');
     expect(rows[6]?.name).toBe('account_scoped_external_identity');
+    expect(rows[7]?.name).toBe('instrument_mapping_broker_scope');
     expect(rows[0]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[1]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[2]?.checksum).toMatch(/^[a-f0-9]{64}$/);
@@ -57,7 +58,8 @@ describe('SQLite bootstrap and migrations', () => {
     expect(rows[4]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[5]?.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(rows[6]?.checksum).toMatch(/^[a-f0-9]{64}$/);
-    expect(runtime.db.pragma('user_version', { simple: true })).toBe(7);
+    expect(rows[7]?.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(runtime.db.pragma('user_version', { simple: true })).toBe(8);
     const meta = runtime.db.prepare('SELECT key, value FROM app_meta ORDER BY key').all() as {
       key: string;
       value: string;
@@ -65,7 +67,7 @@ describe('SQLite bootstrap and migrations', () => {
     expect(meta).toEqual(
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
-        { key: 'db_schema_version', value: '7' },
+        { key: 'db_schema_version', value: '8' },
         { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
       ]),
     );
@@ -76,7 +78,7 @@ describe('SQLite bootstrap and migrations', () => {
       appVersion: 'test',
     });
     expect(second.appliedMigrations).toEqual([]);
-    expect(second.schemaVersion).toBe(7);
+    expect(second.schemaVersion).toBe(8);
     second.db.close();
     runtime.db.close();
   });
@@ -805,7 +807,11 @@ describe('release migration and file-permission checks', () => {
     expect(quarantine).toEqual([
       { entity_table: 'deals', entity_id: 'deal-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
       { entity_table: 'deals', entity_id: 'deal-orphan', reason: 'ACCOUNT_UNRESOLVED' },
-      { entity_table: 'executions', entity_id: 'execution-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
+      {
+        entity_table: 'executions',
+        entity_id: 'execution-ambiguous',
+        reason: 'ACCOUNT_UNRESOLVED',
+      },
       { entity_table: 'orders', entity_id: 'order-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
       { entity_table: 'positions', entity_id: 'pos-ambiguous', reason: 'ACCOUNT_UNRESOLVED' },
     ]);
@@ -874,6 +880,145 @@ describe('release migration and file-permission checks', () => {
     expect(phaseSeven.db.pragma('foreign_key_check')).toEqual([]);
     expect(phaseSeven.db.pragma('integrity_check', { simple: true })).toBe('ok');
     phaseSeven.db.close();
+  });
+
+  it('upgrades a schema-7 database to schema 8 and scopes instrument mappings by broker and server', () => {
+    const root = tempRoot();
+    const phaseMigrations = join(root, 'migrations');
+    mkdirSync(phaseMigrations, { recursive: true });
+    for (const name of [
+      '0001_initial.up.sql',
+      '0002_manual_trade_core.up.sql',
+      '0003_daily_preparation.up.sql',
+      '0004_review_psychology_evidence.up.sql',
+      '0005_mt5_readonly_integration.up.sql',
+      '0006_account_fingerprint_mapping.up.sql',
+      '0007_account_scoped_external_identity.up.sql',
+    ]) {
+      copyFileSync(join(migrationsDir, name), join(phaseMigrations, name));
+    }
+
+    const dataRoot = join(root, 'data');
+    const phaseSeven = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseSeven.schemaVersion).toBe(7);
+
+    const source = { id: 'source-phase-eight' };
+    phaseSeven.db
+      .prepare(
+        `INSERT INTO integration_sources (id, source_type, display_name, platform)
+         VALUES (?, 'mt5_riskpilot', 'MT5', 'MetaTrader5')`,
+      )
+      .run(source.id);
+    const instrument = phaseSeven.instruments.create({
+      symbol: 'US500.i',
+      displayName: 'US 500 Index CFD',
+      assetClass: 'index_cfd',
+      marketVenue: 'MT5',
+      currency: 'USD',
+      quantityUnit: 'lot',
+      spec: {
+        tickSizeMicros: 10_000,
+        tickValueMicros: 1_000_000,
+        contractMultiplierMicros: 100_000_000,
+        minQuantityMicros: 100_000,
+        quantityStepMicros: 100_000,
+      },
+    });
+
+    const insertEvent = phaseSeven.db.prepare(
+      `INSERT INTO ea_events
+        (id, event_id, source_id, event_type, schema_version, external_id, occurred_at_utc,
+         received_at_utc, idempotency_key, raw_payload_json, broker, server, symbol)
+       VALUES (?, ?, ?, 'deal.executed', 'mt5-riskpilot/1.0', ?, '2026-12-05T08:30:00.000Z',
+               '2026-12-05T08:30:01.000Z', ?, '{}', ?, ?, ?)`,
+    );
+    insertEvent.run(
+      'event-resolved',
+      'evt-resolved',
+      source.id,
+      'resolved-1',
+      'idem-resolved-1',
+      'BrokerA',
+      'ServerA',
+      'US500.i',
+    );
+    insertEvent.run(
+      'event-ambiguous-1',
+      'evt-ambiguous-1',
+      source.id,
+      'ambiguous-1',
+      'idem-ambiguous-1',
+      'BrokerA',
+      'ServerA',
+      'XAUUSD',
+    );
+    insertEvent.run(
+      'event-ambiguous-2',
+      'evt-ambiguous-2',
+      source.id,
+      'ambiguous-2',
+      'idem-ambiguous-2',
+      'BrokerB',
+      'ServerB',
+      'XAUUSD',
+    );
+
+    const insertLegacyMap = phaseSeven.db.prepare(
+      `INSERT INTO integration_instrument_maps
+        (id, source_id, symbol, asset_class, instrument_id)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    insertLegacyMap.run('map-resolved', source.id, 'US500.i', 'index_cfd', instrument.id);
+    insertLegacyMap.run('map-ambiguous', source.id, 'XAUUSD', 'index_cfd', instrument.id);
+    phaseSeven.db.close();
+
+    copyFileSync(
+      join(migrationsDir, '0008_instrument_mapping_broker_scope.up.sql'),
+      join(phaseMigrations, '0008_instrument_mapping_broker_scope.up.sql'),
+    );
+    const phaseEight = initializeDatabase({ dataRoot, migrationsDir: phaseMigrations });
+    expect(phaseEight.schemaVersion).toBe(8);
+    expect(phaseEight.appliedMigrations).toEqual([8]);
+
+    const columns = phaseEight.db
+      .prepare('PRAGMA table_info(integration_instrument_maps)')
+      .all() as {
+      name: string;
+    }[];
+    const columnNames = columns.map((column) => column.name);
+    expect(columnNames).toEqual(
+      expect.arrayContaining(['broker', 'server', 'raw_symbol', 'asset_class', 'instrument_id']),
+    );
+    expect(columnNames).not.toContain('symbol');
+
+    const migrated = phaseEight.db
+      .prepare(`SELECT id, broker, server, raw_symbol FROM integration_instrument_maps ORDER BY id`)
+      .all() as Array<{ id: string; broker: string; server: string; raw_symbol: string }>;
+    expect(migrated).toEqual([
+      { id: 'map-ambiguous', broker: '', server: '', raw_symbol: 'XAUUSD' },
+      { id: 'map-resolved', broker: 'BrokerA', server: 'ServerA', raw_symbol: 'US500.i' },
+    ]);
+
+    const insertMap = phaseEight.db.prepare(
+      `INSERT INTO integration_instrument_maps
+        (id, source_id, broker, server, raw_symbol, asset_class, instrument_id)
+       VALUES (?, ?, ?, ?, ?, 'index_cfd', ?)`,
+    );
+    expect(() =>
+      insertMap.run('map-dup', source.id, 'BrokerA', 'ServerA', 'US500.i', instrument.id),
+    ).toThrow();
+    expect(() =>
+      insertMap.run('map-other-broker', source.id, 'BrokerB', 'ServerB', 'US500.i', instrument.id),
+    ).not.toThrow();
+
+    const indexes = phaseEight.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all() as { name: string }[];
+    expect(indexes.map((row) => row.name)).toContain('ux_integration_instrument_map');
+
+    expect(phaseEight.db.pragma('foreign_key_check')).toEqual([]);
+    expect(phaseEight.db.pragma('integrity_check', { simple: true })).toBe('ok');
+    phaseEight.db.close();
   });
 
   it('creates the data root and database with restrictive POSIX permissions', () => {

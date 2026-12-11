@@ -76,7 +76,9 @@ describe('MT5 read-only integration service', () => {
       accountId: account.id,
     });
     runtime.integration.saveInstrumentMapping({
-      symbol: 'US500.i',
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      rawSymbol: 'US500.i',
       assetClass: 'index_cfd',
       instrumentId: instrument.id,
     });
@@ -945,6 +947,17 @@ describe('MT5 read-only integration service', () => {
       accountAlias: 'RiskPilot-Account-2',
       accountId: secondary.id,
     });
+    const instrument = runtime.instruments
+      .list()
+      .find((row) => row.symbol === 'US500.i' && row.marketVenue === 'MT5');
+    if (!instrument) throw new Error('Expected the fixture instrument.');
+    runtime.integration.saveInstrumentMapping({
+      broker: 'BrokerName2',
+      server: 'BrokerServer2',
+      rawSymbol: 'US500.i',
+      assetClass: 'index_cfd',
+      instrumentId: instrument.id,
+    });
 
     const accountA = {
       broker: 'BrokerName',
@@ -1156,6 +1169,13 @@ describe('MT5 read-only integration service', () => {
       accountAlias: 'RiskPilot-Account-3',
       accountId: third.id,
     });
+    runtime.integration.saveInstrumentMapping({
+      broker: 'BrokerName3',
+      server: 'BrokerServer3',
+      rawSymbol: 'US500.i',
+      assetClass: 'index_cfd',
+      instrumentId: instrument.id,
+    });
     const conflict = orderEvent({
       occurredAtUtc: '2026-12-05T10:00:00.000Z',
       account: {
@@ -1188,7 +1208,9 @@ describe('MT5 read-only integration service', () => {
     expect(futures).toBeDefined();
     expect(() =>
       runtime.integration.saveInstrumentMapping({
-        symbol: futures!.symbol,
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        rawSymbol: futures!.symbol,
         assetClass: 'futures',
         instrumentId: futures!.id,
       }),

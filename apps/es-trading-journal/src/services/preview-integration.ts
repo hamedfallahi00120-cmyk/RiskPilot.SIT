@@ -12,6 +12,9 @@ import type { IntegrationBridge } from '@shared/integration-types';
 const SOURCE_ID = 'preview-mt5-source';
 const OUTBOX = 'preview://in-memory-outbox (not persisted)';
 const PREVIEW_FINGERPRINT = 'mt5fp1_e84Fnw2MPUu0vLxz4XhMZVVqlVMpKiXouE0-21-4QPU';
+const PREVIEW_UNMAPPED_INSTRUMENTS = [
+  { broker: 'BrokerName', server: 'BrokerServer', symbol: 'US500.i', assetClass: 'index_cfd' },
+];
 
 function source(): IntegrationSourceRecord {
   const now = new Date().toISOString();
@@ -62,9 +65,15 @@ export function createPreviewIntegration(): IntegrationBridge {
             count: 1,
           },
         ];
-    const unmappedInstruments = instrumentMappings.length
-      ? []
-      : [{ symbol: 'US500.i', assetClass: 'index_cfd', count: 1 }];
+    const unmappedInstruments = PREVIEW_UNMAPPED_INSTRUMENTS.filter(
+      (unmapped) =>
+        !instrumentMappings.some(
+          (mapping) =>
+            mapping.broker === unmapped.broker &&
+            mapping.server === unmapped.server &&
+            mapping.rawSymbol === unmapped.symbol,
+        ),
+    ).map((unmapped) => ({ ...unmapped, count: 1 }));
     return {
       source: { ...current },
       queueDepth: 0,
@@ -222,14 +231,31 @@ export function createPreviewIntegration(): IntegrationBridge {
       return snapshot();
     },
     saveInstrumentMapping: async (input) => {
-      const existing = instrumentMappings.find((mapping) => mapping.symbol === input.symbol);
-      if (!existing) {
+      const existing = instrumentMappings.find(
+        (mapping) =>
+          mapping.broker === input.broker &&
+          mapping.server === input.server &&
+          mapping.rawSymbol === input.rawSymbol,
+      );
+      if (existing) {
+        instrumentMappings = instrumentMappings.map((mapping) =>
+          mapping.id === existing.id
+            ? {
+                ...mapping,
+                assetClass: input.assetClass,
+                instrumentId: input.instrumentId,
+              }
+            : mapping,
+        );
+      } else {
         instrumentMappings = [
           ...instrumentMappings,
           {
             id: uuidv7(),
             sourceId: SOURCE_ID,
-            symbol: input.symbol,
+            broker: input.broker,
+            server: input.server,
+            rawSymbol: input.rawSymbol,
             assetClass: input.assetClass,
             instrumentId: input.instrumentId,
             createdAtUtc: new Date().toISOString(),

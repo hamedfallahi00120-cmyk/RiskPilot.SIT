@@ -321,9 +321,12 @@ export class IntegrationService {
   }
 
   saveInstrumentMapping(input: {
-    symbol: string;
+    broker: string;
+    server: string;
+    rawSymbol: string;
     assetClass: AssetClass;
     instrumentId: string;
+    confirmRepoint?: boolean;
   }): IntegrationStatusSnapshot {
     const source = this.deps.integration.ensureSource();
     const instrument = this.deps.instruments.get(input.instrumentId);
@@ -351,8 +354,36 @@ export class IntegrationService {
         'The MT5/RiskPilot source currently requires an instrument measured in lots.',
       );
     }
+    const existing = this.deps.integration.findInstrumentMapping(
+      source.id,
+      input.broker,
+      input.server,
+      input.rawSymbol,
+    );
+    if (existing) {
+      const previous = this.deps.instruments.get(existing.instrumentId);
+      const specificationChanged =
+        existing.assetClass !== input.assetClass ||
+        previous === null ||
+        previous.assetClass !== instrument.assetClass ||
+        previous.currency !== instrument.currency ||
+        previous.spec?.contractMultiplierMicros !== instrument.spec?.contractMultiplierMicros ||
+        previous.spec?.tickValueMicros !== instrument.spec?.tickValueMicros;
+      if (specificationChanged && input.confirmRepoint !== true) {
+        throw new ServiceError(
+          'INTEGRATION_MAPPING_CONFIRMATION_REQUIRED',
+          'The existing mapping points to an instrument with a different contract specification. Confirm the change explicitly.',
+          {
+            instrumentId:
+              'Confirm that the target instrument specification should replace the existing mapping.',
+          },
+        );
+      }
+    }
     this.deps.integration.upsertInstrumentMapping(source.id, {
-      symbol: input.symbol,
+      broker: input.broker,
+      server: input.server,
+      rawSymbol: input.rawSymbol,
       assetClass: input.assetClass,
       instrumentId: input.instrumentId,
     });
@@ -360,7 +391,13 @@ export class IntegrationService {
       action: 'integration.instrument-map.save',
       entityType: 'integration_source',
       entityId: source.id,
-      details: { symbol: input.symbol, instrumentId: input.instrumentId },
+      details: {
+        broker: input.broker,
+        server: input.server,
+        rawSymbol: input.rawSymbol,
+        instrumentId: input.instrumentId,
+        repointed: existing !== null,
+      },
     });
     return this.status();
   }
@@ -951,6 +988,8 @@ export class IntegrationService {
       );
       const instrumentMap = this.deps.integration.findInstrumentMapping(
         source.id,
+        event.account.broker,
+        event.account.server,
         event.instrument.symbol,
       );
       if (!instrumentMap) {

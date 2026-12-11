@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { getBridge } from '@/services/bridge';
 import type {
   IntegrationImportRunRecord,
+  IntegrationInstrumentMappingInput,
   IntegrationReconcileResult,
   IntegrationScanResult,
   IntegrationStatusSnapshot,
@@ -60,6 +61,10 @@ function runLabel(
   });
 }
 
+function instrumentMapKey(identity: { broker: string; server: string; symbol: string }): string {
+  return `${identity.broker}|${identity.server}|${identity.symbol}`;
+}
+
 export function IntegrationScreen(_props: ScreenProps) {
   const { t } = useTranslation();
   const translate = t as unknown as (key: string, values?: Record<string, unknown>) => string;
@@ -74,6 +79,9 @@ export function IntegrationScreen(_props: ScreenProps) {
   const [lastReconcile, setLastReconcile] = useState<IntegrationReconcileResult | null>(null);
   const [accountChoices, setAccountChoices] = useState<Record<string, string>>({});
   const [instrumentChoices, setInstrumentChoices] = useState<Record<string, string>>({});
+  const [pendingRepoint, setPendingRepoint] = useState<IntegrationInstrumentMappingInput | null>(
+    null,
+  );
 
   const bridge = getBridge();
 
@@ -216,18 +224,45 @@ export function IntegrationScreen(_props: ScreenProps) {
     );
   };
 
-  const mapInstrument = (unmapped: { symbol: string; assetClass: string }) => {
-    const instrumentId = instrumentChoices[unmapped.symbol];
+  const saveInstrumentMapping = async (
+    input: IntegrationInstrumentMappingInput,
+    confirmRepoint: boolean,
+  ) => {
+    setBusy(`instrument-${input.broker}|${input.server}|${input.rawSymbol}`);
+    try {
+      await bridge.integration.saveInstrumentMapping({ ...input, confirmRepoint });
+      await load();
+      setPendingRepoint(null);
+      notify({ type: 'success', messageKey: 'integration.toastMappingSaved' });
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (!confirmRepoint && code === 'INTEGRATION_MAPPING_CONFIRMATION_REQUIRED') {
+        setPendingRepoint(input);
+        return;
+      }
+      notify({ type: 'error', messageKey: 'integration.toastActionFailed' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const mapInstrument = (unmapped: {
+    broker: string;
+    server: string;
+    symbol: string;
+    assetClass: string;
+  }) => {
+    const instrumentId = instrumentChoices[instrumentMapKey(unmapped)];
     if (!instrumentId) return;
-    void runAction(
-      `instrument-${unmapped.symbol}`,
-      () =>
-        bridge.integration.saveInstrumentMapping({
-          symbol: unmapped.symbol,
-          assetClass: unmapped.assetClass as AssetClass,
-          instrumentId,
-        }),
-      'integration.toastMappingSaved',
+    void saveInstrumentMapping(
+      {
+        broker: unmapped.broker,
+        server: unmapped.server,
+        rawSymbol: unmapped.symbol,
+        assetClass: unmapped.assetClass as AssetClass,
+        instrumentId,
+      },
+      false,
     );
   };
 
@@ -235,8 +270,26 @@ export function IntegrationScreen(_props: ScreenProps) {
   const statusKey = `integration.status.${status}`;
   const accountName = (id: string) =>
     options?.accounts.find((account) => account.id === id)?.displayName ?? id;
-  const instrumentName = (id: string) =>
-    options?.instruments.find((instrument) => instrument.id === id)?.symbol ?? id;
+  const instrumentLabel = (id: string) => {
+    const instrument = options?.instruments.find((item) => item.id === id);
+    return instrument ? `${instrument.symbol} · ${instrument.displayName}` : id;
+  };
+  const instrumentDetail = (id: string) => {
+    const instrument = options?.instruments.find((item) => item.id === id);
+    if (!instrument) return id;
+    const parts = [instrument.assetClass, instrument.currency];
+    if (instrument.spec) {
+      parts.push(
+        `${translate('integration.contractMultiplier')} ${formatting.decimal(
+          instrument.spec.contractMultiplierMicros / 1_000_000,
+        )}`,
+        `${translate('integration.tickValue')} ${formatting.decimal(
+          instrument.spec.tickValueMicros / 1_000_000,
+        )}`,
+      );
+    }
+    return parts.join(' · ');
+  };
 
   return (
     <>
@@ -547,7 +600,9 @@ export function IntegrationScreen(_props: ScreenProps) {
             <table className="data-table" data-testid="integration-unmapped-instruments">
               <thead>
                 <tr>
-                  <th>{t('integration.symbol' as never)}</th>
+                  <th>{t('integration.broker' as never)}</th>
+                  <th>{t('integration.server' as never)}</th>
+                  <th>{t('integration.rawSymbol' as never)}</th>
                   <th>{t('integration.assetClass' as never)}</th>
                   <th>{t('integration.eventCount' as never)}</th>
                   <th>{t('integration.mapToInstrument' as never)}</th>
@@ -556,11 +611,18 @@ export function IntegrationScreen(_props: ScreenProps) {
               </thead>
               <tbody>
                 {snapshot.unmappedInstruments.map((unmapped) => {
+                  const choiceKey = instrumentMapKey(unmapped);
                   const candidates = eligibleInstruments.filter(
                     (instrument) => instrument.assetClass === unmapped.assetClass,
                   );
                   return (
-                    <tr key={unmapped.symbol}>
+                    <tr key={choiceKey}>
+                      <td>
+                        <Ltr>{unmapped.broker}</Ltr>
+                      </td>
+                      <td>
+                        <Ltr>{unmapped.server}</Ltr>
+                      </td>
                       <td>
                         <Ltr>{unmapped.symbol}</Ltr>
                       </td>
@@ -570,11 +632,11 @@ export function IntegrationScreen(_props: ScreenProps) {
                       <td className="numeric">{formatting.integer(unmapped.count)}</td>
                       <td>
                         <select
-                          value={instrumentChoices[unmapped.symbol] ?? ''}
+                          value={instrumentChoices[choiceKey] ?? ''}
                           onChange={(event) =>
                             setInstrumentChoices((current) => ({
                               ...current,
-                              [unmapped.symbol]: event.target.value,
+                              [choiceKey]: event.target.value,
                             }))
                           }
                           aria-label={t('integration.mapToInstrument' as never)}
@@ -582,7 +644,8 @@ export function IntegrationScreen(_props: ScreenProps) {
                           <option value="">{t('integration.chooseInstrument' as never)}</option>
                           {candidates.map((instrument) => (
                             <option key={instrument.id} value={instrument.id}>
-                              {instrument.symbol} · {instrument.displayName}
+                              {instrument.symbol} · {instrument.displayName} ·{' '}
+                              {instrumentDetail(instrument.id)}
                             </option>
                           ))}
                         </select>
@@ -592,7 +655,7 @@ export function IntegrationScreen(_props: ScreenProps) {
                           size="sm"
                           variant="secondary"
                           onClick={() => mapInstrument(unmapped)}
-                          disabled={busy !== null || !instrumentChoices[unmapped.symbol]}
+                          disabled={busy !== null || !instrumentChoices[choiceKey]}
                         >
                           {t('integration.mapAction' as never)}
                         </Button>
@@ -606,6 +669,35 @@ export function IntegrationScreen(_props: ScreenProps) {
         ) : (
           <p className="note">{t('integration.noUnmappedInstruments' as never)}</p>
         )}
+
+        {pendingRepoint ? (
+          <div className="note" role="alert" data-testid="integration-repoint-confirm">
+            <p>
+              {translate('integration.confirmRepoint', {
+                broker: pendingRepoint.broker,
+                server: pendingRepoint.server,
+                symbol: pendingRepoint.rawSymbol,
+                target: instrumentLabel(pendingRepoint.instrumentId),
+              })}
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void saveInstrumentMapping(pendingRepoint, true)}
+              disabled={busy !== null}
+            >
+              {t('integration.confirmRepointAction' as never)}
+            </Button>{' '}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setPendingRepoint(null)}
+              disabled={busy !== null}
+            >
+              {t('common.cancel' as never)}
+            </Button>
+          </div>
+        ) : null}
 
         <h3 className="card-title">{t('integration.accountMappings' as never)}</h3>
         {snapshot && snapshot.accountMappings.length > 0 ? (
@@ -660,9 +752,12 @@ export function IntegrationScreen(_props: ScreenProps) {
             <table className="data-table" data-testid="integration-instrument-mappings">
               <thead>
                 <tr>
-                  <th>{t('integration.symbol' as never)}</th>
+                  <th>{t('integration.broker' as never)}</th>
+                  <th>{t('integration.server' as never)}</th>
+                  <th>{t('integration.rawSymbol' as never)}</th>
                   <th>{t('integration.assetClass' as never)}</th>
                   <th>{t('integration.instrument' as never)}</th>
+                  <th>{t('integration.targetSpec' as never)}</th>
                   <th />
                 </tr>
               </thead>
@@ -670,12 +765,21 @@ export function IntegrationScreen(_props: ScreenProps) {
                 {snapshot.instrumentMappings.map((mapping) => (
                   <tr key={mapping.id}>
                     <td>
-                      <Ltr>{mapping.symbol}</Ltr>
+                      <Ltr>{mapping.broker || '—'}</Ltr>
+                    </td>
+                    <td>
+                      <Ltr>{mapping.server || '—'}</Ltr>
+                    </td>
+                    <td>
+                      <Ltr>{mapping.rawSymbol}</Ltr>
                     </td>
                     <td>
                       <Ltr>{mapping.assetClass}</Ltr>
                     </td>
-                    <td>{instrumentName(mapping.instrumentId)}</td>
+                    <td>{instrumentLabel(mapping.instrumentId)}</td>
+                    <td>
+                      <span className="note">{instrumentDetail(mapping.instrumentId)}</span>
+                    </td>
                     <td>
                       <Button
                         size="sm"
