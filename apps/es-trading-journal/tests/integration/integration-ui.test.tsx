@@ -1,6 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { createPreviewBridge } from '@/services/preview-bridge';
+import type {
+  IntegrationInstrumentMappingRecord,
+  IntegrationStatusSnapshot,
+} from '@domain/integration/types';
+import type { IntegrationBridge } from '@shared/integration-types';
+import type { EsJournalBridge } from '@shared/ipc';
 import { renderApp } from '../helpers/render-app';
 import { installMatchMedia } from '../helpers/match-media';
 
@@ -80,5 +87,162 @@ describe('Integration screen', () => {
         'فقط‌خواندنی: ژورنال هرگز سفارش نمی‌فرستد، SL/TP را تغییر نمی‌دهد، تنظیمات ریسک را عوض نمی‌کند یا معامله زنده را کنترل نمی‌کند.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('maps the same raw symbol to different instruments for two brokers', async () => {
+    installMatchMedia(false);
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const brokerBInstrument = await bridge.instruments.create({
+      symbol: 'US500.i',
+      displayName: 'US 500 Index CFD (Broker B)',
+      assetClass: 'index_cfd',
+      marketVenue: 'MT5-B',
+      currency: 'USD',
+      quantityUnit: 'lot',
+      spec: {
+        tickSizeMicros: 10_000,
+        tickValueMicros: 500_000,
+        contractMultiplierMicros: 50_000_000,
+        minQuantityMicros: 100_000,
+        quantityStepMicros: 100_000,
+      },
+    });
+    const brokerAInstrument = (await bridge.trades.options()).options.instruments.find(
+      (instrument) => instrument.symbol === 'US500.i' && instrument.marketVenue === 'MT5',
+    );
+    if (!brokerAInstrument) throw new Error('The preview US500.i instrument is missing.');
+
+    const mappings: IntegrationInstrumentMappingRecord[] = [];
+    const source = (await bridge.integration.status()).source;
+    if (!source) throw new Error('The preview integration source is missing.');
+    const eventCounts: IntegrationStatusSnapshot['eventCounts'] = {
+      received: 0,
+      validated: 0,
+      applied: 0,
+      reconciled: 0,
+      rejected: 0,
+      duplicate: 0,
+      failed: 0,
+    };
+    const status = async (): Promise<IntegrationStatusSnapshot> => ({
+      source,
+      queueDepth: 0,
+      queueFiles: [],
+      accountMappings: [],
+      instrumentMappings: [...mappings],
+      unmappedAccounts: [],
+      unmappedInstruments: [
+        { broker: 'BrokerA', server: 'ServerA', symbol: 'US500.i', assetClass: 'index_cfd' },
+        { broker: 'BrokerB', server: 'ServerB', symbol: 'US500.i', assetClass: 'index_cfd' },
+      ]
+        .filter(
+          (unmapped) =>
+            !mappings.some(
+              (mapping) =>
+                mapping.broker === unmapped.broker &&
+                mapping.server === unmapped.server &&
+                mapping.rawSymbol === unmapped.symbol,
+            ),
+        )
+        .map((unmapped) => ({ ...unmapped, count: 1 })),
+      recentEvents: [],
+      recentRuns: [],
+      eventCounts,
+      totalEvents: 0,
+      lastSuccessfulImportAtUtc: null,
+    });
+    const integration: IntegrationBridge = {
+      ...bridge.integration,
+      status,
+      saveInstrumentMapping: async (input) => {
+        const existing = mappings.find(
+          (mapping) =>
+            mapping.broker === input.broker &&
+            mapping.server === input.server &&
+            mapping.rawSymbol === input.rawSymbol,
+        );
+        if (existing) {
+          existing.assetClass = input.assetClass;
+          existing.instrumentId = input.instrumentId;
+        } else {
+          mappings.push({
+            id: `map-${mappings.length + 1}`,
+            sourceId: source.id,
+            broker: input.broker,
+            server: input.server,
+            rawSymbol: input.rawSymbol,
+            assetClass: input.assetClass,
+            instrumentId: input.instrumentId,
+            createdAtUtc: new Date().toISOString(),
+          });
+        }
+        return status();
+      },
+      removeInstrumentMapping: async (id) => {
+        const index = mappings.findIndex((mapping) => mapping.id === id);
+        if (index >= 0) mappings.splice(index, 1);
+        return status();
+      },
+    };
+    const customBridge: EsJournalBridge = { ...bridge, integration };
+    window.esJournal = customBridge;
+
+    const user = userEvent.setup();
+    renderApp({ language: 'en', theme: 'light' }, customBridge);
+    await openIntegration(user);
+
+    const unmappedTable = await screen.findByTestId('integration-unmapped-instruments');
+    expect(within(unmappedTable).getAllByRole('row')).toHaveLength(3);
+    const firstSelect = within(unmappedTable).getAllByRole('combobox')[0]!;
+    await user.selectOptions(
+      firstSelect,
+      within(firstSelect).getByRole('option', { name: /US 500 Index CFD ·/ }),
+    );
+    await user.click(within(unmappedTable).getAllByRole('button', { name: 'Map' })[0]!);
+    await screen.findByTestId('integration-instrument-mappings');
+
+    const remainingTable = screen.getByTestId('integration-unmapped-instruments');
+    const secondSelect = within(remainingTable).getByRole('combobox');
+    await user.selectOptions(
+      secondSelect,
+      within(secondSelect).getByRole('option', { name: /US 500 Index CFD \(Broker B\)/ }),
+    );
+    await user.click(within(remainingTable).getByRole('button', { name: 'Map' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('integration-unmapped-instruments')).not.toBeInTheDocument(),
+    );
+
+    expect(
+      mappings.map((mapping) => ({
+        broker: mapping.broker,
+        server: mapping.server,
+        rawSymbol: mapping.rawSymbol,
+        instrumentId: mapping.instrumentId,
+      })),
+    ).toEqual([
+      {
+        broker: 'BrokerA',
+        server: 'ServerA',
+        rawSymbol: 'US500.i',
+        instrumentId: brokerAInstrument.id,
+      },
+      {
+        broker: 'BrokerB',
+        server: 'ServerB',
+        rawSymbol: 'US500.i',
+        instrumentId: brokerBInstrument.id,
+      },
+    ]);
+
+    const mappedTable = screen.getByTestId('integration-instrument-mappings');
+    const rows = within(mappedTable).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('BrokerA');
+    expect(rows[0]).toHaveTextContent('ServerA');
+    expect(rows[0]).toHaveTextContent('US500.i');
+    expect(rows[0]).toHaveTextContent('US 500 Index CFD');
+    expect(rows[1]).toHaveTextContent('BrokerB');
+    expect(rows[1]).toHaveTextContent('ServerB');
+    expect(rows[1]).toHaveTextContent('US 500 Index CFD (Broker B)');
   });
 });

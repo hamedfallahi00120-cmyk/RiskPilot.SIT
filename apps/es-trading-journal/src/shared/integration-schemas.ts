@@ -802,9 +802,12 @@ export const integrationAccountMappingInputSchema = z.object({
 });
 
 export const integrationInstrumentMappingInputSchema = z.object({
-  symbol: z.string().min(1).max(80),
+  broker: z.string().min(1).max(120),
+  server: z.string().min(1).max(120),
+  rawSymbol: z.string().min(1).max(80),
   assetClass: z.enum(ASSET_CLASSES),
   instrumentId: z.string().uuid(),
+  confirmRepoint: z.boolean().optional(),
 });
 
 export const integrationEventQuerySchema = z.object({

@@ -1193,7 +1193,14 @@ export const fa: TranslationShape = {
     account: 'حساب',
     instrument: 'ابزار',
     symbol: 'نماد',
+    rawSymbol: 'نماد خام',
     assetClass: 'کلاس دارایی',
+    targetSpec: 'مشخصات هدف',
+    contractMultiplier: 'ضریب قرارداد',
+    tickValue: 'ارزش تیک',
+    confirmRepoint:
+      'نگاشت {{broker}} / {{server}} / {{symbol}} در حال حاضر به مشخصات قرارداد دیگری اشاره می‌کند. آن را با {{target}} جایگزین کنید؟',
+    confirmRepointAction: 'تأیید تغییر نگاشت',
     eventsTitle: 'رویدادهای خام اخیر',
     eventsBody:
       'payload خام به‌صورت تغییرناپذیر با هش SHA-256 ذخیره می‌شود. وضعیت پردازش و خطا جدا از payload نمایش داده می‌شود.',

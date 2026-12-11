@@ -1196,7 +1196,14 @@ export const en = {
     account: 'Account',
     instrument: 'Instrument',
     symbol: 'Symbol',
+    rawSymbol: 'Raw symbol',
     assetClass: 'Asset class',
+    targetSpec: 'Target spec',
+    contractMultiplier: 'Multiplier',
+    tickValue: 'Tick value',
+    confirmRepoint:
+      'The mapping for {{broker}} / {{server}} / {{symbol}} currently targets a different contract specification. Replace it with {{target}}?',
+    confirmRepointAction: 'Confirm remap',
     eventsTitle: 'Recent raw events',
     eventsBody:
       'Raw payloads are stored immutably with a SHA-256 hash. Processing status and errors are shown separately from the payload.',

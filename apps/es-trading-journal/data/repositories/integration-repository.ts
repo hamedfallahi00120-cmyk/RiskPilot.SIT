@@ -57,7 +57,9 @@ interface AccountMapRow {
 interface InstrumentMapRow {
   id: string;
   source_id: string;
-  symbol: string;
+  broker: string;
+  server: string;
+  raw_symbol: string;
   asset_class: AssetClass;
   instrument_id: string;
   created_at_utc: string;
@@ -273,7 +275,9 @@ function instrumentMapFromRow(row: InstrumentMapRow): IntegrationInstrumentMappi
   return {
     id: row.id,
     sourceId: row.source_id,
-    symbol: row.symbol,
+    broker: row.broker,
+    server: row.server,
+    rawSymbol: row.raw_symbol,
     assetClass: row.asset_class,
     instrumentId: row.instrument_id,
     createdAtUtc: row.created_at_utc,
@@ -584,8 +588,10 @@ export class IntegrationRepository {
   listInstrumentMappings(sourceId: string): IntegrationInstrumentMappingRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, source_id, symbol, asset_class, instrument_id, created_at_utc
-         FROM integration_instrument_maps WHERE source_id = ? ORDER BY symbol COLLATE NOCASE`,
+        `SELECT id, source_id, broker, server, raw_symbol, asset_class, instrument_id,
+                created_at_utc
+         FROM integration_instrument_maps WHERE source_id = ?
+         ORDER BY broker COLLATE NOCASE, server COLLATE NOCASE, raw_symbol COLLATE NOCASE`,
       )
       .all(sourceId) as InstrumentMapRow[];
     return rows.map(instrumentMapFromRow);
@@ -593,22 +599,37 @@ export class IntegrationRepository {
 
   findInstrumentMapping(
     sourceId: string,
-    symbol: string,
+    broker: string,
+    server: string,
+    rawSymbol: string,
   ): IntegrationInstrumentMappingRecord | null {
     const row = this.db
       .prepare(
-        `SELECT id, source_id, symbol, asset_class, instrument_id, created_at_utc
-         FROM integration_instrument_maps WHERE source_id = ? AND symbol = ?`,
+        `SELECT id, source_id, broker, server, raw_symbol, asset_class, instrument_id,
+                created_at_utc
+         FROM integration_instrument_maps
+         WHERE source_id = ? AND broker = ? AND server = ? AND raw_symbol = ?`,
       )
-      .get(sourceId, symbol) as InstrumentMapRow | undefined;
+      .get(sourceId, broker, server, rawSymbol) as InstrumentMapRow | undefined;
     return row ? instrumentMapFromRow(row) : null;
   }
 
   upsertInstrumentMapping(
     sourceId: string,
-    input: { symbol: string; assetClass: AssetClass; instrumentId: string },
+    input: {
+      broker: string;
+      server: string;
+      rawSymbol: string;
+      assetClass: AssetClass;
+      instrumentId: string;
+    },
   ): IntegrationInstrumentMappingRecord {
-    const existing = this.findInstrumentMapping(sourceId, input.symbol);
+    const existing = this.findInstrumentMapping(
+      sourceId,
+      input.broker,
+      input.server,
+      input.rawSymbol,
+    );
     if (existing) {
       this.db
         .prepare(
@@ -616,17 +637,25 @@ export class IntegrationRepository {
              updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
         )
         .run(input.assetClass, input.instrumentId, existing.id);
-      return this.findInstrumentMapping(sourceId, input.symbol)!;
+      return this.findInstrumentMapping(sourceId, input.broker, input.server, input.rawSymbol)!;
     }
     const id = uuidv7();
     this.db
       .prepare(
         `INSERT INTO integration_instrument_maps
-          (id, source_id, symbol, asset_class, instrument_id)
-         VALUES (?, ?, ?, ?, ?)`,
+          (id, source_id, broker, server, raw_symbol, asset_class, instrument_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, sourceId, input.symbol, input.assetClass, input.instrumentId);
-    return this.findInstrumentMapping(sourceId, input.symbol)!;
+      .run(
+        id,
+        sourceId,
+        input.broker,
+        input.server,
+        input.rawSymbol,
+        input.assetClass,
+        input.instrumentId,
+      );
+    return this.findInstrumentMapping(sourceId, input.broker, input.server, input.rawSymbol)!;
   }
 
   removeInstrumentMapping(sourceId: string, id: string): void {
@@ -921,19 +950,29 @@ export class IntegrationRepository {
 
   listUnmappedInstruments(
     sourceId: string,
-  ): Array<{ symbol: string; assetClass: string; count: number }> {
+  ): Array<{ broker: string; server: string; symbol: string; assetClass: string; count: number }> {
     const rows = this.db
       .prepare(
-        `SELECT e.symbol, e.asset_class, COUNT(*) AS count
+        `SELECT e.broker, e.server, e.symbol, e.asset_class, COUNT(*) AS count
          FROM ea_events e
          LEFT JOIN integration_instrument_maps m
-           ON m.source_id = e.source_id AND m.symbol = e.symbol
-         WHERE e.source_id = ? AND e.symbol IS NOT NULL AND m.id IS NULL
-         GROUP BY e.symbol, e.asset_class
-         ORDER BY e.symbol COLLATE NOCASE`,
+           ON m.source_id = e.source_id AND m.broker = e.broker
+          AND m.server = e.server AND m.raw_symbol = e.symbol
+         WHERE e.source_id = ? AND e.symbol IS NOT NULL
+           AND e.broker IS NOT NULL AND e.server IS NOT NULL AND m.id IS NULL
+         GROUP BY e.broker, e.server, e.symbol, e.asset_class
+         ORDER BY e.broker COLLATE NOCASE, e.server COLLATE NOCASE, e.symbol COLLATE NOCASE`,
       )
-      .all(sourceId) as Array<{ symbol: string; asset_class: string; count: number }>;
+      .all(sourceId) as Array<{
+      broker: string;
+      server: string;
+      symbol: string;
+      asset_class: string;
+      count: number;
+    }>;
     return rows.map((row) => ({
+      broker: row.broker,
+      server: row.server,
       symbol: row.symbol,
       assetClass: row.asset_class,
       count: row.count,

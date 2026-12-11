@@ -161,7 +161,9 @@ export interface IntegrationAccountMappingRecord {
 export interface IntegrationInstrumentMappingRecord {
   id: string;
   sourceId: string;
-  symbol: string;
+  broker: string;
+  server: string;
+  rawSymbol: string;
   assetClass: AssetClass;
   instrumentId: string;
   createdAtUtc: string;
@@ -235,7 +237,13 @@ export interface IntegrationStatusSnapshot {
     accountFingerprint: string | null;
     count: number;
   }>;
-  unmappedInstruments: Array<{ symbol: string; assetClass: string; count: number }>;
+  unmappedInstruments: Array<{
+    broker: string;
+    server: string;
+    symbol: string;
+    assetClass: string;
+    count: number;
+  }>;
   recentEvents: IntegrationEventRecord[];
   recentRuns: IntegrationImportRunRecord[];
   eventCounts: Record<ProcessingStatus, number>;
@@ -270,9 +278,12 @@ export interface IntegrationAccountMappingInput {
 }
 
 export interface IntegrationInstrumentMappingInput {
-  symbol: string;
+  broker: string;
+  server: string;
+  rawSymbol: string;
   assetClass: AssetClass;
   instrumentId: string;
+  confirmRepoint?: boolean;
 }
 
 export interface IntegrationEventQuery {

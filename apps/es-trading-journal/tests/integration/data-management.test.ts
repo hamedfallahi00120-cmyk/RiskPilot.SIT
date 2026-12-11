@@ -220,7 +220,7 @@ describe('full backup and restore', () => {
     const original = positionRow(runtime.db);
     const backup = runtime.data.createBackup();
     expect(backup.manifest.formatVersion).toBe('1.0');
-    expect(backup.manifest.dbSchemaVersion).toBe(7);
+    expect(backup.manifest.dbSchemaVersion).toBe(8);
     expect(backup.manifest.evidence).toHaveLength(1);
     expect(backup.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(runtime.data.listBackups().entries[0]?.status).toBe('ok');
