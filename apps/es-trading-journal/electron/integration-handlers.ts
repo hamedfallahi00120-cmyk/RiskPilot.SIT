@@ -1,9 +1,11 @@
-import { shell } from 'electron';
+import { app, BrowserWindow, dialog, shell } from 'electron';
 import { secureHandle } from './ipc-security';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import type { BridgeErrorPayload, BridgeResult } from '@shared/trade-ipc';
 import {
   integrationAccountMappingInputSchema,
+  integrationAccountSourceConfigSchema,
+  integrationAccountSourceInputSchema,
   integrationConfigInputSchema,
   integrationEventQuerySchema,
   integrationInstrumentMappingInputSchema,
@@ -42,6 +44,52 @@ export function registerIntegrationIpcHandlers(runtime: JournalRuntime): void {
   secureHandle(IPC_CHANNELS.integrationSetEnabled, (_event, enabled: unknown) =>
     envelope(() => runtime.integration.setEnabled(Boolean(enabled))),
   );
+
+  secureHandle(IPC_CHANNELS.integrationAccountSourceConfigure, (_event, input: unknown) =>
+    envelope(() => {
+      const parsed = integrationAccountSourceConfigSchema.parse(input);
+      return runtime.integration.configureAccountSource(parsed);
+    }),
+  );
+
+  secureHandle(IPC_CHANNELS.integrationAccountSourceScan, (_event, input: unknown) =>
+    envelope(() => {
+      const parsed = integrationAccountSourceInputSchema.parse(input);
+      return runtime.integration.scanAccountSource(parsed.accountId);
+    }),
+  );
+
+  secureHandle(IPC_CHANNELS.integrationAccountSourceOpenOutbox, async (_event, input: unknown) => {
+    const parsed = integrationAccountSourceInputSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: { code: 'VALIDATION_FAILED', message: 'The account source request is invalid.' },
+      } satisfies BridgeResult<never>;
+    }
+    const error = await shell.openPath(
+      runtime.integration.accountSourceOutboxPath(parsed.data.accountId),
+    );
+    return { ok: true, data: { opened: error === '' } } satisfies BridgeResult<{
+      opened: boolean;
+    }>;
+  });
+
+  secureHandle(IPC_CHANNELS.integrationPickOutboxDirectory, async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose a local JSONL outbox folder',
+      defaultPath: app.getPath('documents'),
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options);
+    return {
+      ok: true,
+      data: { path: result.canceled ? null : (result.filePaths[0] ?? null) },
+    } satisfies BridgeResult<{ path: string | null }>;
+  });
 
   secureHandle(IPC_CHANNELS.integrationAccountMappingSave, (_event, input: unknown) =>
     envelope(() => {

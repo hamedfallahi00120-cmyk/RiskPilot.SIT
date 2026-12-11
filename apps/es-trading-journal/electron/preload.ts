@@ -146,6 +146,13 @@ const bridge: EsJournalBridge = {
     status: () => invokeResult(IPC_CHANNELS.integrationStatus),
     configure: (input) => invokeResult(IPC_CHANNELS.integrationConfigure, input),
     setEnabled: (enabled) => invokeResult(IPC_CHANNELS.integrationSetEnabled, enabled),
+    configureAccountSource: (input) =>
+      invokeResult(IPC_CHANNELS.integrationAccountSourceConfigure, input),
+    scanAccountSource: (accountId) =>
+      invokeResult(IPC_CHANNELS.integrationAccountSourceScan, { accountId }),
+    openAccountSourceOutbox: (accountId) =>
+      invokeResult(IPC_CHANNELS.integrationAccountSourceOpenOutbox, { accountId }),
+    pickOutboxDirectory: () => invokeResult(IPC_CHANNELS.integrationPickOutboxDirectory),
     saveAccountMapping: (input) => invokeResult(IPC_CHANNELS.integrationAccountMappingSave, input),
     removeAccountMapping: (id) => invokeResult(IPC_CHANNELS.integrationAccountMappingRemove, id),
     saveInstrumentMapping: (input) =>

@@ -26,6 +26,7 @@ import { registerAccountStorageIpcHandlers } from './account-storage-handlers';
 import { AccountRuntimeRegistry } from '@data/db/account-runtime-registry';
 import { AccountStorageService } from '@data/services/account-storage-service';
 import { IntegrationRepository } from '@data/repositories/integration-repository';
+import { AccountDatabasePathRepository } from '@data/repositories/account-database-path-repository';
 import {
   applyPendingRestoreIfAny,
   finalizePendingRestore,
@@ -260,6 +261,10 @@ async function bootstrap(): Promise<void> {
       `[workspace] Preference parity is not proven: ${workspace.preferenceImport.conflicts.length} conflict(s), ${workspace.preferenceImport.invalidKeys.length} invalid key(s).`,
     );
   }
+  const accountPaths = new AccountDatabasePathRepository(workspace.db);
+  runtime.integration.setProtectedPathsProvider(() =>
+    accountPaths.list().map((record) => record.databasePath),
+  );
   const initialPreferences = runtime.preferences.get().preferences;
   applyNativeTheme(initialPreferences.theme);
   registerIpcHandlers(runtime);

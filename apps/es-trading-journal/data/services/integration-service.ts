@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { DerivedPosition, ReconciliationIssue } from '@domain/integration/reconcile';
 import {
   derivePositionFromDeals,
@@ -14,6 +14,8 @@ import {
 } from '@domain/integration/redact';
 import type {
   IntegrationAccountMappingRecord,
+  IntegrationAccountSourceConfigInput,
+  IntegrationAccountSourceView,
   IntegrationEventEnvelope,
   ImportRunMode,
   IntegrationReconcileResult,
@@ -29,6 +31,11 @@ import {
   integrationEventQuerySchema,
   parseIntegrationEventLine,
 } from '@shared/integration-schemas';
+import {
+  DB_FILENAME,
+  EVIDENCE_DIRECTORY,
+  WORKSPACE_DB_FILENAME,
+} from '@shared/constants';
 import type { InstrumentRecord, InstrumentSpecRecord } from '@shared/trade-types';
 import type { JournalDatabase } from '../db/connection';
 import type { AccountRepository } from '../repositories/account-repository';
@@ -36,6 +43,7 @@ import type { AuditRepository } from '../repositories/audit-repository';
 import type { InstrumentRepository } from '../repositories/instrument-repository';
 import {
   IntegrationIdentityConflictError,
+  IntegrationSourceBindingConflictError,
   type IntegrationRepository,
   type ImportedPositionRow,
 } from '../repositories/integration-repository';
@@ -43,6 +51,7 @@ import type { TradeRepository } from '../repositories/trade-repository';
 import type { TradingDayRepository } from '../repositories/trading-day-repository';
 import { ensureDirectory, sha256Buffer, writeFileAtomic } from './fs-utils';
 import { appendIntegrationLog } from './integration-log';
+import { resolveLocalOutboxPath } from './integration-paths';
 import { ServiceError } from './service-errors';
 
 const MT5_SESSION_NAME = 'MT5 import';
@@ -155,13 +164,37 @@ export interface IntegrationServiceDeps {
   instruments: InstrumentRepository;
   tradingDays: TradingDayRepository;
   trades: TradeRepository;
+  /** Additional paths that must stay separate from every outbox (for example account DBs). */
+  protectedPaths?: () => string[];
 }
 
 export class IntegrationService {
-  constructor(private readonly deps: IntegrationServiceDeps) {}
+  private protectedPathsProvider: () => string[];
+
+  constructor(private readonly deps: IntegrationServiceDeps) {
+    this.protectedPathsProvider = deps.protectedPaths ?? (() => []);
+  }
+
+  setProtectedPathsProvider(provider: () => string[]): void {
+    this.protectedPathsProvider = provider;
+  }
 
   defaultOutboxPath(): string {
     return join(this.deps.dataRoot, 'integration', 'outbox');
+  }
+
+  defaultAccountOutboxPath(accountId: string): string {
+    return join(this.deps.dataRoot, 'integration', 'outbox', accountId);
+  }
+
+  private protectedPaths(): string[] {
+    return [
+      join(this.deps.dataRoot, DB_FILENAME),
+      join(this.deps.dataRoot, WORKSPACE_DB_FILENAME),
+      join(this.deps.dataRoot, EVIDENCE_DIRECTORY),
+      join(this.deps.dataRoot, 'backups'),
+      ...this.protectedPathsProvider(),
+    ];
   }
 
   outboxDirectory(): string {
@@ -176,6 +209,7 @@ export class IntegrationService {
     const totalEvents = this.deps.integration.totalEvents(source.id);
     return {
       source,
+      accountSources: this.accountSources(),
       queueDepth: this.queueDepth(outboxPath, source.id),
       queueFiles: this.deps.integration.getQueueFiles(source.id),
       accountMappings: this.deps.integration.listAccountMappings(source.id),
@@ -192,7 +226,7 @@ export class IntegrationService {
 
   configure(input: { outboxPath: string | null; isEnabled: boolean }): IntegrationStatusSnapshot {
     const source = this.deps.integration.ensureSource();
-    const outboxPath = this.resolveOutboxPath(input.outboxPath);
+    const outboxPath = this.resolveOutboxPath(input.outboxPath, source.id);
     if (input.isEnabled) {
       try {
         ensureDirectory(outboxPath);
@@ -233,6 +267,163 @@ export class IntegrationService {
   setEnabled(enabled: boolean): IntegrationStatusSnapshot {
     const source = this.deps.integration.ensureSource();
     return this.configure({ outboxPath: source.outboxPath, isEnabled: enabled });
+  }
+
+  /**
+   * Lists one row per mapped journal account. The account alias is descriptive; the P04
+   * fingerprint is the stable binding, so renaming the alias keeps the same source.
+   */
+  accountSources(): IntegrationAccountSourceView[] {
+    const mappingsByAccount = new Map<string, IntegrationAccountMappingRecord[]>();
+    for (const source of this.deps.integration.listSources()) {
+      for (const mapping of this.deps.integration.listAccountMappings(source.id)) {
+        const list = mappingsByAccount.get(mapping.accountId) ?? [];
+        list.push(mapping);
+        mappingsByAccount.set(mapping.accountId, list);
+      }
+    }
+    const views: IntegrationAccountSourceView[] = [];
+    for (const [accountId, mappings] of mappingsByAccount) {
+      const account = this.deps.accounts.get(accountId);
+      if (!account || account.isDemo) continue;
+      const fingerprints = [
+        ...new Set(
+          mappings
+            .map((mapping) => mapping.accountFingerprint)
+            .filter((value): value is string => value !== null),
+        ),
+      ];
+      const fingerprint = fingerprints.length === 1 ? fingerprints[0]! : null;
+      const first = mappings[0]!;
+      const source = this.deps.integration.findSourceByAccountId(accountId);
+      const latestRun = source ? this.deps.integration.latestRun(source.id) : null;
+      views.push({
+        sourceId: source?.id ?? '',
+        accountId,
+        accountAlias: account.accountAlias || account.displayName,
+        broker: first.broker || account.broker,
+        server: first.server || account.server,
+        fingerprintSuffix: fingerprint ? fingerprint.slice(-8) : null,
+        outboxPath: source?.outboxPath ?? null,
+        isEnabled: source?.isEnabled ?? false,
+        status: source?.status ?? 'disabled',
+        lastScanAtUtc: source?.lastImportAtUtc ?? null,
+        lastScanStatus: latestRun?.status ?? null,
+        lastError: source?.lastError ?? null,
+      });
+    }
+    return views.sort((left, right) =>
+      left.accountAlias.localeCompare(right.accountAlias, undefined, { sensitivity: 'base' }),
+    );
+  }
+
+  configureAccountSource(input: IntegrationAccountSourceConfigInput): IntegrationStatusSnapshot {
+    const account = this.deps.accounts.get(input.accountId);
+    if (!account || account.isDemo) {
+      throw new ServiceError('NOT_FOUND', 'The selected account was not found.', {
+        accountId: 'Choose an existing non-demo account.',
+      });
+    }
+    const fingerprints = this.deps.integration.findAccountFingerprintsByAccountId(account.id);
+    if (fingerprints.length === 0) {
+      throw new ServiceError(
+        'INTEGRATION_FINGERPRINT_REQUIRED',
+        'Map the MT5 account fingerprint to this journal account before configuring an outbox.',
+        { accountId: 'Save the MT5 fingerprint mapping first.' },
+      );
+    }
+    if (fingerprints.length > 1) {
+      throw new ServiceError(
+        'INTEGRATION_MAPPING_CONFLICT',
+        'The account has more than one fingerprint mapping. Resolve the duplicate before configuring an outbox.',
+        { accountId: 'Remove the extra fingerprint mapping first.' },
+      );
+    }
+    const accountFingerprint = fingerprints[0]!;
+    const existing = this.deps.integration.findSourceByAccountId(account.id);
+    const otherOutboxPaths = this.deps.integration
+      .listSources()
+      .filter((candidate) => candidate.id !== existing?.id && candidate.outboxPath !== null)
+      .map((candidate) => candidate.outboxPath!);
+    const defaultPath = this.defaultAccountOutboxPath(account.id);
+    const resolved = resolveLocalOutboxPath(input.outboxPath ?? defaultPath, {
+      fallback: defaultPath,
+      protectedPaths: this.protectedPaths(),
+      otherOutboxPaths,
+    });
+    if (!resolved.ok) {
+      throw new ServiceError(resolved.code, resolved.message);
+    }
+    if (input.isEnabled) {
+      try {
+        ensureDirectory(resolved.path);
+      } catch {
+        throw new ServiceError(
+          'INTEGRATION_INVALID_PATH',
+          'The outbox folder could not be created. Choose a writable local folder.',
+        );
+      }
+    }
+    let source: IntegrationSourceRecord;
+    try {
+      source = this.deps.integration.ensureAccountSource({
+        accountId: account.id,
+        accountFingerprint,
+        displayName: account.displayName,
+      });
+    } catch (error) {
+      if (error instanceof IntegrationSourceBindingConflictError) {
+        throw new ServiceError('INTEGRATION_MAPPING_CONFLICT', error.message, {
+          accountId: 'Resolve the conflicting source binding first.',
+        });
+      }
+      throw error;
+    }
+    const status: IntegrationStatus = input.isEnabled
+      ? source.consecutiveFailures > 0
+        ? 'error'
+        : source.lastImportAtUtc
+          ? 'connected'
+          : 'offline'
+      : 'disabled';
+    this.deps.integration.updateSourceConfig(source.id, {
+      outboxPath: resolved.path,
+      isEnabled: input.isEnabled,
+      status,
+    });
+    this.deps.audit.record({
+      action: 'integration.account-source.configure',
+      entityType: 'integration_source',
+      entityId: source.id,
+      after: {
+        accountId: account.id,
+        outboxPath: resolved.path,
+        isEnabled: input.isEnabled,
+      },
+    });
+    appendIntegrationLog(this.deps.dataRoot, {
+      level: 'info',
+      event: 'account-source.configured',
+      sourceId: source.id,
+      status,
+    });
+    return this.status();
+  }
+
+  scanAccountSource(accountId: string): IntegrationScanResult {
+    const source = this.deps.integration.findSourceByAccountId(accountId);
+    if (!source) {
+      throw new ServiceError(
+        'INTEGRATION_SOURCE_NOT_FOUND',
+        'No outbox source is configured for this account.',
+      );
+    }
+    return this.runScanForSource(source, 'scan');
+  }
+
+  accountSourceOutboxPath(accountId: string): string {
+    const source = this.deps.integration.findSourceByAccountId(accountId);
+    return source?.outboxPath ?? this.defaultAccountOutboxPath(accountId);
   }
 
   saveAccountMapping(input: {
@@ -619,7 +810,13 @@ export class IntegrationService {
   }
 
   private runScan(mode: ImportRunMode): IntegrationScanResult {
-    const source = this.deps.integration.ensureSource();
+    return this.runScanForSource(this.deps.integration.ensureSource(), mode);
+  }
+
+  private runScanForSource(
+    source: IntegrationSourceRecord,
+    mode: ImportRunMode,
+  ): IntegrationScanResult {
     if (!source.isEnabled) {
       throw new ServiceError(
         'INTEGRATION_DISABLED',
@@ -749,7 +946,13 @@ export class IntegrationService {
             });
             continue;
           }
-          const outcome = this.processEvent(source, inserted.id, event, line);
+          const outcome = this.processEvent(
+            source,
+            inserted.id,
+            event,
+            line,
+            source.accountId,
+          );
           this.deps.integration.updateProcessing(inserted.id, {
             status: outcome.status,
             error: outcome.error ?? null,
@@ -881,7 +1084,13 @@ export class IntegrationService {
         });
         continue;
       }
-      const outcome = this.processEvent(source, id, parsed.event, row.rawPayloadJson);
+      const outcome = this.processEvent(
+        source,
+        id,
+        parsed.event,
+        row.rawPayloadJson,
+        source.accountId,
+      );
       this.deps.integration.updateProcessing(id, {
         status: outcome.status,
         error: outcome.error ?? null,
@@ -907,6 +1116,46 @@ export class IntegrationService {
       }
     }
     return firstError;
+  }
+
+  /**
+   * A per-account source is already bound to one journal account. The event fingerprint must
+   * match that binding exactly; an event from another terminal can never be applied to this
+   * account through the wrong folder.
+   */
+  private resolveBoundAccount(
+    source: IntegrationSourceRecord,
+    event: IntegrationEventEnvelope,
+    boundAccountId: string,
+  ): { accountId: string } | { errorCode: string; message: string } {
+    if (!source.accountFingerprint) {
+      return {
+        errorCode: 'SOURCE_BINDING_INVALID',
+        message: 'The account source has no fingerprint binding.',
+      };
+    }
+    const eventFingerprint = event.account.accountFingerprint;
+    if (!eventFingerprint) {
+      return {
+        errorCode: 'SOURCE_FINGERPRINT_REQUIRED',
+        message: 'An account-bound outbox only accepts events with an account fingerprint.',
+      };
+    }
+    if (eventFingerprint !== source.accountFingerprint) {
+      return {
+        errorCode: 'SOURCE_ACCOUNT_MISMATCH',
+        message: 'The event fingerprint does not match the account bound to this outbox.',
+      };
+    }
+    const boundFingerprints =
+      this.deps.integration.findAccountFingerprintsByAccountId(boundAccountId);
+    if (!boundFingerprints.includes(source.accountFingerprint)) {
+      return {
+        errorCode: 'SOURCE_BINDING_INVALID',
+        message: 'The account fingerprint is no longer mapped to the account bound to this outbox.',
+      };
+    }
+    return { accountId: boundAccountId };
   }
 
   private resolveAccountMapping(
@@ -956,6 +1205,7 @@ export class IntegrationService {
     eventRowId: string,
     event: IntegrationEventEnvelope,
     rawPayloadJson: string,
+    boundAccountId: string | null = null,
   ): ProcessOutcome {
     try {
       if (!event.schemaVersion.startsWith(INTEGRATION_SCHEMA_PREFIX)) {
@@ -964,11 +1214,14 @@ export class IntegrationService {
           `Unsupported schema version ${event.schemaVersion}.`,
         );
       }
-      const resolved = this.resolveAccountMapping(source.id, event);
+      const resolved = boundAccountId
+        ? this.resolveBoundAccount(source, event, boundAccountId)
+        : this.resolveAccountMapping(source.id, event);
       if ('errorCode' in resolved) {
         return rejected(resolved.errorCode, resolved.message);
       }
-      const account = this.deps.accounts.get(resolved.mapping.accountId);
+      const accountId = 'mapping' in resolved ? resolved.mapping.accountId : resolved.accountId;
+      const account = this.deps.accounts.get(accountId);
       if (!account) {
         return rejected('ACCOUNT_NOT_FOUND', 'The mapped journal account no longer exists.');
       }
@@ -986,12 +1239,26 @@ export class IntegrationService {
         account.id,
         eventExternalId(event) ?? event.eventId,
       );
-      const instrumentMap = this.deps.integration.findInstrumentMapping(
+      let instrumentMap = this.deps.integration.findInstrumentMapping(
         source.id,
         event.account.broker,
         event.account.server,
         event.instrument.symbol,
       );
+      if (!instrumentMap) {
+        const candidates = this.deps.integration.findInstrumentMappingsAnySource(
+          event.account.broker,
+          event.account.server,
+          event.instrument.symbol,
+        );
+        if (candidates.length > 1) {
+          return rejected(
+            'AMBIGUOUS_INSTRUMENT_MAPPING',
+            'The MT5 symbol resolves to more than one journal instrument mapping.',
+          );
+        }
+        instrumentMap = candidates[0] ?? null;
+      }
       if (!instrumentMap) {
         return rejected(
           'UNMAPPED_INSTRUMENT',
@@ -1597,27 +1864,21 @@ export class IntegrationService {
     });
   }
 
-  private resolveOutboxPath(input: string | null): string {
+  private resolveOutboxPath(input: string | null, excludeSourceId?: string): string {
     const fallback = this.defaultOutboxPath();
-    if (!input || input.trim() === '') return fallback;
-    const trimmed = input.trim();
-    if (
-      trimmed.includes('\0') ||
-      /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ||
-      trimmed.startsWith('\\\\')
-    ) {
-      throw new ServiceError(
-        'INTEGRATION_INVALID_PATH',
-        'The outbox path must be a local absolute folder, not a URL or network share.',
-      );
+    const otherOutboxPaths = this.deps.integration
+      .listSources()
+      .filter((candidate) => candidate.id !== excludeSourceId && candidate.outboxPath !== null)
+      .map((candidate) => candidate.outboxPath!);
+    const resolved = resolveLocalOutboxPath(input, {
+      fallback,
+      protectedPaths: this.protectedPaths(),
+      otherOutboxPaths,
+    });
+    if (!resolved.ok) {
+      throw new ServiceError(resolved.code, resolved.message);
     }
-    if (!isAbsolute(trimmed)) {
-      throw new ServiceError(
-        'INTEGRATION_INVALID_PATH',
-        'The outbox path must be an absolute local folder.',
-      );
-    }
-    return trimmed;
+    return resolved.path;
   }
 
   private listJsonlFiles(outboxPath: string): string[] {

@@ -778,10 +778,45 @@ function mapOrderStatus(
   return 'unknown';
 }
 
+function hasControlCharacter(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const localOutboxPathSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    (value) =>
+      !/^[a-z][a-z0-9+.-]*:\/\//i.test(value) &&
+      !value.startsWith('\\\\') &&
+      !value.startsWith('//') &&
+      !hasControlCharacter(value),
+    'The outbox path must be a local absolute folder, not a URL or network share.',
+  );
+
 export const integrationConfigInputSchema = z.object({
-  outboxPath: z.union([z.string().min(1).max(4096), z.null()]),
+  outboxPath: z.union([localOutboxPathSchema, z.null()]),
   isEnabled: z.boolean(),
 });
+
+export const integrationAccountSourceConfigSchema = z
+  .object({
+    accountId: z.string().uuid(),
+    outboxPath: z.union([localOutboxPathSchema, z.null()]),
+    isEnabled: z.boolean(),
+  })
+  .strict();
+
+export const integrationAccountSourceInputSchema = z
+  .object({
+    accountId: z.string().uuid(),
+  })
+  .strict();
 
 export const integrationAccountMappingInputSchema = z.object({
   broker: z.string().min(1).max(120),

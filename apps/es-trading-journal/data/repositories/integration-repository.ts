@@ -34,6 +34,8 @@ interface SourceRow {
   status: IntegrationStatus;
   is_enabled: number;
   outbox_path: string | null;
+  account_id: string | null;
+  account_fingerprint: string | null;
   last_seen_at_utc: string | null;
   last_event_at_utc: string | null;
   last_import_at_utc: string | null;
@@ -248,6 +250,8 @@ function sourceFromRow(row: SourceRow): IntegrationSourceRecord {
     status: row.status,
     isEnabled: row.is_enabled === 1,
     outboxPath: row.outbox_path,
+    accountId: row.account_id,
+    accountFingerprint: row.account_fingerprint,
     lastSeenAtUtc: row.last_seen_at_utc,
     lastEventAtUtc: row.last_event_at_utc,
     lastImportAtUtc: row.last_import_at_utc,
@@ -345,6 +349,15 @@ function queueFileFromRow(row: QueueFileRow): IntegrationQueueFileRecord {
   };
 }
 
+export class IntegrationSourceBindingConflictError extends Error {
+  readonly code = 'INTEGRATION_SOURCE_BINDING_CONFLICT';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'IntegrationSourceBindingConflictError';
+  }
+}
+
 export class IntegrationIdentityConflictError extends Error {
   readonly code = 'ACCOUNT_IDENTITY_CONFLICT';
 
@@ -376,14 +389,32 @@ function dealFactFromRow(row: DealRow): DealFact {
 export class IntegrationRepository {
   constructor(private readonly db: JournalDatabase) {}
 
+  private sourceById(id: string): IntegrationSourceRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, source_type, display_name, platform, status, is_enabled, outbox_path,
+                account_id, account_fingerprint, last_seen_at_utc, last_event_at_utc,
+                last_import_at_utc, last_error, consecutive_failures, created_at_utc,
+                updated_at_utc
+         FROM integration_sources WHERE id = ? AND deleted_at_utc IS NULL`,
+      )
+      .get(id) as SourceRow | undefined;
+    return row ? sourceFromRow(row) : null;
+  }
+
+  /**
+   * Returns the legacy unassigned source. Account-bound sources are configured separately so
+   * the single-source ingestion path stays available for an existing installation.
+   */
   ensureSource(): IntegrationSourceRecord {
     const existing = this.db
       .prepare(
         `SELECT id, source_type, display_name, platform, status, is_enabled, outbox_path,
-                last_seen_at_utc, last_event_at_utc, last_import_at_utc, last_error,
-                consecutive_failures, created_at_utc, updated_at_utc
+                account_id, account_fingerprint, last_seen_at_utc, last_event_at_utc,
+                last_import_at_utc, last_error, consecutive_failures, created_at_utc,
+                updated_at_utc
          FROM integration_sources
-         WHERE source_type = 'mt5_riskpilot' AND deleted_at_utc IS NULL
+         WHERE source_type = 'mt5_riskpilot' AND account_id IS NULL AND deleted_at_utc IS NULL
          ORDER BY created_at_utc LIMIT 1`,
       )
       .get() as SourceRow | undefined;
@@ -396,19 +427,115 @@ export class IntegrationRepository {
          VALUES (?, 'mt5_riskpilot', ?, ?, 'disabled', 0, NULL)`,
       )
       .run(id, SOURCE_DISPLAY_NAME, SOURCE_PLATFORM);
-    return this.getSource(id)!;
+    return this.sourceById(id)!;
   }
 
   getSource(id: string): IntegrationSourceRecord | null {
+    return this.sourceById(id);
+  }
+
+  listSources(): IntegrationSourceRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, source_type, display_name, platform, status, is_enabled, outbox_path,
+                account_id, account_fingerprint, last_seen_at_utc, last_event_at_utc,
+                last_import_at_utc, last_error, consecutive_failures, created_at_utc,
+                updated_at_utc
+         FROM integration_sources
+         WHERE source_type = 'mt5_riskpilot' AND deleted_at_utc IS NULL
+         ORDER BY account_id IS NULL, created_at_utc`,
+      )
+      .all() as SourceRow[];
+    return rows.map(sourceFromRow);
+  }
+
+  findSourceByAccountId(accountId: string): IntegrationSourceRecord | null {
     const row = this.db
       .prepare(
         `SELECT id, source_type, display_name, platform, status, is_enabled, outbox_path,
-                last_seen_at_utc, last_event_at_utc, last_import_at_utc, last_error,
-                consecutive_failures, created_at_utc, updated_at_utc
-         FROM integration_sources WHERE id = ? AND deleted_at_utc IS NULL`,
+                account_id, account_fingerprint, last_seen_at_utc, last_event_at_utc,
+                last_import_at_utc, last_error, consecutive_failures, created_at_utc,
+                updated_at_utc
+         FROM integration_sources
+         WHERE source_type = 'mt5_riskpilot' AND account_id = ? AND deleted_at_utc IS NULL`,
       )
-      .get(id) as SourceRow | undefined;
+      .get(accountId) as SourceRow | undefined;
     return row ? sourceFromRow(row) : null;
+  }
+
+  findSourceByFingerprint(accountFingerprint: string): IntegrationSourceRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, source_type, display_name, platform, status, is_enabled, outbox_path,
+                account_id, account_fingerprint, last_seen_at_utc, last_event_at_utc,
+                last_import_at_utc, last_error, consecutive_failures, created_at_utc,
+                updated_at_utc
+         FROM integration_sources
+         WHERE source_type = 'mt5_riskpilot' AND account_fingerprint = ?
+           AND deleted_at_utc IS NULL`,
+      )
+      .get(accountFingerprint) as SourceRow | undefined;
+    return row ? sourceFromRow(row) : null;
+  }
+
+  findSourceByOutboxPath(outboxPath: string, excludeSourceId?: string): IntegrationSourceRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, source_type, display_name, platform, status, is_enabled, outbox_path,
+                account_id, account_fingerprint, last_seen_at_utc, last_event_at_utc,
+                last_import_at_utc, last_error, consecutive_failures, created_at_utc,
+                updated_at_utc
+         FROM integration_sources
+         WHERE source_type = 'mt5_riskpilot' AND outbox_path = ?
+           AND deleted_at_utc IS NULL AND (? IS NULL OR id <> ?)`,
+      )
+      .get(outboxPath, excludeSourceId ?? null, excludeSourceId ?? null) as
+      | SourceRow
+      | undefined;
+    return row ? sourceFromRow(row) : null;
+  }
+
+  /**
+   * Creates or updates the one source owned by an account. The fingerprint is the stable
+   * binding; the caller has already proven it resolves to this account.
+   */
+  ensureAccountSource(input: {
+    accountId: string;
+    accountFingerprint: string;
+    displayName: string;
+  }): IntegrationSourceRecord {
+    const byAccount = this.findSourceByAccountId(input.accountId);
+    const byFingerprint = this.findSourceByFingerprint(input.accountFingerprint);
+    if (byFingerprint && byFingerprint.accountId !== input.accountId) {
+      throw new IntegrationSourceBindingConflictError(
+        'The account fingerprint is already bound to a different source.',
+      );
+    }
+    if (byAccount) {
+      if (byAccount.accountFingerprint !== input.accountFingerprint) {
+        this.db
+          .prepare(
+            `UPDATE integration_sources SET account_fingerprint = ?,
+               updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?`,
+          )
+          .run(input.accountFingerprint, byAccount.id);
+      }
+      return this.sourceById(byAccount.id)!;
+    }
+    if (byFingerprint) {
+      return byFingerprint;
+    }
+    const id = uuidv7();
+    this.db
+      .prepare(
+        `INSERT INTO integration_sources
+          (id, source_type, display_name, platform, status, is_enabled, outbox_path,
+           account_id, account_fingerprint)
+         VALUES (?, 'mt5_riskpilot', ?, ?, 'disabled', 0, NULL, ?, ?)`,
+      )
+      .run(id, input.displayName, SOURCE_PLATFORM, input.accountId, input.accountFingerprint);
+    return this.sourceById(id)!;
   }
 
   updateSourceConfig(
@@ -627,6 +754,28 @@ export class IntegrationRepository {
       )
       .get(sourceId, broker, server, rawSymbol) as InstrumentMapRow | undefined;
     return row ? instrumentMapFromRow(row) : null;
+  }
+
+  /**
+   * Instrument identity is broker + server + symbol, independent of which per-account
+   * source row happened to be configured first. Returns every matching row so an ambiguous
+   * multi-source result is never silently collapsed.
+   */
+  findInstrumentMappingsAnySource(
+    broker: string,
+    server: string,
+    rawSymbol: string,
+  ): IntegrationInstrumentMappingRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, source_id, broker, server, raw_symbol, asset_class, instrument_id,
+                created_at_utc
+         FROM integration_instrument_maps
+         WHERE broker = ? AND server = ? AND raw_symbol = ?
+         ORDER BY created_at_utc, id`,
+      )
+      .all(broker, server, rawSymbol) as InstrumentMapRow[];
+    return rows.map(instrumentMapFromRow);
   }
 
   upsertInstrumentMapping(
@@ -1137,6 +1286,10 @@ export class IntegrationRepository {
       )
       .all(sourceId, limit) as RunRow[];
     return rows.map(runFromRow);
+  }
+
+  latestRun(sourceId: string): IntegrationImportRunRecord | null {
+    return this.listRuns(sourceId, 1)[0] ?? null;
   }
 
   assignPositionSourceId(positionId: string, sourceId: string): void {

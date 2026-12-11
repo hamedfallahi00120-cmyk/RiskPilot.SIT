@@ -138,6 +138,8 @@ export interface IntegrationSourceRecord {
   status: IntegrationStatus;
   isEnabled: boolean;
   outboxPath: string | null;
+  accountId: string | null;
+  accountFingerprint: string | null;
   lastSeenAtUtc: string | null;
   lastEventAtUtc: string | null;
   lastImportAtUtc: string | null;
@@ -145,6 +147,26 @@ export interface IntegrationSourceRecord {
   consecutiveFailures: number;
   createdAtUtc: string;
   updatedAtUtc: string;
+}
+
+/**
+ * One configured MT5 terminal outbox bound to one journal account. The account identity is
+ * resolved from the P04 fingerprint map, so an alias rename never rebinds the source.
+ * The fingerprint is exposed only as a short suffix; a raw login is never displayed.
+ */
+export interface IntegrationAccountSourceView {
+  sourceId: string;
+  accountId: string;
+  accountAlias: string;
+  broker: string | null;
+  server: string | null;
+  fingerprintSuffix: string | null;
+  outboxPath: string | null;
+  isEnabled: boolean;
+  status: IntegrationStatus;
+  lastScanAtUtc: string | null;
+  lastScanStatus: ImportRunStatus | null;
+  lastError: string | null;
 }
 
 export interface IntegrationAccountMappingRecord {
@@ -226,6 +248,7 @@ export interface IntegrationQueueFileRecord {
 
 export interface IntegrationStatusSnapshot {
   source: IntegrationSourceRecord | null;
+  accountSources: IntegrationAccountSourceView[];
   queueDepth: number;
   queueFiles: IntegrationQueueFileRecord[];
   accountMappings: IntegrationAccountMappingRecord[];
@@ -265,6 +288,12 @@ export interface IntegrationReconcileResult {
 }
 
 export interface IntegrationConfigInput {
+  outboxPath: string | null;
+  isEnabled: boolean;
+}
+
+export interface IntegrationAccountSourceConfigInput {
+  accountId: string;
   outboxPath: string | null;
   isEnabled: boolean;
 }
