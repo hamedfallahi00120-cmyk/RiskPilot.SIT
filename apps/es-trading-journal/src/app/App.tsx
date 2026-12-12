@@ -37,9 +37,11 @@ function BootScreen() {
   return (
     <div className="boot-screen" role="status" aria-live="polite">
       <div className="boot-card">
-        <div className="brand-mark large" aria-hidden="true">
-          ES
-        </div>
+        <img
+          className="brand-mark large"
+          src="./riskpilot-mark.webp"
+          alt="RiskPilot"
+        />
         <h1>{t('app.name')}</h1>
         <p>{t('boot.loading')}</p>
         <div className="spinner" aria-hidden="true" />

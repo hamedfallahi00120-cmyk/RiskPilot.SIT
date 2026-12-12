@@ -63,7 +63,7 @@
   },
   "build": {
     "appId": "com.esjournal.desktop",
-    "productName": "ES Trading Journal",
+    "productName": "RiskPilot ES Trading Journal",
     "directories": {
       "output": "release"
     },
@@ -79,6 +79,7 @@
       }
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "nsis"
       ]

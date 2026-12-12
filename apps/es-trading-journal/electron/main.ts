@@ -166,7 +166,7 @@ function createWindow(preferences: AppPreferences): void {
     minHeight: 700,
     show: false,
     backgroundColor: '#0b1220',
-    title: 'ES Trading Journal',
+    title: 'RiskPilot ES Trading Journal',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
