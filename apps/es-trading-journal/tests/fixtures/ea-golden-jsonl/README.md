@@ -27,6 +27,14 @@ manifest:
 | `derived/14_02_out_by.jsonl`         | 14.2         | `entry` `out` -> `out_by`, new event id and idempotency key                                                                                 |
 | `derived/14_01_second_account.jsonl` | 14.1         | second published test-salt fingerprint (login `87654321`), alias B, new event id and idempotency key; ticket numbers deliberately unchanged |
 
+## Decimal precision pack
+
+The `precision/` subdirectory holds the shared contract-v1 decimal precision fixtures. The same
+JSONL lines and `MANIFEST.json` are vendored from `RiskPilot-mql5-app`. They cover the six-place
+ceiling, 0.001 lots, trailing zeros, and one over-scale rejection for each deal field. The
+Journal must accept the accepted lines and reject the over-scale lines with
+`UNSUPPORTED_DECIMAL_SCALE`.
+
 ## Synthetic data only
 
 The account fingerprints use the published test salt from contract section 6.6. No production

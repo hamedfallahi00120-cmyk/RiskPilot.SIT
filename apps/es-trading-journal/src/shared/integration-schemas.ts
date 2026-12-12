@@ -148,40 +148,57 @@ const strictServerWallTime = z.string().refine((value) => parseServerWallTime(va
 
 function decimalScale(value: string): number {
   const dot = value.indexOf('.');
-  return dot === -1 ? 0 : value.length - dot - 1;
+  if (dot === -1) return 0;
+  // Trailing zeros are allowed by the contract and do not add precision.
+  return value.slice(dot + 1).replace(/0+$/, '').length;
+}
+
+type DecimalParseResult = { ok: true; micros: number } | { ok: false; message: string };
+
+function parseV1DecimalValue(
+  value: string,
+  label: string,
+  options: { allowNegative?: boolean; allowZero?: boolean; maxDecimals?: number },
+): DecimalParseResult {
+  const maxDecimals = options.maxDecimals ?? 6;
+  if (!DECIMAL_STRING.test(value)) {
+    return { ok: false, message: `${label} is not a canonical decimal string.` };
+  }
+  if (decimalScale(value) > maxDecimals) {
+    return {
+      ok: false,
+      message: `${label} has more than ${maxDecimals} decimal places (UNSUPPORTED_DECIMAL_SCALE); the journal cannot store it without rounding.`,
+    };
+  }
+  try {
+    return {
+      ok: true,
+      micros: parseDecimalToMicros(value, {
+        allowNegative: options.allowNegative ?? false,
+        allowZero: options.allowZero ?? true,
+        maxDecimals,
+        label,
+      }) as number,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : `${label} is invalid.`,
+    };
+  }
 }
 
 function v1Decimal(
   label: string,
   options: { allowNegative?: boolean; allowZero?: boolean; maxDecimals?: number } = {},
 ) {
-  const maxDecimals = options.maxDecimals ?? 6;
   return z.string().transform((value, ctx) => {
-    if (!DECIMAL_STRING.test(value)) {
-      ctx.addIssue({ code: 'custom', message: `${label} is not a canonical decimal string.` });
+    const parsed = parseV1DecimalValue(value, label, options);
+    if (!parsed.ok) {
+      ctx.addIssue({ code: 'custom', message: parsed.message });
       return z.NEVER;
     }
-    if (decimalScale(value) > maxDecimals) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `${label} has more than ${maxDecimals} decimal places; the journal cannot store it without rounding.`,
-      });
-      return z.NEVER;
-    }
-    try {
-      return parseDecimalToMicros(value, {
-        allowNegative: options.allowNegative ?? false,
-        allowZero: options.allowZero ?? true,
-        maxDecimals,
-        label,
-      }) as number;
-    } catch (error) {
-      ctx.addIssue({
-        code: 'custom',
-        message: error instanceof Error ? error.message : `${label} is invalid.`,
-      });
-      return z.NEVER;
-    }
+    return parsed.micros;
   });
 }
 
@@ -189,7 +206,15 @@ function v1NullableDecimal(
   label: string,
   options: { allowNegative?: boolean; allowZero?: boolean; maxDecimals?: number } = {},
 ) {
-  return z.union([v1Decimal(label, options), z.null()]);
+  return z.union([z.string(), z.null()]).transform((value, ctx) => {
+    if (value === null) return null;
+    const parsed = parseV1DecimalValue(value, label, options);
+    if (!parsed.ok) {
+      ctx.addIssue({ code: 'custom', message: parsed.message });
+      return z.NEVER;
+    }
+    return parsed.micros;
+  });
 }
 
 function v1AdvisoryDecimal(label: string) {
@@ -203,7 +228,10 @@ function v1AdvisoryDecimal(label: string) {
       return;
     }
     if (decimalScale(value) > 12) {
-      ctx.addIssue({ code: 'custom', message: `${label} has more than 12 decimal places.` });
+      ctx.addIssue({
+        code: 'custom',
+        message: `${label} has more than 12 decimal places (UNSUPPORTED_DECIMAL_SCALE).`,
+      });
     }
   });
 }
@@ -787,10 +815,14 @@ export function parseIntegrationEventLine(
       const path = issue.path.join('.') || '$';
       if (!fieldErrors[path]) fieldErrors[path] = issue.message;
     }
+    const explicit = parsed.error.issues.find((issue) =>
+      issue.message.includes('UNSUPPORTED_DECIMAL_SCALE'),
+    );
     return {
       ok: false,
       message:
-        parsed.error.issues[0]?.message ?? 'The event does not match the integration contract.',
+        (explicit ?? parsed.error.issues[0])?.message ??
+        'The event does not match the integration contract.',
       fieldErrors,
     };
   }

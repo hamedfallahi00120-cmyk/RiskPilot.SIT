@@ -98,16 +98,16 @@ field required.
 
 ### 2.4 Compatibility matrix
 
-| Producer line                                                                                       | Consumer `1.0` (Phase 7)                                                           | Consumer `1.1` (target)                                                                                  |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `mt5-riskpilot/1.0` deal events                                                                     | Accepted, current behaviour                                                        | MUST accept for backward compatibility                                                                   |
-| `mt5-riskpilot/1.0` position/order/account events                                                   | Accepted, current behaviour                                                        | MAY accept as legacy; MUST NOT treat them as canonical v1                                                |
-| `mt5-riskpilot/1.1` with `account.account_alias` present, no rebate, scale at most 6 decimal places | Accepted through the transition profile (section 15.2)                             | Accepted                                                                                                 |
-| `mt5-riskpilot/1.1` without `account.account_alias`                                                 | Rejected (`account.account_alias` is required by the 1.0 schema)                   | Accepted; alias is optional                                                                              |
-| `mt5-riskpilot/1.1` with a rebate                                                                   | Rejected by the non-negative cost schema                                           | Accepted only after the rebate decision in section 18 is resolved                                        |
-| `mt5-riskpilot/1.1` with decimal scale above 6                                                      | Rejected by the micros parser                                                      | Accepted if the consumer uses exact decimal strings, otherwise rejected with `UNSUPPORTED_DECIMAL_SCALE` |
-| `mt5-riskpilot/1.1` with `deal.part`                                                                | `deal.part` is ignored by the 1.0 schema; each part is treated as an ordinary deal | Verified as an INOUT part pair                                                                           |
-| `mt5-riskpilot/2.0`                                                                                 | Rejected (`UNSUPPORTED_SCHEMA_VERSION`)                                            | Rejected until a 2.x consumer exists                                                                     |
+| Producer line                                                                                       | Consumer `1.0` (Phase 7)                                                           | Consumer `1.1` (target)                                                  |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `mt5-riskpilot/1.0` deal events                                                                     | Accepted, current behaviour                                                        | MUST accept for backward compatibility                                   |
+| `mt5-riskpilot/1.0` position/order/account events                                                   | Accepted, current behaviour                                                        | MAY accept as legacy; MUST NOT treat them as canonical v1                |
+| `mt5-riskpilot/1.1` with `account.account_alias` present, no rebate, scale at most 6 decimal places | Accepted through the transition profile (section 15.2)                             | Accepted                                                                 |
+| `mt5-riskpilot/1.1` without `account.account_alias`                                                 | Rejected (`account.account_alias` is required by the 1.0 schema)                   | Accepted; alias is optional                                              |
+| `mt5-riskpilot/1.1` with a rebate                                                                   | Rejected by the non-negative cost schema                                           | Accepted only after the rebate decision in section 18 is resolved        |
+| `mt5-riskpilot/1.1` with decimal scale above 6                                                      | Rejected by the micros parser                                                      | Rejected with `UNSUPPORTED_DECIMAL_SCALE`; the producer must not emit it |
+| `mt5-riskpilot/1.1` with `deal.part`                                                                | `deal.part` is ignored by the 1.0 schema; each part is treated as an ordinary deal | Verified as an INOUT part pair                                           |
+| `mt5-riskpilot/2.0`                                                                                 | Rejected (`UNSUPPORTED_SCHEMA_VERSION`)                                            | Rejected until a 2.x consumer exists                                     |
 
 ## 3. Transport and framing
 
@@ -458,23 +458,34 @@ Additional rules:
 - Trailing zeros are allowed and preserve the broker's reported value. The consumer compares
   decimal values, not string equality, when checking revision conflicts.
 - If a value exceeds the consumer's supported scale, the consumer MUST reject with
-  `UNSUPPORTED_DECIMAL_SCALE` rather than round. The Phase 7 consumer supports at most 6 decimal
-  places because it stores micros; a `1.1` consumer must either widen its representation or
-  reject explicitly.
+  `UNSUPPORTED_DECIMAL_SCALE` rather than round. Contract v1 supports at most 6 significant
+  decimal places for every deal value because the Journal stores integer micros. A producer MUST
+  reject a value that needs more precision; it MUST NOT round or truncate it.
 
 ### 8.2 Scale limits
 
-| Field                                                                                                           | Maximum decimal places | Sign              |
-| --------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------- |
-| `deal.volume`                                                                                                   | 8                      | strictly positive |
-| `deal.price`                                                                                                    | 12                     | strictly positive |
-| `deal.commission`                                                                                               | 8                      | signed or null    |
-| `deal.fee`                                                                                                      | 8                      | signed or null    |
-| `deal.swap`                                                                                                     | 8                      | signed or null    |
-| `deal.profit`                                                                                                   | 8                      | signed or null    |
-| `instrument.point`, `tick_size`, `tick_value`, `trade_contract_size`, `volume_min`, `volume_step`, `volume_max` | 12                     | non-negative      |
+| Field                                                                                                           | Maximum significant decimal places | Sign              |
+| --------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------- |
+| `deal.volume`                                                                                                   | 6                                  | strictly positive |
+| `deal.price`                                                                                                    | 6                                  | strictly positive |
+| `deal.commission`                                                                                               | 6                                  | signed or null    |
+| `deal.fee`                                                                                                      | 6                                  | signed or null    |
+| `deal.swap`                                                                                                     | 6                                  | signed or null    |
+| `deal.profit`                                                                                                   | 6                                  | signed or null    |
+| `instrument.point`, `tick_size`, `tick_value`, `trade_contract_size`, `volume_min`, `volume_step`, `volume_max` | 12 (producer emits at most 8)      | non-negative      |
 
-The 0.001-lot example in section 14.7 is valid because its volume has three decimal places.
+Significant decimal places exclude trailing zeros. `1.2300000` is the same value as `1.23` and
+does not exceed the limit. The limit is a value limit, not a formatting limit: a value such as
+`0.0000001` is rejected, not rewritten as `0.000000`.
+
+The 0.001-lot example in section 14.7 is valid because its volume has three decimal places. The
+shared precision fixtures under `tests/fixtures/ea-golden-jsonl/precision` cover the six-place
+ceiling, the 0.001-lot case, trailing zeros, and one over-scale rejection for each deal field.
+
+The producer enforces the same limit before serialization. An over-scale value is not emitted;
+the exporter reports `DEAL_<FIELD>_PRECISION_UNSUPPORTED` and skips the deal. The consumer
+reports `UNSUPPORTED_DECIMAL_SCALE`. Both diagnostics name the unsupported field, so a value is
+never silently rounded on either side.
 
 ### 8.3 Missing versus zero
 
@@ -1523,8 +1534,7 @@ persistence limitation, not a contract error. See OD-P01-02.
 }
 ```
 
-Expected: applied. The volume has three decimal places, below the eight-place limit. The Phase 7
-micros parser also accepts it because it uses at most six decimal places.
+Expected: applied. The volume has three decimal places, at or below the six-place v1 limit.
 
 ### 14.8 Mixed-currency instrument
 
@@ -1776,8 +1786,8 @@ A `1.1` event is ingestible by the current `1.0` consumer when all of the follow
 1. `account.account_alias` is present. The current consumer requires it.
 2. The deal is not a rebate. A positive wire `commission` or `fee` is rejected by the current
    non-negative cost schema.
-3. Every decimal value has at most 6 decimal places. The current micros parser rejects a larger
-   scale.
+3. Every decimal value has at most 6 significant decimal places. This is also the canonical v1
+   limit; a `1.1` producer must reject a larger scale instead of emitting it.
 4. The event does not rely on `deal.part` verification. The current consumer ignores `deal.part`
    and treats each INOUT part as an ordinary deal. The final position still converges when both
    parts arrive, but the current consumer does not verify the allocation totals.
@@ -1900,18 +1910,18 @@ re-discovering them.
 > the reference SHAs. These ten topics are reconstructed from the P01 scope and the Phase 7
 > implementation. They are not evidence of prior owner approval.
 
-| ID   | Topic                            | Proposed v1 decision                                                                                                                                                  | Status   | Open sub-decision                                                                                         |
-| ---- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
-| D-01 | Version and compatibility line   | Canonical v1 is `mt5-riskpilot/1.1`; `1.0` remains a legacy input; additive minors are accepted; major bumps are required for breaking changes.                       | Proposed | Whether to retire `1.0` position/order input after a transition period (OD-P01-07).                       |
-| D-02 | Scope freeze                     | v1 carries deal events only; order, position, and account-ledger events are excluded.                                                                                 | Proposed | None.                                                                                                     |
-| D-03 | Identity model                   | Journal `account_id` is an internal UUID; external identity is `account_fingerprint`; alias is display-only; raw login/password/token are never emitted.              | Proposed | Alias retention and display policy after migration (OD-P01-03).                                           |
-| D-04 | Fingerprint derivation           | HMAC-SHA256 with a 32-byte workspace salt over a fixed broker/server/login/currency message; `mt5fp1_` base64url; salt never serialised in events.                    | Proposed | Salt backup and recovery policy (OD-P01-01); MQL5 HMAC availability (OD-P01-08).                          |
-| D-05 | Time semantics                   | `occurred_at` is UTC; the producer resolves server time with the historical offset; ambiguous offsets are rejected; `time_source` records the evidence.               | Proposed | Trading-date/session boundary (OD-P01-04).                                                                |
-| D-06 | Numeric representation           | Raw symbol is preserved; volume/price/money are canonical decimal strings, never JSON floats; missing is null, not zero; scale limits are explicit.                   | Proposed | Whether to widen the journal's fixed-point representation or keep decimal strings internally (OD-P01-05). |
-| D-07 | Cost signs and rebates           | MT5 commission/fee are negated exactly once; profit and swap pass through; a rebate remains a rebate; the current schema rejects rebates rather than converting them. | Proposed | Persist negative costs or continue rejecting rebates (OD-P01-02).                                         |
-| D-08 | INOUT decomposition              | `inout` is producer-side close/open decomposition with `<parent>:c` and `<parent>:o`, exact volume and economics allocation, and parent metadata for verification.    | Proposed | Exact swap allocation if a broker reports swap differently (OD-P01-06).                                   |
-| D-09 | Revision and correction          | Revision is scoped to `(account_fingerprint, deal.ticket)`; highest revision wins; same revision with different values is a conflict; immutable fields are explicit.  | Proposed | Whether a correction may move a deal between positions (OD-P01-09).                                       |
-| D-10 | Producer identity and sequencing | `producer_id` is an opaque stable installation ID; `producer_sequence` is a per-producer gap detector; neither is a deal identity.                                    | Proposed | Whether a reinstall keeps the same `producer_id` (OD-P01-10).                                             |
+| ID   | Topic                            | Proposed v1 decision                                                                                                                                                   | Status   | Open sub-decision                                                                                         |
+| ---- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| D-01 | Version and compatibility line   | Canonical v1 is `mt5-riskpilot/1.1`; `1.0` remains a legacy input; additive minors are accepted; major bumps are required for breaking changes.                        | Proposed | Whether to retire `1.0` position/order input after a transition period (OD-P01-07).                       |
+| D-02 | Scope freeze                     | v1 carries deal events only; order, position, and account-ledger events are excluded.                                                                                  | Proposed | None.                                                                                                     |
+| D-03 | Identity model                   | Journal `account_id` is an internal UUID; external identity is `account_fingerprint`; alias is display-only; raw login/password/token are never emitted.               | Proposed | Alias retention and display policy after migration (OD-P01-03).                                           |
+| D-04 | Fingerprint derivation           | HMAC-SHA256 with a 32-byte workspace salt over a fixed broker/server/login/currency message; `mt5fp1_` base64url; salt never serialised in events.                     | Proposed | Salt backup and recovery policy (OD-P01-01); MQL5 HMAC availability (OD-P01-08).                          |
+| D-05 | Time semantics                   | `occurred_at` is UTC; the producer resolves server time with the historical offset; ambiguous offsets are rejected; `time_source` records the evidence.                | Proposed | Trading-date/session boundary (OD-P01-04).                                                                |
+| D-06 | Numeric representation           | Raw symbol is preserved; volume/price/money are canonical decimal strings, never JSON floats; missing is null, not zero; deal scale is capped at 6 significant places. | Proposed | Whether to widen the journal's fixed-point representation or keep decimal strings internally (OD-P01-05). |
+| D-07 | Cost signs and rebates           | MT5 commission/fee are negated exactly once; profit and swap pass through; a rebate remains a rebate; the current schema rejects rebates rather than converting them.  | Proposed | Persist negative costs or continue rejecting rebates (OD-P01-02).                                         |
+| D-08 | INOUT decomposition              | `inout` is producer-side close/open decomposition with `<parent>:c` and `<parent>:o`, exact volume and economics allocation, and parent metadata for verification.     | Proposed | Exact swap allocation if a broker reports swap differently (OD-P01-06).                                   |
+| D-09 | Revision and correction          | Revision is scoped to `(account_fingerprint, deal.ticket)`; highest revision wins; same revision with different values is a conflict; immutable fields are explicit.   | Proposed | Whether a correction may move a deal between positions (OD-P01-09).                                       |
+| D-10 | Producer identity and sequencing | `producer_id` is an opaque stable installation ID; `producer_sequence` is a per-producer gap detector; neither is a deal identity.                                     | Proposed | Whether a reinstall keeps the same `producer_id` (OD-P01-10).                                             |
 
 ### 17.1 D-01 — Version and compatibility line
 
@@ -2005,6 +2015,13 @@ with `maxDecimals: 6`. The schema stores micros. The Phase 7 contract documents 
 conversion. This decision keeps the wire format exact and makes the consumer responsible for an
 explicit scale policy.
 
+**Contract v1 policy:** volume, price, commission, fee, swap, and profit accept at most 6
+significant decimal places. The producer enforces the same limit and reports
+`DEAL_<FIELD>_PRECISION_UNSUPPORTED` instead of rounding. The consumer reports
+`UNSUPPORTED_DECIMAL_SCALE`. Instrument advisory fields remain at 12 places for the consumer;
+the MQL5 producer emits at most 8 because `DoubleToString` supports 0-8 digits. This resolves
+OD-P01-05 for v1 without changing the micros representation or any analytics.
+
 ### 17.7 D-07 — Cost signs and rebates
 
 **Proposed decision:** Normalise MT5 commission and fee exactly once by negating the wire value.
@@ -2081,20 +2098,20 @@ without changing the deal identity.
 These decisions cannot be finalised from the available evidence. They are recorded so a later
 prompt can resolve them explicitly rather than inventing semantics.
 
-| ID        | Question                                                                                                           | Why it is open                                                                                                                    | Default until resolved                                                                  |
-| --------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| OD-P01-01 | Should the fingerprint salt be included in the standard encrypted backup, or kept as a separate owner-held secret? | The prompt says the salt is never serialised; a backup is a form of serialisation. Losing the salt breaks fingerprint continuity. | Keep the salt out of JSONL and out of plain backups. Document a manual owner-held copy. |
-| OD-P01-02 | Should the journal persist negative commission/fee for rebates, or continue rejecting rebates?                     | The current schema has non-negative `CHECK` constraints. Changing them requires a migration and an analytics sign review.         | Reject with `UNSUPPORTED_REBATE_COST`; do not convert.                                  |
-| OD-P01-03 | Should `account_alias` be retained after fingerprint mapping, and how is a duplicate alias displayed?              | The alias is useful for humans but is not an identity. The owner has not chosen a display policy.                                 | Keep it as optional display metadata; warn on duplicates; never merge.                  |
-| OD-P01-04 | What session boundary defines the trading date: UTC date, broker server date, or a configured exchange session?    | Phase 7 derives the trading date from the UTC event date. The owner has not confirmed the session rule.                           | Use the UTC date; do not emit a trading date.                                           |
-| OD-P01-05 | Should the journal widen its fixed-point representation or keep decimal strings internally?                        | The current micros parser supports at most 6 decimal places. Some symbols may need more.                                          | Reject scale above the supported limit; never round.                                    |
-| OD-P01-06 | Should swap on an INOUT be allocated fully to the close part or proportionally?                                    | MT5 reports one swap value for the deal; the economically correct split depends on the broker's accrual.                          | Allocate fully to the close; open gets zero.                                            |
-| OD-P01-07 | How long should the `1.0` consumer keep accepting position/order/account events?                                   | Backward compatibility versus a clean deal-only line.                                                                             | Accept as legacy; do not emit from a `1.1` producer.                                    |
-| OD-P01-08 | Is HMAC-SHA256 available in the target MQL5 build, or is a documented fallback needed?                             | The MQL5 standard library has cryptographic primitives, but the owner's build and licensing must be verified.                     | Do not implement a fallback in v1; verify the build first.                              |
-| OD-P01-09 | May a correction move a deal to a different `position_ticket`?                                                     | Moving a deal changes two position aggregates. The current consumer does not support it.                                          | Allow it in the contract; require the consumer to recompute both positions.             |
-| OD-P01-10 | Does an EA reinstall keep the same `producer_id`?                                                                  | Keeping it preserves sequence continuity; regenerating it starts a new sequence space.                                            | Regenerate on reinstall; `producer_sequence` is advisory.                               |
-| OD-P01-11 | Should demo or contest accounts be importable?                                                                     | The current policy rejects them. The owner may want a demo workflow.                                                              | Reject demo/contest; real only.                                                         |
-| OD-P01-12 | Should a `1.1` producer include `account_alias` permanently for readability?                                       | It helps humans and the transition consumer, but it is not identity.                                                              | Include during the transition; optional afterwards.                                     |
+| ID        | Question                                                                                                           | Why it is open                                                                                                                    | Default until resolved                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| OD-P01-01 | Should the fingerprint salt be included in the standard encrypted backup, or kept as a separate owner-held secret? | The prompt says the salt is never serialised; a backup is a form of serialisation. Losing the salt breaks fingerprint continuity. | Keep the salt out of JSONL and out of plain backups. Document a manual owner-held copy.                                         |
+| OD-P01-02 | Should the journal persist negative commission/fee for rebates, or continue rejecting rebates?                     | The current schema has non-negative `CHECK` constraints. Changing them requires a migration and an analytics sign review.         | Reject with `UNSUPPORTED_REBATE_COST`; do not convert.                                                                          |
+| OD-P01-03 | Should `account_alias` be retained after fingerprint mapping, and how is a duplicate alias displayed?              | The alias is useful for humans but is not an identity. The owner has not chosen a display policy.                                 | Keep it as optional display metadata; warn on duplicates; never merge.                                                          |
+| OD-P01-04 | What session boundary defines the trading date: UTC date, broker server date, or a configured exchange session?    | Phase 7 derives the trading date from the UTC event date. The owner has not confirmed the session rule.                           | Use the UTC date; do not emit a trading date.                                                                                   |
+| OD-P01-05 | Should the journal widen its fixed-point representation or keep decimal strings internally?                        | The current micros parser supports at most 6 decimal places. Some symbols may need more.                                          | Resolved for v1: keep micros; deal fields are capped at 6 significant places and rejected above it; advisory fields stay at 12. |
+| OD-P01-06 | Should swap on an INOUT be allocated fully to the close part or proportionally?                                    | MT5 reports one swap value for the deal; the economically correct split depends on the broker's accrual.                          | Allocate fully to the close; open gets zero.                                                                                    |
+| OD-P01-07 | How long should the `1.0` consumer keep accepting position/order/account events?                                   | Backward compatibility versus a clean deal-only line.                                                                             | Accept as legacy; do not emit from a `1.1` producer.                                                                            |
+| OD-P01-08 | Is HMAC-SHA256 available in the target MQL5 build, or is a documented fallback needed?                             | The MQL5 standard library has cryptographic primitives, but the owner's build and licensing must be verified.                     | Do not implement a fallback in v1; verify the build first.                                                                      |
+| OD-P01-09 | May a correction move a deal to a different `position_ticket`?                                                     | Moving a deal changes two position aggregates. The current consumer does not support it.                                          | Allow it in the contract; require the consumer to recompute both positions.                                                     |
+| OD-P01-10 | Does an EA reinstall keep the same `producer_id`?                                                                  | Keeping it preserves sequence continuity; regenerating it starts a new sequence space.                                            | Regenerate on reinstall; `producer_sequence` is advisory.                                                                       |
+| OD-P01-11 | Should demo or contest accounts be importable?                                                                     | The current policy rejects them. The owner may want a demo workflow.                                                              | Reject demo/contest; real only.                                                                                                 |
+| OD-P01-12 | Should a `1.1` producer include `account_alias` permanently for readability?                                       | It helps humans and the transition consumer, but it is not identity.                                                              | Include during the transition; optional afterwards.                                                                             |
 
 ## 19. Acceptance checklist
 

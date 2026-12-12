@@ -1,0 +1,69 @@
+{
+  "contractVersion": "mt5-riskpilot/1.1",
+  "precisionPolicy": "volume, price, commission, fee, swap and profit accept at most 6 significant decimal places",
+  "files": [
+    {
+      "file": "precision_01_max_scale_accepted.jsonl",
+      "sha256": "0f1b0fcc5ac6cfc593eba00df4e944f9c41b86e6218185ccc8686ab6b01f2538",
+      "expected": "accepted",
+      "producerReason": null,
+      "note": "All six deal decimals at the v1 ceiling of six places."
+    },
+    {
+      "file": "precision_02_volume_over_scale.jsonl",
+      "sha256": "140be3edb7b7d33e3be47794cd23820842407b8c7da7f3ca32385c36b4cb36c5",
+      "expected": "rejected",
+      "producerReason": "DEAL_VOLUME_PRECISION_UNSUPPORTED",
+      "note": "Seven-decimal volume exceeds the v1 deal ceiling."
+    },
+    {
+      "file": "precision_03_price_over_scale.jsonl",
+      "sha256": "7cc71130f9b8d83f81246f7ec7139293ce4e97bc037543dd013653b1e8fccd0b",
+      "expected": "rejected",
+      "producerReason": "DEAL_PRICE_PRECISION_UNSUPPORTED",
+      "note": "Seven-decimal price exceeds the v1 deal ceiling."
+    },
+    {
+      "file": "precision_04_profit_over_scale.jsonl",
+      "sha256": "45e831c27f2ae65dc64d32f72d2ede5da73c8584c95cb8bf815bba28b18dae0e",
+      "expected": "rejected",
+      "producerReason": "DEAL_PROFIT_PRECISION_UNSUPPORTED",
+      "note": "Seven-decimal profit exceeds the v1 deal ceiling."
+    },
+    {
+      "file": "precision_05_commission_over_scale.jsonl",
+      "sha256": "0796bbca4340c4a306d679662756d5853b761f104072856097fc26c640858ad6",
+      "expected": "rejected",
+      "producerReason": "DEAL_COMMISSION_PRECISION_UNSUPPORTED",
+      "note": "Seven-decimal commission exceeds the v1 deal ceiling."
+    },
+    {
+      "file": "precision_06_fee_over_scale.jsonl",
+      "sha256": "4616878e1361b816e502a97c6ed4bb5b25194b8613b7b5422752006b0578c589",
+      "expected": "rejected",
+      "producerReason": "DEAL_FEE_PRECISION_UNSUPPORTED",
+      "note": "Seven-decimal fee exceeds the v1 deal ceiling."
+    },
+    {
+      "file": "precision_07_swap_over_scale.jsonl",
+      "sha256": "7b06bc961cec673e957cb1a127728cf564103a79c3860c776167c349470672e6",
+      "expected": "rejected",
+      "producerReason": "DEAL_SWAP_PRECISION_UNSUPPORTED",
+      "note": "Seven-decimal swap exceeds the v1 deal ceiling."
+    },
+    {
+      "file": "precision_08_small_volume_accepted.jsonl",
+      "sha256": "050794ac897f46e68e8c33bb5e4eaecffe3dd757e930810d85ba2b78329ea10c",
+      "expected": "accepted",
+      "producerReason": null,
+      "note": "0.001 lots and a five-decimal price are accepted."
+    },
+    {
+      "file": "precision_09_trailing_zeros_accepted.jsonl",
+      "sha256": "510d7fb09180641640f8b1756c08797014a9a82c45e26bd3bf06918af030fcb2",
+      "expected": "accepted",
+      "producerReason": null,
+      "note": "Trailing zeros are allowed and do not add precision; the producer canonicalises them away."
+    }
+  ]
+}

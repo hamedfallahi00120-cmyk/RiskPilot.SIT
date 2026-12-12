@@ -34,9 +34,12 @@ export function parseDecimalToMicros(
   const sign = match[1] === '-' ? -1 : 1;
   if (sign < 0 && !allowNegative) throw new MicrosParseError(`${label} cannot be negative.`);
   const whole = match[2] ?? '0';
-  const fraction = match[3] ?? '';
+  // Trailing zeros do not add precision: 1.230000 is the same value as 1.23.
+  const fraction = (match[3] ?? '').replace(/0+$/, '');
   if (fraction.length > maxDecimals) {
-    throw new MicrosParseError(`${label} has more than ${maxDecimals} decimal places.`);
+    throw new MicrosParseError(
+      `${label} has more than ${maxDecimals} decimal places (UNSUPPORTED_DECIMAL_SCALE).`,
+    );
   }
   const padded = fraction.padEnd(maxDecimals, '0');
   const micros = Number(whole) * MICROS_PER_UNIT + Number(padded);

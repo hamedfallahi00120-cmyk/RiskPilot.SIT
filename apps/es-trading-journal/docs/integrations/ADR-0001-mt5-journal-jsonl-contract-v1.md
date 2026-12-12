@@ -41,7 +41,10 @@ Adopt `mt5-riskpilot/1.1` as the canonical deal-only line:
    MT5 server time using the offset in effect at the deal time and records the evidence in
    `time_source`. Ambiguous or DST-gap offsets are rejected rather than guessed.
 6. **Numbers.** Volume, price, commission, fee, swap, and profit are decimal strings, never JSON
-   numbers. Missing is `null`, not zero. Unsupported scale is rejected rather than rounded.
+   numbers. Missing is `null`, not zero. Contract v1 caps deal values at 6 significant decimal
+   places, matching the Journal's integer micros storage. An unsupported scale is rejected rather
+   than rounded, by the producer (`DEAL_<FIELD>_PRECISION_UNSUPPORTED`) and by the consumer
+   (`UNSUPPORTED_DECIMAL_SCALE`).
 7. **Signs.** MT5 commission and fee are negated exactly once at the wire boundary. Profit and
    swap pass through. A rebate stays a rebate. The current schema rejects a rebate with
    `UNSUPPORTED_REBATE_COST` instead of converting it.
@@ -73,7 +76,7 @@ Adopt `mt5-riskpilot/1.1` as the canonical deal-only line:
 
 - The current `1.0` consumer can ingest a `1.1` deal event only through the transition profile:
   alias present, no rebate, scale at most six decimal places, and no reliance on `deal.part`
-  verification.
+  verification. The six-place scale is also the canonical v1 limit for deal values.
 - A full `1.1` consumer needs a parser update, fingerprint-keyed mapping, producer columns,
   deal-only scope enforcement, exact-decimal handling, INOUT pair verification, time-source
   validation, numeric ticket ordering, and canonical JSON comparison. None of that is in P01.
