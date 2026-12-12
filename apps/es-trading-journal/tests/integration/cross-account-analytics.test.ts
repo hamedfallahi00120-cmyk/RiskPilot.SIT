@@ -188,6 +188,7 @@ function normalizeReport(report: AnalyticsReport) {
         includedCount: dataset.equity.includedCount,
         complete: dataset.equity.complete,
         blockedReason: dataset.equity.blockedReason,
+        percentageBlockedReason: dataset.equity.percentageBlockedReason,
         points: dataset.equity.points.map(({ positionId: _positionId, ...point }) => point),
       },
       breakdowns: Object.fromEntries(
@@ -351,9 +352,56 @@ describe('cross-account analytics service', () => {
     expect(result.accounts.map((account) => account.included)).toEqual([true, true]);
     expect(result.report.datasets).toHaveLength(1);
     expect(result.report.datasets[0]!.n).toBe(3);
-    expect(normalizeReport(result.report)).toEqual(normalizeReport(reference));
+
+    const actual = normalizeReport(result.report).datasets[0]!;
+    const expected = normalizeReport(reference).datasets[0]!;
+    expect(actual.metrics.netPnl).toEqual(expected.metrics.netPnl);
+    expect(actual.metrics.winRate).toEqual(expected.metrics.winRate);
+    expect(actual.breakdowns).toEqual(expected.breakdowns);
+    expect(actual.trace).toEqual(expected.trace);
+    expect(actual.qualityOutcome).toEqual(expected.qualityOutcome);
+    expect(actual.psychology).toEqual(expected.psychology);
+    expect(actual.classification).toEqual(expected.classification);
+    expect(actual.equity.percentageBlockedReason).toBe('missing_combined_starting_equity');
+    expect(actual.metrics.maxDrawdownPercent.value).toBeNull();
+    expect(actual.metrics.maxDrawdownPercent.reason).toBe('missing_combined_starting_equity');
+    expect(result.report.noteCodes).toContain('missing_combined_starting_equity');
     expect(normalizeOptions(result.report)).toEqual(normalizeOptions(reference));
     expect(accountFiles.map(hashFile)).toEqual(before);
+  });
+
+  it('uses an explicit same-currency combined starting equity for all-account percentages', () => {
+    const accountA = accountFixture('account-a', 'USD', 10_000_000_000, ACCOUNT_A_TRADES);
+    const accountB = accountFixture('account-b', 'USD', 5_000_000_000, ACCOUNT_B_TRADES);
+    registerVerified(accountA, FINGERPRINT_A, openVerifiedAccount(accountA, FINGERPRINT_A));
+    registerVerified(accountB, FINGERPRINT_B, openVerifiedAccount(accountB, FINGERPRINT_B));
+
+    const service = new CrossAccountAnalyticsService({
+      paths,
+      combinedStartingEquity: () => ({ amountMicros: 15_000_000_000, currency: 'USD' }),
+    });
+    const result = service.report({ filter: { scope: 'all' } });
+    const dataset = result.report.datasets[0]!;
+
+    expect(dataset.equity.startingBalanceMicros).toBe(15_000_000_000);
+    expect(dataset.equity.percentageBlockedReason).toBeNull();
+    expect(dataset.metrics.maxDrawdownPercent.value).not.toBeNull();
+    expect(dataset.metrics.maxDrawdownPercent.reason).toBeNull();
+    expect(result.report.noteCodes).not.toContain('missing_combined_starting_equity');
+  });
+
+  it('keeps the single in-scope account starting balance instead of blocking percentages', () => {
+    const account = accountFixture('only-account', 'USD', 10_000_000_000, ACCOUNT_A_TRADES);
+    registerVerified(account, FINGERPRINT_A, openVerifiedAccount(account, FINGERPRINT_A));
+
+    const service = new CrossAccountAnalyticsService({ paths });
+    const result = service.report({ filter: { scope: 'all' } });
+    const dataset = result.report.datasets[0]!;
+
+    expect(dataset.equity.startingBalanceMicros).toBe(10_000_000_000);
+    expect(dataset.equity.percentageBlockedReason).toBeNull();
+    expect(dataset.metrics.maxDrawdownPercent.value).not.toBeNull();
+    expect(result.report.noteCodes).not.toContain('missing_combined_starting_equity');
   });
 
   it('blocks money metrics for mixed account base currencies without averaging accounts', () => {

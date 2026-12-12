@@ -113,6 +113,11 @@ export function EquityChart({
             })
           : null}
       </p>
+      {dataset.equity.percentageBlockedReason ? (
+        <p className="field-hint" data-testid="analytics-equity-percentage-blocked">
+          {translate(t, 'analytics.equity.percentageBlocked')}
+        </p>
+      ) : null}
     </div>
   );
 }

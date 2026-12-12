@@ -10,6 +10,7 @@ import {
 } from '@domain/analytics/types';
 import { METRIC_DEFINITION_LIST } from '@domain/analytics/definitions';
 import { DEFAULT_ANALYTICS_FILTER } from '@shared/analytics-schemas';
+import type { AnalyticsReportResult } from '@shared/analytics-ipc';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -596,6 +597,89 @@ function DatasetSection({
   );
 }
 
+function AccountCoveragePanel({
+  result,
+  t,
+}: {
+  result: AnalyticsReportResult;
+  t: ReturnType<typeof useTranslation>['t'];
+}) {
+  if (result.accounts.length === 0) return null;
+  const included = result.accounts.filter((account) => account.included).length;
+  return (
+    <Card
+      title={translate(t, 'analytics.accountCoverage.title')}
+      subtitle={translate(t, 'analytics.accountCoverage.subtitle')}
+    >
+      <div className="analytics-meta">
+        <Badge tone="accent">
+          {translate(t, 'analytics.accountCoverage.includedCount', {
+            included,
+            total: result.accounts.length,
+          })}
+        </Badge>
+      </div>
+      <div className="table-wrap">
+        <table className="data-table" data-testid="analytics-account-coverage">
+          <thead>
+            <tr>
+              <th>{translate(t, 'analytics.accountCoverage.account')}</th>
+              <th>{translate(t, 'analytics.accountCoverage.statusLabel')}</th>
+              <th>{translate(t, 'analytics.accountCoverage.included')}</th>
+              <th className="numeric">{translate(t, 'analytics.accountCoverage.positions')}</th>
+              <th>{translate(t, 'analytics.accountCoverage.exclusion')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.accounts.map((account) => (
+              <tr key={account.accountId} data-testid={`analytics-account-${account.accountId}`}>
+                <td>
+                  {account.accountAlias ? account.accountAlias : <Ltr>{account.accountId}</Ltr>}
+                </td>
+                <td>
+                  {translate(
+                    t,
+                    account.status === 'unregistered'
+                      ? 'analytics.accountCoverage.unregistered'
+                      : `accountStorage.status.${account.status}`,
+                  )}
+                </td>
+                <td>
+                  <Badge tone={account.included ? 'success' : 'warning'}>
+                    {account.included
+                      ? translate(t, 'analytics.accountCoverage.yes')
+                      : translate(t, 'analytics.accountCoverage.no')}
+                  </Badge>
+                </td>
+                <td className="numeric">
+                  <Ltr>{account.positionCount}</Ltr>
+                </td>
+                <td>
+                  {account.diagnostic
+                    ? translate(
+                        t,
+                        `analytics.accountCoverage.diagnostics.${account.diagnostic.code}`,
+                      )
+                    : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {result.diagnostics.length > 0 ? (
+        <ul className="analytics-notes">
+          {result.diagnostics.map((diagnostic) => (
+            <li key={`${diagnostic.accountId}-${diagnostic.code}`}>
+              <Ltr>{diagnostic.accountId}</Ltr>: {diagnostic.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Card>
+  );
+}
+
 function DefinitionsPanel({
   report,
   t,
@@ -656,7 +740,7 @@ export function AnalyticsScreen(_props: ScreenProps) {
   const { resolvedLanguage } = useLocalization();
   const formatting = useFormatting();
   const [filter, setFilter] = useState<AnalyticsFilter>(DEFAULT_ANALYTICS_FILTER);
-  const [report, setReport] = useState<AnalyticsReport | null>(null);
+  const [scoped, setScoped] = useState<AnalyticsReportResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -668,10 +752,10 @@ export function AnalyticsScreen(_props: ScreenProps) {
     setError(null);
     const timer = window.setTimeout(() => {
       bridge.analytics
-        .report({ filter })
+        .reportScoped({ filter })
         .then((result) => {
           if (!active) return;
-          setReport(result);
+          setScoped(result);
           setLoading(false);
         })
         .catch((cause: unknown) => {
@@ -692,7 +776,12 @@ export function AnalyticsScreen(_props: ScreenProps) {
 
   const reset = () => setFilter(DEFAULT_ANALYTICS_FILTER);
 
+  const report = scoped?.report ?? null;
   const options = report?.options;
+  const selectedAccount = filter.accountId
+    ? options?.accounts.find((account) => account.id === filter.accountId)
+    : null;
+  const includedAccounts = scoped?.accounts.filter((account) => account.included).length ?? 0;
   const hasSmallSample = useMemo(
     () =>
       report?.datasets.some(
@@ -760,6 +849,32 @@ export function AnalyticsScreen(_props: ScreenProps) {
               <span>{translate(t, 'analytics.demoBanner')}</span>
             </div>
           ) : null}
+          {report.filters.accountId ? (
+            <div className="notice-banner" role="note" data-testid="analytics-account-scope">
+              <Badge tone="neutral">{translate(t, 'analytics.accountScope.single')}</Badge>
+              <span>
+                {translate(t, 'analytics.accountScope.singleBanner', {
+                  account: selectedAccount?.alias ?? report.filters.accountId,
+                })}
+              </span>
+            </div>
+          ) : (
+            <div className="notice-banner" role="note" data-testid="analytics-account-scope">
+              <Badge tone="accent">{translate(t, 'analytics.accountScope.allVerified')}</Badge>
+              <span>
+                {translate(t, 'analytics.accountScope.allVerifiedBanner', {
+                  included: includedAccounts,
+                  total: scoped?.accounts.length ?? 0,
+                })}
+              </span>
+            </div>
+          )}
+          {report.noteCodes.includes('missing_combined_starting_equity') ? (
+            <div className="notice-banner warning" role="note">
+              <Badge tone="warning">{translate(t, 'analytics.missingCombinedEquity.badge')}</Badge>
+              <span>{translate(t, 'analytics.missingCombinedEquity.banner')}</span>
+            </div>
+          ) : null}
           {report.resolvedScope === 'all' && report.datasets.length > 1 ? (
             <div className="notice-banner" role="note">
               <Badge tone="accent">{translate(t, 'analytics.scope.all')}</Badge>
@@ -803,6 +918,8 @@ export function AnalyticsScreen(_props: ScreenProps) {
               </ul>
             </Card>
           ) : null}
+
+          {scoped ? <AccountCoveragePanel result={scoped} t={t} /> : null}
 
           {report.datasets.map((dataset) => (
             <DatasetSection

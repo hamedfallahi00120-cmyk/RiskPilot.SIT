@@ -37,6 +37,7 @@ export const IPC_CHANNELS = {
   catalogueSessionCreate: 'catalogue:session-create',
   catalogueSessionArchive: 'catalogue:session-archive',
   analyticsReport: 'analytics:report',
+  analyticsScopedReport: 'analytics:scoped-report',
   reviewBundle: 'review:bundle',
   reviewSave: 'review:save',
   psychologyGet: 'psychology:get',

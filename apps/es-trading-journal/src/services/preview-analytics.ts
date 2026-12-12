@@ -7,11 +7,19 @@ import type {
   AnalyticsOptions,
   AnalyticsPosition,
   AnalyticsReport,
+  EquityPercentageBlockedReason,
   PsychologyFlagSummary,
 } from '@domain/analytics/types';
 import { METRIC_DEFINITION_VERSION } from '@shared/constants';
 import { normalizeAnalyticsFilter } from '@shared/analytics-schemas';
-import type { AnalyticsBridge } from '@shared/analytics-ipc';
+import type {
+  AnalyticsBridge,
+  AnalyticsReportResult,
+  CombinedStartingEquity,
+  CrossAccountAccountSummary,
+  CrossAccountDiagnostic,
+  CrossAccountDiagnosticCode,
+} from '@shared/analytics-ipc';
 import type { PsychologyRecord } from '@shared/review-types';
 import type { TradeDetail } from '@shared/trade-types';
 import type { PreviewTradeStore } from './preview-trades';
@@ -172,58 +180,178 @@ function buildOptions(
   };
 }
 
+interface ScopedReportOverride {
+  startingBalanceMicros: number;
+  equityPercentageBlockedReason: EquityPercentageBlockedReason | null;
+  excludeAccountIds?: ReadonlySet<string>;
+}
+
+export interface PreviewAnalyticsOptions {
+  combinedStartingEquity?: CombinedStartingEquity | null;
+  /** Preview-only seam for the offline/unavailable account coverage UI. */
+  unavailableAccounts?: Record<string, { code: CrossAccountDiagnosticCode; message: string }>;
+}
+
+function accountsInScope(
+  store: PreviewTradeStore,
+  filter: AnalyticsFilter,
+): PreviewTradeStore['accountRecords'] {
+  return store.accountRecords.filter((account) => {
+    if (filter.accountId) return account.id === filter.accountId;
+    if (filter.demo === 'only') return account.isDemo;
+    if (filter.demo === 'exclude') return !account.isDemo;
+    return true;
+  });
+}
+
+function accountSummary(
+  store: PreviewTradeStore,
+  account: PreviewTradeStore['accountRecords'][number],
+  filter: AnalyticsFilter,
+): CrossAccountAccountSummary {
+  const entries = [...store.positions.values()].filter(
+    (entry) => !entry.archived && entry.detail.accountId === account.id,
+  );
+  const matches = (entry: (typeof entries)[number]) => matchesFilter(entry.detail, filter);
+  return {
+    accountId: account.id,
+    accountAlias: account.accountAlias,
+    status: 'verified',
+    included: true,
+    positionCount: entries.filter((entry) => entry.detail.status === 'closed' && matches(entry))
+      .length,
+    openPositions: entries.filter((entry) => entry.detail.status === 'open' && matches(entry))
+      .length,
+    partiallyClosedPositions: entries.filter(
+      (entry) => entry.detail.status === 'partially_closed' && matches(entry),
+    ).length,
+    diagnostic: null,
+  };
+}
+
 export function createPreviewAnalyticsStore(
   store: PreviewTradeStore,
   reviewStore: PreviewReviewStore,
+  options: PreviewAnalyticsOptions = {},
 ): AnalyticsBridge {
-  return {
-    report: async (query): Promise<AnalyticsReport> => {
-      const filter = normalizeAnalyticsFilter(query?.filter);
-      const allEntries = [...store.positions.values()];
-      const closed = allEntries.filter(
-        (entry) =>
-          !entry.archived &&
-          entry.detail.status === 'closed' &&
-          matchesFilter(entry.detail, filter),
+  const build = (
+    query: Parameters<AnalyticsBridge['report']>[0],
+    override?: ScopedReportOverride,
+  ) => {
+    const filter = normalizeAnalyticsFilter(query?.filter);
+    const excluded = override?.excludeAccountIds ?? new Set<string>();
+    const allEntries = [...store.positions.values()].filter(
+      (entry) => !entry.detail.accountId || !excluded.has(entry.detail.accountId),
+    );
+    const closed = allEntries.filter(
+      (entry) =>
+        !entry.archived && entry.detail.status === 'closed' && matchesFilter(entry.detail, filter),
+    );
+    let positions = closed.map((entry) => toPosition(entry.detail, store, reviewStore));
+    const psychologyFlag = filter.psychologyFlag;
+    if (psychologyFlag) {
+      positions = positions.filter(
+        (position) => position.psychology?.flags[psychologyFlag] === true,
       );
-      let positions = closed.map((entry) => toPosition(entry.detail, store, reviewStore));
-      const psychologyFlag = filter.psychologyFlag;
-      if (psychologyFlag) {
-        positions = positions.filter(
-          (position) => position.psychology?.flags[psychologyFlag] === true,
-        );
+    }
+    const resolvedScope = resolveAnalyticsScope(filter.scope, positions);
+    const scopedFilter: AnalyticsFilter = {
+      ...filter,
+      scope: resolvedScope === 'all' ? 'all' : resolvedScope,
+    };
+    const openPositions = allEntries.filter(
+      (entry) =>
+        !entry.archived && entry.detail.status === 'open' && matchesFilter(entry.detail, filter),
+    ).length;
+    const partiallyClosedPositions = allEntries.filter(
+      (entry) =>
+        !entry.archived &&
+        entry.detail.status === 'partially_closed' &&
+        matchesFilter(entry.detail, filter),
+    ).length;
+    const account = filter.accountId
+      ? store.accountRecords.find((item) => item.id === filter.accountId)
+      : null;
+    return buildAnalyticsReport({
+      filters: scopedFilter,
+      resolvedScope,
+      scopeDefaulted: filter.scope === 'default',
+      positions,
+      startingBalanceMicros: override?.startingBalanceMicros ?? account?.startingBalanceMicros ?? 0,
+      openPositions,
+      partiallyClosedPositions,
+      demoIncluded: filter.demo !== 'exclude',
+      options: buildOptions(store, positions),
+      metricDefinitionVersion: METRIC_DEFINITION_VERSION,
+      generatedAtUtc: new Date().toISOString(),
+      equityPercentageBlockedReason: override?.equityPercentageBlockedReason ?? null,
+    });
+  };
+
+  return {
+    report: async (query): Promise<AnalyticsReport> => build(query),
+    reportScoped: async (query): Promise<AnalyticsReportResult> => {
+      const filter = normalizeAnalyticsFilter(query?.filter);
+      if (filter.accountId) {
+        return { report: build(query), accounts: [], diagnostics: [] };
       }
-      const resolvedScope = resolveAnalyticsScope(filter.scope, positions);
-      const scopedFilter: AnalyticsFilter = {
-        ...filter,
-        scope: resolvedScope === 'all' ? 'all' : resolvedScope,
-      };
-      const openPositions = allEntries.filter(
-        (entry) =>
-          !entry.archived && entry.detail.status === 'open' && matchesFilter(entry.detail, filter),
-      ).length;
-      const partiallyClosedPositions = allEntries.filter(
-        (entry) =>
-          !entry.archived &&
-          entry.detail.status === 'partially_closed' &&
-          matchesFilter(entry.detail, filter),
-      ).length;
-      const account = filter.accountId
-        ? store.accountRecords.find((item) => item.id === filter.accountId)
-        : null;
-      return buildAnalyticsReport({
-        filters: scopedFilter,
-        resolvedScope,
-        scopeDefaulted: filter.scope === 'default',
-        positions,
-        startingBalanceMicros: account?.startingBalanceMicros ?? 0,
-        openPositions,
-        partiallyClosedPositions,
-        demoIncluded: filter.demo !== 'exclude',
-        options: buildOptions(store, positions),
-        metricDefinitionVersion: METRIC_DEFINITION_VERSION,
-        generatedAtUtc: new Date().toISOString(),
+      const allScopedAccounts = accountsInScope(store, filter);
+      const diagnostics: CrossAccountDiagnostic[] = [];
+      const unavailableIds = new Set<string>();
+
+      const accounts: CrossAccountAccountSummary[] = allScopedAccounts.map((account) => {
+        const unavailable = options.unavailableAccounts?.[account.id];
+        if (!unavailable) return accountSummary(store, account, filter);
+        unavailableIds.add(account.id);
+        const diagnostic: CrossAccountDiagnostic = {
+          accountId: account.id,
+          accountAlias: account.accountAlias,
+          code: unavailable.code,
+          message: unavailable.message,
+        };
+        diagnostics.push(diagnostic);
+        return {
+          accountId: account.id,
+          accountAlias: account.accountAlias,
+          status: 'unavailable',
+          included: false,
+          positionCount: 0,
+          openPositions: 0,
+          partiallyClosedPositions: 0,
+          diagnostic,
+        };
       });
+
+      const scopedAccounts = allScopedAccounts.filter((account) => !unavailableIds.has(account.id));
+      let startingBalanceMicros = 0;
+      let equityPercentageBlockedReason: EquityPercentageBlockedReason | null = null;
+      if (allScopedAccounts.length <= 1) {
+        startingBalanceMicros = scopedAccounts[0]?.startingBalanceMicros ?? 0;
+      } else if (scopedAccounts.length > 0) {
+        const currencies = new Set(scopedAccounts.map((account) => account.baseCurrency));
+        const singleCurrency = currencies.size === 1 ? [...currencies][0]! : null;
+        const configured = options.combinedStartingEquity ?? null;
+        if (
+          singleCurrency !== null &&
+          configured !== null &&
+          configured.amountMicros > 0 &&
+          configured.currency === singleCurrency
+        ) {
+          startingBalanceMicros = configured.amountMicros;
+        } else {
+          equityPercentageBlockedReason = 'missing_combined_starting_equity';
+        }
+      }
+
+      return {
+        report: build(query, {
+          startingBalanceMicros,
+          equityPercentageBlockedReason,
+          excludeAccountIds: unavailableIds,
+        }),
+        accounts,
+        diagnostics,
+      };
     },
   };
 }

@@ -1,4 +1,10 @@
-import type { AnalyticsPosition, EquityBlockedReason, EquityPoint, EquitySeries } from './types';
+import type {
+  AnalyticsPosition,
+  EquityBlockedReason,
+  EquityPercentageBlockedReason,
+  EquityPoint,
+  EquitySeries,
+} from './types';
 
 interface OrderedPosition {
   position: AnalyticsPosition;
@@ -16,6 +22,7 @@ export function buildEquitySeries(
   positions: readonly AnalyticsPosition[],
   startingBalanceMicros: number,
   blockedReason: EquityBlockedReason | null = null,
+  percentageBlockedReason: EquityPercentageBlockedReason | null = null,
 ): EquitySeries {
   const initialPoint: EquityPoint = {
     sequence: 0,
@@ -25,7 +32,7 @@ export function buildEquitySeries(
     equityMicros: startingBalanceMicros,
     peakMicros: startingBalanceMicros,
     drawdownMicros: 0,
-    drawdownPercent: startingBalanceMicros > 0 ? 0 : null,
+    drawdownPercent: startingBalanceMicros > 0 && !percentageBlockedReason ? 0 : null,
   };
 
   if (blockedReason) {
@@ -38,6 +45,7 @@ export function buildEquitySeries(
       excludedPositionIds: positions.map((position) => position.id),
       complete: false,
       blockedReason,
+      percentageBlockedReason,
     };
   }
 
@@ -70,7 +78,7 @@ export function buildEquitySeries(
     equity += entry.position.netPnlMicros ?? 0;
     if (equity > peak) peak = equity;
     const drawdown = peak - equity;
-    const drawdownPercent = peak > 0 ? (drawdown / peak) * 100 : null;
+    const drawdownPercent = peak > 0 && !percentageBlockedReason ? (drawdown / peak) * 100 : null;
     if (drawdown > maxDrawdown) maxDrawdown = drawdown;
     if (
       drawdownPercent !== null &&
@@ -99,5 +107,6 @@ export function buildEquitySeries(
     excludedPositionIds,
     complete: excludedPositionIds.length === 0,
     blockedReason: null,
+    percentageBlockedReason,
   };
 }

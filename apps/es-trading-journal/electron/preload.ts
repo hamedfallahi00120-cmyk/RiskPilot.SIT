@@ -110,6 +110,7 @@ const bridge: EsJournalBridge = {
   },
   analytics: {
     report: (query) => invokeResult(IPC_CHANNELS.analyticsReport, query),
+    reportScoped: (query) => invokeResult(IPC_CHANNELS.analyticsScopedReport, query),
   },
   evidence: {
     list: (query) => invokeResult(IPC_CHANNELS.evidenceList, query),

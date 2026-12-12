@@ -193,6 +193,12 @@ export interface EquityPoint {
 
 export type EquityBlockedReason = 'mixed_currency';
 
+/**
+ * Percentage drawdown needs a positive, explicitly configured starting equity. It is not
+ * derived from account balances because those may be unknown or differently denominated.
+ */
+export type EquityPercentageBlockedReason = 'missing_combined_starting_equity';
+
 export interface EquitySeries {
   startingBalanceMicros: number;
   points: EquityPoint[];
@@ -202,6 +208,7 @@ export interface EquitySeries {
   excludedPositionIds: string[];
   complete: boolean;
   blockedReason: EquityBlockedReason | null;
+  percentageBlockedReason: EquityPercentageBlockedReason | null;
 }
 
 export interface BreakdownGroup {
@@ -319,6 +326,7 @@ export const ANALYTICS_NOTE_CODES = [
   'open_excluded',
   'default_scope',
   'psychology_filter',
+  'missing_combined_starting_equity',
 ] as const;
 
 export type AnalyticsNoteCode = (typeof ANALYTICS_NOTE_CODES)[number];
@@ -355,4 +363,6 @@ export interface AnalyticsReportInput {
   metricDefinitionVersion: string;
   generatedAtUtc: string;
   notes?: readonly string[];
+  /** Set when percentage drawdown must stay blocked for an all-account report. */
+  equityPercentageBlockedReason?: EquityPercentageBlockedReason | null;
 }

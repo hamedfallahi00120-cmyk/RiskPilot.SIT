@@ -803,6 +803,41 @@ export const fa: TranslationShape = {
       'این مجموعه داده بیش از یک ارز دارد. معیارهای مالی و افت سرمایه ناموجود هستند.',
     openBanner:
       '{{open}} موقعیت باز و {{partial}} موقعیت نیمه‌بسته از معیارهای تحقق‌یافته کنار گذاشته شده‌اند.',
+    accountScope: {
+      single: 'یک حساب',
+      singleBanner: 'گزارش یک حساب برای {{account}}.',
+      allVerified: 'همه حساب‌های تأییدشده',
+      allVerifiedBanner: '{{included}} از {{total}} پایگاه‌داده حساب در این گزارش گنجانده شده است.',
+    },
+    missingCombinedEquity: {
+      badge: 'درصد افت مسدود است',
+      banner:
+        'درصد افت سرمایه مسدود است زیرا بیش از یک حساب در دامنه است و موجودی شروع ترکیبی پیکربندی نشده است. موجودی حساب‌ها جمع یا حدس زده نمی‌شود.',
+    },
+    accountCoverage: {
+      title: 'پوشش حساب‌ها',
+      subtitle:
+        'اجتماع فقط‌خواندنی پایگاه‌داده‌های تأییدشده حساب. حساب‌های کنارگذاشته افشا می‌شوند و هرگز خالی فرض نمی‌شوند.',
+      includedCount: '{{included}} گنجانده‌شده از {{total}} در دامنه',
+      account: 'حساب',
+      statusLabel: 'وضعیت',
+      included: 'گنجانده‌شده',
+      positions: 'موقعیت‌های بسته‌شده',
+      exclusion: 'علت کنارگذاری',
+      yes: 'گنجانده',
+      no: 'کنارگذاشته',
+      unregistered: 'ثبت‌نشده',
+      diagnostics: {
+        ACCOUNT_DATABASE_NOT_REGISTERED: 'هیچ پایگاه‌داده‌ای برای این حساب ثبت نشده است.',
+        ACCOUNT_DATABASE_NOT_VERIFIED: 'پایگاه‌داده حساب تأیید نشده است.',
+        ACCOUNT_DATABASE_MISSING: 'فایل پایگاه‌داده حساب وجود ندارد.',
+        ACCOUNT_DATABASE_UNAVAILABLE: 'پایگاه‌داده حساب در دسترس نیست.',
+        ACCOUNT_DATABASE_UNRECOGNIZED: 'پایگاه‌داده حساب یک پایگاه‌داده ژورنال شناخته‌شده نیست.',
+        ACCOUNT_DATABASE_IDENTITY_MISMATCH: 'هویت پایگاه‌داده حساب مطابقت ندارد.',
+        ACCOUNT_DATABASE_SCHEMA_MISMATCH: 'نسخه ساختار پایگاه‌داده حساب متفاوت است.',
+        ACCOUNT_DATABASE_UNREADABLE: 'پایگاه‌داده حساب خوانده نشد.',
+      },
+    },
     notesTitle: 'یادداشت‌های داده',
     notes: {
       separate_series:
@@ -816,13 +851,15 @@ export const fa: TranslationShape = {
       default_scope: 'دامنه پیش‌فرض فیوچرز را اول نگه می‌دارد تا ES و CFD شاخص جدا بمانند.',
       psychology_filter:
         'فیلتر روان‌شناسی فقط موقعیت‌هایی را نگه می‌دارد که نشانه انتخاب‌شده «بله» ثبت شده باشد.',
+      missing_combined_starting_equity:
+        'درصد افت سرمایه در نمای همه حساب‌ها مسدود است زیرا موجودی شروع ترکیبی پیکربندی نشده است. موجودی حساب‌ها جمع یا حدس زده نمی‌شود.',
     },
     filters: {
       title: 'فیلترها',
       fromDate: 'از تاریخ',
       toDate: 'تا تاریخ',
       account: 'حساب',
-      allAccounts: 'همه حساب‌ها',
+      allAccounts: 'همه حساب‌های تأییدشده',
       instrument: 'ابزار',
       allInstruments: 'همه ابزارها',
       scope: 'دامنه بازار',
@@ -936,10 +973,16 @@ export const fa: TranslationShape = {
       no_reviewed_positions: 'هیچ موقعیتی بازبینی انطباق با قوانین ندارد.',
       no_scored_positions: 'هیچ موقعیتی امتیاز اجرا ندارد.',
       mixed_currency: 'مسدود است زیرا این مجموعه داده بیش از یک ارز دارد.',
+      missing_combined_starting_equity:
+        'مسدود است زیرا بیش از یک حساب در دامنه است و موجودی شروع ترکیبی پیکربندی نشده است.',
     },
     equity: {
       title: 'منحنی سرمایه',
       subtitle: 'ترتیب قطعی بر پایه زمان بستن. سود/زیان نامعلوم کنار گذاشته می‌شود.',
+      blockedTitle: 'منحنی سرمایه در دسترس نیست',
+      blockedCurrency: 'چند ارز، معیارهای مالی و منحنی سرمایه را مسدود می‌کند.',
+      percentageBlocked:
+        'درصد افت سرمایه مسدود است زیرا موجودی شروع ترکیبی پیکربندی نشده است. منحنی سرمایه مطلق همچنان نمایش داده می‌شود.',
       emptyTitle: 'داده‌ای برای منحنی سرمایه نیست',
       emptyBody: 'پس از ثبت موقعیت بسته‌شده با سود/زیان معلوم، منحنی نمایش داده می‌شود.',
       start: 'شروع',
