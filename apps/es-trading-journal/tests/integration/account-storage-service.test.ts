@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -380,6 +381,15 @@ describe('account storage service', () => {
     expect(() =>
       harness.service.createNew(harness.accountA.id, join(harness.root, 'journal.db')),
     ).toThrowError(expect.objectContaining({ code: 'INVALID_PATH' }));
+    expect(() => harness.service.createNew(harness.accountA.id, harness.accountsDir)).toThrowError(
+      expect.objectContaining({ code: 'INVALID_PATH' }),
+    );
+
+    const alias = join(harness.accountsDir, 'journal-alias.db');
+    symlinkSync(join(harness.root, 'journal.db'), alias);
+    expect(() => harness.service.attachExisting(harness.accountA.id, alias)).toThrowError(
+      expect.objectContaining({ code: 'INVALID_PATH' }),
+    );
 
     const snapshot = harness.service.snapshot();
     expect(snapshot.locations.evidenceRoot).toContain('evidence');

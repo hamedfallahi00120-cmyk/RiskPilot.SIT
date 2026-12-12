@@ -6,6 +6,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeSync,
@@ -42,11 +43,40 @@ export function ensureDirectory(path: string): void {
   mkdirSync(path, { recursive: true, mode: 0o700 });
 }
 
+function canonicalOrNearestExisting(value: string): string {
+  let current = resolve(value);
+  for (;;) {
+    try {
+      return realpathSync.native(current);
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return current;
+      current = parent;
+    }
+  }
+}
+
+function isWithin(base: string, target: string): boolean {
+  if (target === base) return true;
+  const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
+  return target.startsWith(prefix);
+}
+
+/**
+ * Resolves a managed relative path. The lexical check rejects `..`; the canonical check
+ * then rejects a symlink or junction inside the managed root that redirects the target
+ * outside it. Non-existent write targets are checked through their nearest existing parent.
+ */
 export function resolveInside(root: string, relativePath: string): string {
   const base = resolve(root);
   const target = resolve(join(root, relativePath));
-  if (target !== base && !target.startsWith(`${base}${sep}`)) {
+  if (!isWithin(base, target)) {
     throw new Error('The path escapes managed storage.');
+  }
+  const canonicalBase = canonicalOrNearestExisting(base);
+  const canonicalTarget = canonicalOrNearestExisting(target);
+  if (!isWithin(canonicalBase, canonicalTarget)) {
+    throw new Error('The path escapes managed storage through a link.');
   }
   return target;
 }

@@ -840,6 +840,54 @@ describe('MT5 read-only integration service', () => {
     expect(JSON.stringify(quarantined)).not.toContain('hunter2');
   });
 
+  it.each(['login', 'account_number', 'investor_password', 'server_password', 'token', 'salt'])(
+    'rejects an event that carries a %s field',
+    (field) => {
+      const wire = JSON.parse(eventLine(dealEvent())) as Record<string, unknown>;
+      wire[field] = 'secret-value-123';
+      writeEvents('events.jsonl', [JSON.stringify(wire)]);
+      const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(1);
+      expect(
+        runtime.db.prepare('SELECT COUNT(*) AS count FROM ea_events').get() as { count: number },
+      ).toEqual({ count: 0 });
+      const sourceId = result.status.source!.id;
+      const quarantined = JSON.parse(
+        readFileSync(
+          join(root, 'data', 'integration', 'quarantine', sourceId, 'events.jsonl.0.json'),
+          'utf8',
+        ),
+      ) as { payload: string | null };
+      expect(quarantined.payload).toBeNull();
+      expect(JSON.stringify(quarantined)).not.toContain('secret-value-123');
+    },
+  );
+
+  it.each([
+    'investor_password=hunter2',
+    'server_password=hunter2',
+    'login=12345678',
+    'account_number=98765432',
+    'salt=abc123',
+  ])('rejects credential-like text in a free-text field (%s)', (comment) => {
+    const event = dealEvent({ deal: dealPayload({ comment }) });
+    writeEvents('events.jsonl', [eventLine(event)]);
+    const result = runtime.integration.scan();
+    expect(result.run.eventsRejected).toBe(1);
+    expect(
+      runtime.db.prepare('SELECT COUNT(*) AS count FROM ea_events').get() as { count: number },
+    ).toEqual({ count: 0 });
+    const sourceId = result.status.source!.id;
+    const quarantined = JSON.parse(
+      readFileSync(
+        join(root, 'data', 'integration', 'quarantine', sourceId, 'events.jsonl.0.json'),
+        'utf8',
+      ),
+    ) as { payload: string | null };
+    expect(quarantined.payload).toBeNull();
+    expect(JSON.stringify(quarantined)).not.toContain(comment);
+  });
+
   it('rejects an unmapped account without creating a position', () => {
     const event = dealEvent({
       account: {
@@ -1021,9 +1069,7 @@ describe('MT5 read-only integration service', () => {
       expect(result.run.eventsRejected).toBe(0);
       expect(position('7001').is_demo).toBe(1);
       expect(
-        runtime.db
-          .prepare('SELECT is_demo FROM trading_days WHERE account_id = ?')
-          .get(account.id),
+        runtime.db.prepare('SELECT is_demo FROM trading_days WHERE account_id = ?').get(account.id),
       ).toEqual({ is_demo: 1 });
       expect(
         runtime.db.prepare('SELECT is_demo FROM setups WHERE account_id = ?').get(account.id),

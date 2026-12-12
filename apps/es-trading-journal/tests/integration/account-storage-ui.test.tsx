@@ -30,6 +30,7 @@ function accountView(
     server: 'ServerA',
     baseCurrency: 'USD',
     databasePath: null,
+    permissionWarning: null,
     status: 'unverified',
     accountDbUuid: null,
     accountFingerprint: null,
@@ -101,6 +102,39 @@ describe('Account storage settings panel', () => {
     );
     expect(screen.getByText('/data/accounts/preview.db')).toBeInTheDocument();
     expect(createCalls).toBe(1);
+  });
+
+  it('shows a filesystem permission warning for a registered database', async () => {
+    installMatchMedia(false);
+    const user = userEvent.setup();
+    const base = createPreviewBridge({ language: 'en', theme: 'light' });
+    const accountStorage: AccountStorageBridge = {
+      snapshot: async () =>
+        snapshotOf(
+          accountView({
+            databasePath: '/data/accounts/preview.db',
+            status: 'verified',
+            permissionWarning: 'filesystem_ignores_modes',
+          }),
+        ),
+      createNew: async () => null,
+      attachExisting: async () => null,
+      move: async () => null,
+      verify: async () =>
+        accountView({
+          databasePath: '/data/accounts/preview.db',
+          status: 'verified',
+          permissionWarning: 'filesystem_ignores_modes',
+        }),
+    };
+    const bridge: EsJournalBridge = { ...base, accountStorage };
+
+    renderApp({ language: 'en', theme: 'light' }, bridge);
+    await openSettings(user);
+
+    expect(await screen.findByTestId(`account-storage-permission-${ACCOUNT_ID}`)).toHaveTextContent(
+      'does not enforce owner-only file permissions',
+    );
   });
 
   it('moves a registered database and displays the retained source location', async () => {

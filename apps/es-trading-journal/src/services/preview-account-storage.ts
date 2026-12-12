@@ -36,6 +36,7 @@ export function createPreviewAccountStorage(accounts: AccountRecord[]): AccountS
         server: account.server,
         baseCurrency: account.baseCurrency,
         databasePath: null,
+        permissionWarning: null,
         status: 'unverified',
         accountDbUuid: null,
         accountFingerprint: null,

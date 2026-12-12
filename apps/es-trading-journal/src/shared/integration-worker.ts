@@ -24,6 +24,8 @@ export interface IntegrationWorkerData extends IntegrationWorkerJob {
   filename: string;
   expectedSchemaVersion: number;
   busyTimeoutMs?: number;
+  /** Account database paths the worker must treat as protected outbox conflicts. */
+  protectedPaths?: string[];
 }
 
 export interface IntegrationWorkerProgress extends IntegrationScanProgress {

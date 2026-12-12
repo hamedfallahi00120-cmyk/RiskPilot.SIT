@@ -1,11 +1,12 @@
 const SENSITIVE_KEY =
-  /(password|passwd|secret|token|api[_-]?key|private[_-]?key|credential|authorization|bearer|login|account[_-]?number|server[_-]?password)/i;
+  /(password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|credential|authorization|bearer|login|account[_-]?number|investor[_-]?password|server[_-]?password|salt)/i;
 
 const REDACTED = '[redacted]';
 
 /**
  * Recursively replaces credential-like values. Integration logs and UI diagnostics must
- * never contain broker passwords, account logins, tokens, or API secrets.
+ * never contain broker passwords, investor passwords, account logins, tokens, API secrets,
+ * or the fingerprint salt.
  */
 export function redactSecrets(value: unknown, depth = 0): unknown {
   if (depth > 12) return REDACTED;
@@ -24,7 +25,7 @@ export function redactSecrets(value: unknown, depth = 0): unknown {
 export function redactText(value: string): string {
   return value
     .replace(
-      /(password|passwd|secret|token|api[_-]?key|private[_-]?key|credential|login|account[_-]?number)\s*[=:]\s*\S+/gi,
+      /(password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|credential|login|account[_-]?number|investor[_-]?password|server[_-]?password|salt)\s*[=:]\s*\S+/gi,
       '$1=[redacted]',
     )
     .replace(/(authorization|bearer)\s*[=:]?\s*(?:bearer\s+)?\S+/gi, '$1=[redacted]')

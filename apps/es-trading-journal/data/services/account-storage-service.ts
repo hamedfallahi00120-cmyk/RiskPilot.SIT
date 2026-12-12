@@ -44,6 +44,8 @@ import {
 } from '../repositories/account-database-move-repository';
 import type { IntegrationRepository } from '../repositories/integration-repository';
 import { readCatalogueSnapshot } from './catalogue-replication';
+import { canonicalizeLocalPath, pathComparisonKey } from './local-paths';
+import { detectFilePermissionWarning } from './local-permissions';
 import { ServiceError } from './service-errors';
 
 export interface AccountStorageServiceDeps {
@@ -785,11 +787,23 @@ export class AccountStorageService {
       });
     }
     const resolved = resolve(filePath);
+    if (existsSync(resolved) && statSync(resolved).isDirectory()) {
+      throw new ServiceError('INVALID_PATH', 'The account database path must be a file.', {
+        filePath: 'Choose a .db file, not a folder.',
+      });
+    }
+    // Account databases may live on a removable drive, so a link is not rejected here. The
+    // canonical path is still compared so a link cannot alias the journal or workspace DB.
+    const canonicalKey = pathComparisonKey(canonicalizeLocalPath(resolved).canonical);
     const protectedPaths = new Set([
-      resolve(join(this.deps.journal.dataRoot, DB_FILENAME)),
-      resolve(join(this.deps.journal.dataRoot, WORKSPACE_DB_FILENAME)),
+      pathComparisonKey(
+        canonicalizeLocalPath(join(this.deps.journal.dataRoot, DB_FILENAME)).canonical,
+      ),
+      pathComparisonKey(
+        canonicalizeLocalPath(join(this.deps.journal.dataRoot, WORKSPACE_DB_FILENAME)).canonical,
+      ),
     ]);
-    if (protectedPaths.has(resolved)) {
+    if (protectedPaths.has(canonicalKey)) {
       throw new ServiceError(
         'INVALID_PATH',
         'The journal and workspace databases cannot be used as an account database.',
@@ -906,6 +920,9 @@ export class AccountStorageService {
       server: account.server,
       baseCurrency: account.baseCurrency,
       databasePath: record?.databasePath ?? null,
+      permissionWarning: record?.databasePath
+        ? detectFilePermissionWarning(record.databasePath)
+        : null,
       status: record?.status ?? 'unverified',
       accountDbUuid: record?.accountDbUuid ?? null,
       accountFingerprint: record?.accountFingerprint ?? null,

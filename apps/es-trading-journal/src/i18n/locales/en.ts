@@ -95,6 +95,12 @@ export const en = {
     localOnly: 'Local only',
     demo: 'Demo',
   },
+  permissionWarnings: {
+    windows_acl_only:
+      'Windows ACLs do not enforce POSIX owner-only modes. The file is protected by your user profile.',
+    filesystem_ignores_modes:
+      'This filesystem does not enforce owner-only file permissions, so other users may be able to read the file.',
+  },
   toast: {
     saved: 'Preferences saved.',
     reset: 'Preferences reset to defaults.',

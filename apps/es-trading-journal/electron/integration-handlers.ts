@@ -86,12 +86,12 @@ export function registerIntegrationIpcHandlers(
         error: { code: 'VALIDATION_FAILED', message: 'The account source request is invalid.' },
       } satisfies BridgeResult<never>;
     }
-    const error = await shell.openPath(
-      runtime.integration.accountSourceOutboxPath(parsed.data.accountId),
-    );
-    return { ok: true, data: { opened: error === '' } } satisfies BridgeResult<{
-      opened: boolean;
-    }>;
+    return envelopeAsync(async () => {
+      const error = await shell.openPath(
+        runtime.integration.accountSourceOutboxPath(parsed.data.accountId),
+      );
+      return { opened: error === '' };
+    });
   });
 
   secureHandle(IPC_CHANNELS.integrationPickOutboxDirectory, async (event) => {
@@ -157,8 +157,10 @@ export function registerIntegrationIpcHandlers(
     }),
   );
 
-  secureHandle(IPC_CHANNELS.integrationOpenOutboxFolder, async () => {
-    const error = await shell.openPath(runtime.integration.outboxDirectory());
-    return { ok: true, data: { opened: error === '' } };
-  });
+  secureHandle(IPC_CHANNELS.integrationOpenOutboxFolder, () =>
+    envelopeAsync(async () => {
+      const error = await shell.openPath(runtime.integration.outboxDirectoryForOpen());
+      return { opened: error === '' };
+    }),
+  );
 }

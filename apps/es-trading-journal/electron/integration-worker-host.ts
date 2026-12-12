@@ -37,6 +37,8 @@ export interface IntegrationWorkerHostOptions {
   expectedSchemaVersion: number;
   workerScript: string;
   busyTimeoutMs?: number;
+  /** Resolved at spawn time so a newly registered account database is always protected. */
+  protectedPaths?: () => string[];
   startupTimeoutMs?: number;
   shutdownTimeoutMs?: number;
   workerFactory?: (data: IntegrationWorkerData) => Worker;
@@ -162,6 +164,7 @@ export class IntegrationWorkerHost {
       filename: this.options.filename,
       expectedSchemaVersion: this.options.expectedSchemaVersion,
       busyTimeoutMs: this.options.busyTimeoutMs,
+      protectedPaths: this.options.protectedPaths?.() ?? [],
     };
     const worker = this.options.workerFactory
       ? this.options.workerFactory(data)

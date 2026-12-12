@@ -580,6 +580,11 @@ export function IntegrationScreen(_props: ScreenProps) {
             </label>
           </div>
         </div>
+        {snapshot?.outboxPermissionWarning ? (
+          <p className="field-hint" data-testid="integration-permission-warning">
+            {translate(`permissionWarnings.${snapshot.outboxPermissionWarning}`)}
+          </p>
+        ) : null}
         <div className="table-actions">
           <Button
             variant="primary"
@@ -706,6 +711,14 @@ export function IntegrationScreen(_props: ScreenProps) {
                         ) : null}
                         {source.health.lastError ? (
                           <div className="note">{source.health.lastError}</div>
+                        ) : null}
+                        {source.permissionWarning ? (
+                          <div
+                            className="note"
+                            data-testid={`integration-account-source-permission-${source.accountId}`}
+                          >
+                            {translate(`permissionWarnings.${source.permissionWarning}`)}
+                          </div>
                         ) : null}
                       </td>
                       <td>

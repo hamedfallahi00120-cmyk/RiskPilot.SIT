@@ -8,12 +8,17 @@ const CREDENTIAL_KEY_SEGMENTS = new Set([
   'credentials',
   'authorization',
   'bearer',
+  'login',
+  'salt',
 ]);
 
 const CREDENTIAL_KEY_COMPOUNDS = [
   /(^|_)api_?key($|_)/,
   /(^|_)private_?key($|_)/,
   /(^|_)client_secret($|_)/,
+  /(^|_)account_?number($|_)/,
+  /(^|_)investor_?password($|_)/,
+  /(^|_)server_?password($|_)/,
 ];
 const STRONG_KEY_SEGMENTS = new Set([
   'password',
