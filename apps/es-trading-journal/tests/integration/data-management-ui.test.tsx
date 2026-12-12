@@ -65,6 +65,7 @@ function productionBridge(): EsJournalBridge {
     databaseBytes: 512,
     evidenceCount: 0,
     missingEvidenceCount: 0,
+    account: null,
     issues: [],
     inspectedAtUtc: now,
   };
