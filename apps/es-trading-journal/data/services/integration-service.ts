@@ -20,6 +20,8 @@ import type {
   IntegrationEventEnvelope,
   ImportRunMode,
   IntegrationReconcileResult,
+  IntegrationScanControl,
+  IntegrationScanProgress,
   IntegrationScanResult,
   IntegrationSequenceDiagnosticRecord,
   IntegrationSourceRecord,
@@ -66,6 +68,7 @@ const MT5_SESSION_NAME = 'MT5 import';
 const INTEGRATION_SCHEMA_PREFIX = 'mt5-riskpilot/1.';
 const MAX_EVENT_LINE_BYTES = 256 * 1024;
 const OUTBOX_ANCHOR_BYTES = 64;
+const PROGRESS_EVENT_INTERVAL = 25;
 
 type OutcomeStatus = 'applied' | 'reconciled' | 'rejected' | 'failed' | 'duplicate';
 
@@ -438,7 +441,7 @@ export class IntegrationService {
     return this.status();
   }
 
-  scanAccountSource(accountId: string): IntegrationScanResult {
+  scanAccountSource(accountId: string, control?: IntegrationScanControl): IntegrationScanResult {
     const source = this.deps.integration.findSourceByAccountId(accountId);
     if (!source) {
       throw new ServiceError(
@@ -446,7 +449,7 @@ export class IntegrationService {
         'No outbox source is configured for this account.',
       );
     }
-    return this.runScanForSource(source, 'scan');
+    return this.runScanForSource(source, 'scan', control);
   }
 
   accountSourceOutboxPath(accountId: string): string {
@@ -635,16 +638,21 @@ export class IntegrationService {
     return this.deps.integration.listEvents(source.id, parsed.data.limit, parsed.data.status);
   }
 
-  scan(): IntegrationScanResult {
-    return this.runScan('scan');
+  /** True when the default outbox source is enabled; reads one row and touches no files. */
+  isEnabled(): boolean {
+    return this.deps.integration.ensureSource().isEnabled;
   }
 
-  retryRejected(): IntegrationScanResult {
-    return this.runScan('manual_sync');
+  scan(control?: IntegrationScanControl): IntegrationScanResult {
+    return this.runScan('scan', control);
   }
 
-  backfill(): IntegrationScanResult {
-    return this.runScan('backfill');
+  retryRejected(control?: IntegrationScanControl): IntegrationScanResult {
+    return this.runScan('manual_sync', control);
+  }
+
+  backfill(control?: IntegrationScanControl): IntegrationScanResult {
+    return this.runScan('backfill', control);
   }
 
   reconcile(): IntegrationReconcileResult {
@@ -830,13 +838,14 @@ export class IntegrationService {
     }
   }
 
-  private runScan(mode: ImportRunMode): IntegrationScanResult {
-    return this.runScanForSource(this.deps.integration.ensureSource(), mode);
+  private runScan(mode: ImportRunMode, control?: IntegrationScanControl): IntegrationScanResult {
+    return this.runScanForSource(this.deps.integration.ensureSource(), mode, control);
   }
 
   private runScanForSource(
     source: IntegrationSourceRecord,
     mode: ImportRunMode,
+    control: IntegrationScanControl = {},
   ): IntegrationScanResult {
     if (!source.isEnabled) {
       throw new ServiceError(
@@ -863,12 +872,40 @@ export class IntegrationService {
     let firstError: string | null = null;
     const fileResets: Array<{ fileName: string; reason: string }> = [];
     const scanSequenceDiagnostics: IntegrationSequenceDiagnosticRecord[] = [];
+    let cancelled = false;
+    let bytesRead = 0;
+    const isCancelled = (): boolean => {
+      if (!cancelled && control.shouldCancel?.()) cancelled = true;
+      return cancelled;
+    };
+    const reportProgress = (): void => {
+      if (!control.onProgress) return;
+      const progress: IntegrationScanProgress = {
+        filesScanned: counters.filesScanned,
+        eventsRead: counters.eventsRead,
+        eventsApplied: counters.eventsApplied,
+        eventsDuplicate: counters.eventsDuplicate,
+        eventsRejected: counters.eventsRejected,
+        eventsFailed: counters.eventsFailed,
+        eventsSkipped: counters.eventsSkipped,
+        bytesRead,
+        cancelled,
+        atUtc: new Date().toISOString(),
+      };
+      try {
+        control.onProgress(progress);
+      } catch {
+        // A progress listener must never interrupt the committed scan loop.
+      }
+    };
     try {
+      reportProgress();
       if (mode === 'manual_sync') {
         firstError = this.reprocessRejected(source, counters);
       }
       const files = this.listJsonlFiles(outboxPath);
       for (const fileName of files) {
+        if (isCancelled()) break;
         counters.filesScanned += 1;
         const filePath = join(outboxPath, fileName);
         const stats = statOutboxFile(filePath);
@@ -1113,42 +1150,43 @@ export class IntegrationService {
           }
         };
 
-        readOutboxChunks(filePath, offset, stats.size, (chunk) => {
-          const combined = carry.length > 0 ? Buffer.concat([carry, chunk]) : chunk;
-          let searchFrom = 0;
-          let newline = combined.indexOf(0x0a, searchFrom);
-          while (newline >= 0) {
-            const lineStart = cursor;
-            const lineBytes = combined.subarray(searchFrom, newline + 1);
-            cursor = lineStart + lineBytes.length;
-            consumed.update(lineBytes);
-            anchor = this.appendAnchor(anchor, lineBytes);
-            processLine(lineBytes, lineStart);
-            this.deps.integration.upsertQueueFile(source.id, {
-              fileName,
-              sizeBytes: stats.size,
-              lastOffset: cursor,
-              fileIdentity: identity.identity,
-              processedSha256: consumed.copy().digest('hex'),
-              producerId: identity.producerId,
-              status: 'pending',
-            });
-            searchFrom = newline + 1;
-            newline = combined.indexOf(0x0a, searchFrom);
-          }
-          carry = combined.subarray(searchFrom);
-        });
+        readOutboxChunks(
+          filePath,
+          offset,
+          stats.size,
+          (chunk) => {
+            if (cancelled) return;
+            const combined = carry.length > 0 ? Buffer.concat([carry, chunk]) : chunk;
+            let searchFrom = 0;
+            let newline = combined.indexOf(0x0a, searchFrom);
+            while (newline >= 0) {
+              if (isCancelled()) break;
+              const lineStart = cursor;
+              const lineBytes = combined.subarray(searchFrom, newline + 1);
+              cursor = lineStart + lineBytes.length;
+              bytesRead += lineBytes.length;
+              consumed.update(lineBytes);
+              anchor = this.appendAnchor(anchor, lineBytes);
+              processLine(lineBytes, lineStart);
+              this.deps.integration.upsertQueueFile(source.id, {
+                fileName,
+                sizeBytes: stats.size,
+                lastOffset: cursor,
+                fileIdentity: identity.identity,
+                processedSha256: consumed.copy().digest('hex'),
+                producerId: identity.producerId,
+                status: 'pending',
+              });
+              if (counters.eventsRead % PROGRESS_EVENT_INTERVAL === 0) reportProgress();
+              searchFrom = newline + 1;
+              newline = combined.indexOf(0x0a, searchFrom);
+            }
+            if (!cancelled) carry = combined.subarray(searchFrom);
+          },
+          undefined,
+          isCancelled,
+        );
         const digest = consumed.copy().digest('hex');
-        this.deps.integration.upsertQueueFile(source.id, {
-          fileName,
-          sizeBytes: stats.size,
-          lastOffset: cursor,
-          fileIdentity: identity.identity,
-          processedSha256: digest,
-          producerId: identity.producerId,
-          status: fileError ? 'error' : 'processed',
-          error: fileError,
-        });
         this.scanCache.set(cacheKey, {
           identity: identity.identity,
           offset: cursor,
@@ -1156,15 +1194,28 @@ export class IntegrationService {
           digest,
           anchor,
         });
-        // A completed scan consumes every newline up to the cursor, so any remaining tail is
-        // partial and contributes zero queue depth until it is completed.
-        this.queueDepthCache.set(cacheKey, {
-          size: stats.size,
-          offset: cursor,
-          identity: identity.identity,
-          depth: 0,
-          status: 'fresh',
-        });
+        if (!cancelled) {
+          this.deps.integration.upsertQueueFile(source.id, {
+            fileName,
+            sizeBytes: stats.size,
+            lastOffset: cursor,
+            fileIdentity: identity.identity,
+            processedSha256: digest,
+            producerId: identity.producerId,
+            status: fileError ? 'error' : 'processed',
+            error: fileError,
+          });
+          // A completed scan consumes every newline up to the cursor, so any remaining tail is
+          // partial and contributes zero queue depth until it is completed.
+          this.queueDepthCache.set(cacheKey, {
+            size: stats.size,
+            offset: cursor,
+            identity: identity.identity,
+            depth: 0,
+            status: 'fresh',
+          });
+        }
+        reportProgress();
       }
       const runStatus =
         counters.eventsFailed > 0
@@ -1180,6 +1231,7 @@ export class IntegrationService {
           outboxPath,
           fileResets,
           sequenceDiagnostics: scanSequenceDiagnostics.slice(0, 50),
+          cancelled,
         },
       });
       const completedAt = new Date().toISOString();
@@ -1194,17 +1246,18 @@ export class IntegrationService {
         action: 'integration.scan',
         entityType: 'integration_source',
         entityId: source.id,
-        details: { runId: run.id, mode, ...counters, status: runStatus },
+        details: { runId: run.id, mode, ...counters, status: runStatus, cancelled },
       });
       appendIntegrationLog(this.deps.dataRoot, {
         level: runStatus === 'failed' ? 'error' : runStatus === 'partial' ? 'warn' : 'info',
-        event: 'scan.completed',
+        event: cancelled ? 'scan.cancelled' : 'scan.completed',
         sourceId: source.id,
         runId: run.id,
         status: runStatus,
         details: { ...counters },
       });
-      return { run: completed, status: this.status() };
+      reportProgress();
+      return { run: completed, status: this.status(), cancelled };
     } catch (error) {
       const message = redactText(error instanceof Error ? error.message : String(error));
       const completed = this.deps.integration.finishRun(run.id, {

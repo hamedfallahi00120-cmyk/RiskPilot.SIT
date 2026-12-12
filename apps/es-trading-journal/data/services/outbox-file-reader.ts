@@ -31,7 +31,8 @@ export function readOutboxRange(path: string, start: number, length: number): Bu
 /**
  * Streams [start, end) in bounded chunks. Chunks are delivered in order and never include
  * bytes outside the requested range, so callers can extend a running digest without rereading
- * the consumed prefix.
+ * the consumed prefix. `shouldStop` is checked between chunks so a long backlog can be
+ * abandoned without reading the rest of the file.
  */
 export function readOutboxChunks(
   path: string,
@@ -39,12 +40,14 @@ export function readOutboxChunks(
   end: number,
   onChunk: (chunk: Buffer) => void,
   chunkSize = OUTBOX_READ_CHUNK_BYTES,
+  shouldStop?: () => boolean,
 ): void {
   if (end <= start) return;
   const descriptor = openSync(path, 'r');
   try {
     let position = start;
     while (position < end) {
+      if (shouldStop?.()) break;
       const length = Math.min(chunkSize, end - position);
       const chunk = readDescriptorRange(descriptor, position, length);
       if (chunk.length === 0) break;

@@ -6,6 +6,7 @@ import { initializeWorkspace, type WorkspaceRuntime } from '@data/db/workspace';
 import {
   APP_DATA_DIRECTORY,
   APP_VERSION,
+  DB_FILENAME,
   EA_ADAPTER_VERSION,
   EXPORT_VERSION,
   METRIC_DEFINITION_VERSION,
@@ -22,6 +23,7 @@ import { registerReviewIpcHandlers } from './review-handlers';
 import { registerAnalyticsIpcHandlers } from './analytics-handlers';
 import { registerDataManagementIpcHandlers } from './data-management-handlers';
 import { registerIntegrationIpcHandlers } from './integration-handlers';
+import { IntegrationWorkerHost } from './integration-worker-host';
 import { registerAccountStorageIpcHandlers } from './account-storage-handlers';
 import { AccountRuntimeRegistry } from '@data/db/account-runtime-registry';
 import { AccountStorageService } from '@data/services/account-storage-service';
@@ -41,7 +43,7 @@ let workspace: WorkspaceRuntime | null = null;
 let accountRuntimes: AccountRuntimeRegistry | null = null;
 let mainWindow: BrowserWindow | null = null;
 let integrationTimer: NodeJS.Timeout | null = null;
-let integrationScanRunning = false;
+let integrationWorkerHost: IntegrationWorkerHost | null = null;
 
 const INTEGRATION_POLL_MS = 60_000;
 
@@ -92,23 +94,16 @@ function installWebContentsGuards(): void {
   });
 }
 
-function startIntegrationPolling(current: JournalRuntime): void {
+function startIntegrationPolling(current: JournalRuntime, workerHost: IntegrationWorkerHost): void {
   if (integrationTimer) clearInterval(integrationTimer);
   integrationTimer = setInterval(() => {
-    if (integrationScanRunning) return;
-    const status = current.integration.status();
-    if (!status.source?.isEnabled) return;
-    integrationScanRunning = true;
-    try {
-      current.integration.scan();
-    } catch (error) {
+    if (!current.integration.isEnabled()) return;
+    void workerHost.tryRun({ key: 'default', mode: 'scan' }).catch((error: unknown) => {
       const message = redactText(
         error instanceof Error ? error.message : 'Unknown integration scan error',
       );
       console.error(`[integration] ${message}`);
-    } finally {
-      integrationScanRunning = false;
-    }
+    });
   }, INTEGRATION_POLL_MS);
 }
 
@@ -285,7 +280,21 @@ async function bootstrap(): Promise<void> {
   registerReviewIpcHandlers(runtime);
   registerAnalyticsIpcHandlers(runtime, scopedAnalytics);
   registerDataManagementIpcHandlers(runtime);
-  registerIntegrationIpcHandlers(runtime);
+  const workerHost = new IntegrationWorkerHost({
+    dataRoot,
+    filename: join(dataRoot, DB_FILENAME),
+    expectedSchemaVersion: runtime.schemaVersion,
+    workerScript: join(__dirname, 'integration-worker.cjs'),
+    onProgress: (progress) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.webContents.send(IPC_CHANNELS.integrationWorkerProgress, progress);
+    },
+    onError: (error) => {
+      console.error(`[integration-worker] ${error.code}: ${error.message}`);
+    },
+  });
+  integrationWorkerHost = workerHost;
+  registerIntegrationIpcHandlers(runtime, workerHost);
   accountRuntimes = new AccountRuntimeRegistry();
   const accountStorage = new AccountStorageService({
     journal: runtime,
@@ -310,7 +319,7 @@ async function bootstrap(): Promise<void> {
     console.error(`[account-storage] ${message}`);
   }
   registerAccountStorageIpcHandlers(accountStorage);
-  startIntegrationPolling(runtime);
+  startIntegrationPolling(runtime, workerHost);
   createWindow(initialPreferences);
 
   app.on('activate', () => {
@@ -347,15 +356,32 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
-  if (integrationTimer) {
-    clearInterval(integrationTimer);
-    integrationTimer = null;
-  }
+function closeRuntimeResources(): void {
   accountRuntimes?.closeAll();
   accountRuntimes = null;
   workspace?.close();
   workspace = null;
   runtime?.db.close();
   runtime = null;
+}
+
+let integrationWorkerShutdownStarted = false;
+
+app.on('before-quit', (event) => {
+  if (integrationTimer) {
+    clearInterval(integrationTimer);
+    integrationTimer = null;
+  }
+  const host = integrationWorkerHost;
+  if (host && !integrationWorkerShutdownStarted) {
+    integrationWorkerShutdownStarted = true;
+    event.preventDefault();
+    void host.shutdown().finally(() => {
+      integrationWorkerHost = null;
+      closeRuntimeResources();
+      app.quit();
+    });
+    return;
+  }
+  closeRuntimeResources();
 });

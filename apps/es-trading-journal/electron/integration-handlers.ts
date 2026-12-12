@@ -12,10 +12,14 @@ import {
 } from '@shared/integration-schemas';
 import { ServiceError } from '@data/services/service-errors';
 import type { JournalRuntime } from '@data/db/database';
+import { IntegrationWorkerError, type IntegrationWorkerHost } from './integration-worker-host';
 
 function toErrorPayload(error: unknown): BridgeErrorPayload {
   if (error instanceof ServiceError) {
     return { code: error.code, message: error.message, fieldErrors: error.fieldErrors };
+  }
+  if (error instanceof IntegrationWorkerError) {
+    return { code: error.code, message: error.message };
   }
   return {
     code: 'DATABASE_ERROR',
@@ -31,7 +35,18 @@ function envelope<T>(operation: () => T): BridgeResult<T> {
   }
 }
 
-export function registerIntegrationIpcHandlers(runtime: JournalRuntime): void {
+async function envelopeAsync<T>(operation: () => Promise<T>): Promise<BridgeResult<T>> {
+  try {
+    return { ok: true, data: await operation() };
+  } catch (error) {
+    return { ok: false, error: toErrorPayload(error) };
+  }
+}
+
+export function registerIntegrationIpcHandlers(
+  runtime: JournalRuntime,
+  workerHost: IntegrationWorkerHost,
+): void {
   secureHandle(IPC_CHANNELS.integrationStatus, () => envelope(() => runtime.integration.status()));
 
   secureHandle(IPC_CHANNELS.integrationConfigure, (_event, input: unknown) =>
@@ -53,9 +68,13 @@ export function registerIntegrationIpcHandlers(runtime: JournalRuntime): void {
   );
 
   secureHandle(IPC_CHANNELS.integrationAccountSourceScan, (_event, input: unknown) =>
-    envelope(() => {
+    envelopeAsync(() => {
       const parsed = integrationAccountSourceInputSchema.parse(input);
-      return runtime.integration.scanAccountSource(parsed.accountId);
+      return workerHost.run({
+        key: `account:${parsed.accountId}`,
+        mode: 'scan',
+        accountId: parsed.accountId,
+      });
     }),
   );
 
@@ -113,10 +132,12 @@ export function registerIntegrationIpcHandlers(runtime: JournalRuntime): void {
     envelope(() => runtime.integration.removeInstrumentMapping(String(id))),
   );
 
-  secureHandle(IPC_CHANNELS.integrationScan, () => envelope(() => runtime.integration.scan()));
+  secureHandle(IPC_CHANNELS.integrationScan, () =>
+    envelopeAsync(() => workerHost.run({ key: 'default', mode: 'scan' })),
+  );
 
   secureHandle(IPC_CHANNELS.integrationBackfill, () =>
-    envelope(() => runtime.integration.backfill()),
+    envelopeAsync(() => workerHost.run({ key: 'default', mode: 'backfill' })),
   );
 
   secureHandle(IPC_CHANNELS.integrationReconcile, () =>
@@ -124,8 +145,10 @@ export function registerIntegrationIpcHandlers(runtime: JournalRuntime): void {
   );
 
   secureHandle(IPC_CHANNELS.integrationRetryRejected, () =>
-    envelope(() => runtime.integration.retryRejected()),
+    envelopeAsync(() => workerHost.run({ key: 'default', mode: 'manual_sync' })),
   );
+
+  secureHandle(IPC_CHANNELS.integrationWorkerStatus, () => envelope(() => workerHost.status()));
 
   secureHandle(IPC_CHANNELS.integrationEvents, (_event, query: unknown) =>
     envelope(() => {

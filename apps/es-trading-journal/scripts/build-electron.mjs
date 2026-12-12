@@ -41,4 +41,17 @@ await build({
   logLevel: 'info',
 });
 
+await build({
+  entryPoints: [join(appRoot, 'electron/integration-worker.ts')],
+  outfile: join(outDir, 'integration-worker.cjs'),
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node22',
+  sourcemap: true,
+  external: ['electron', 'better-sqlite3'],
+  alias,
+  logLevel: 'info',
+});
+
 cpSync(join(appRoot, 'data/migrations'), join(outDir, 'migrations'), { recursive: true });

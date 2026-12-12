@@ -395,5 +395,14 @@ export function createPreviewIntegration(): IntegrationBridge {
       return filtered.slice(0, query?.limit ?? 100);
     },
     openOutboxFolder: async () => ({ opened: true }),
+    workerStatus: async () => ({
+      state: 'idle',
+      activeJobs: [],
+      lastProgress: null,
+      lastError: null,
+      lastCompletedAtUtc: null,
+      failureCount: 0,
+    }),
+    onWorkerProgress: () => () => undefined,
   };
 }

@@ -6,6 +6,7 @@ import {
   type ThemePreference,
 } from '@domain/settings/preferences';
 import type { EsJournalBridge } from '@shared/ipc';
+import type { IntegrationWorkerProgress } from '@shared/integration-types';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { TradeBridgeError, type BridgeResult } from '@shared/trade-ipc';
 
@@ -166,6 +167,13 @@ const bridge: EsJournalBridge = {
     retryRejected: () => invokeResult(IPC_CHANNELS.integrationRetryRejected),
     events: (query) => invokeResult(IPC_CHANNELS.integrationEvents, query),
     openOutboxFolder: () => invokeResult(IPC_CHANNELS.integrationOpenOutboxFolder),
+    workerStatus: () => invokeResult(IPC_CHANNELS.integrationWorkerStatus),
+    onWorkerProgress: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, progress: IntegrationWorkerProgress) =>
+        listener(progress);
+      ipcRenderer.on(IPC_CHANNELS.integrationWorkerProgress, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.integrationWorkerProgress, handler);
+    },
   },
   accountStorage: {
     snapshot: () => invokeResult(IPC_CHANNELS.accountStorageSnapshot),
