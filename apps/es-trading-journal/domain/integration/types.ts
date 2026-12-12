@@ -176,6 +176,39 @@ export interface IntegrationSourceRecord {
   updatedAtUtc: string;
 }
 
+export const INTEGRATION_SOURCE_HEALTH_STATES = [
+  'healthy',
+  'idle',
+  'unavailable',
+  'permission_error',
+  'sequence_gap',
+  'disabled',
+] as const;
+export type IntegrationSourceHealthState = (typeof INTEGRATION_SOURCE_HEALTH_STATES)[number];
+
+/**
+ * Result of checking the configured outbox folder. This is kept separate from the source
+ * status so an unreadable folder never masquerades as a journal database problem.
+ */
+export type IntegrationOutboxAccess = 'ok' | 'missing' | 'permission_denied' | 'error';
+
+/**
+ * Sanitized, per-source diagnostics. It intentionally contains no raw login, fingerprint,
+ * credential, or payload. The fingerprint remains available only as a short suffix on the
+ * surrounding view.
+ */
+export interface IntegrationAccountSourceHealth {
+  state: IntegrationSourceHealthState;
+  lastSuccessfulScanAtUtc: string | null;
+  lastEventAtUtc: string | null;
+  unreadBytes: number;
+  sequenceGapCount: number;
+  quarantineCount: number;
+  lastError: string | null;
+  outboxAvailable: boolean;
+  accountDatabaseAvailable: boolean;
+}
+
 /**
  * One configured MT5 terminal outbox bound to one journal account. The account identity is
  * resolved from the P04 fingerprint map, so an alias rename never rebinds the source.
@@ -194,6 +227,7 @@ export interface IntegrationAccountSourceView {
   lastScanAtUtc: string | null;
   lastScanStatus: ImportRunStatus | null;
   lastError: string | null;
+  health: IntegrationAccountSourceHealth;
 }
 
 export interface IntegrationAccountMappingRecord {

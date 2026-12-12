@@ -1019,6 +1019,22 @@ export class IntegrationRepository {
     return rows.map(sequenceDiagnosticFromRow);
   }
 
+  countSequenceDiagnostics(sourceId: string, kind?: SequenceDiagnosticKind): number {
+    const row = kind
+      ? (this.db
+          .prepare(
+            `SELECT COUNT(*) AS count FROM integration_sequence_diagnostics
+             WHERE source_id = ? AND kind = ?`,
+          )
+          .get(sourceId, kind) as { count: number })
+      : (this.db
+          .prepare(
+            'SELECT COUNT(*) AS count FROM integration_sequence_diagnostics WHERE source_id = ?',
+          )
+          .get(sourceId) as { count: number });
+    return row.count;
+  }
+
   updateProcessing(
     eventRowId: string,
     input: {

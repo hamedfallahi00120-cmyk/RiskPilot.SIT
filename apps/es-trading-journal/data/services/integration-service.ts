@@ -1,6 +1,10 @@
 import { createHash, type Hash } from 'node:crypto';
-import { existsSync, readdirSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import {
+  deriveIntegrationSourceHealth,
+  sanitizeIntegrationHealthError,
+} from '@domain/integration/health';
 import type { DerivedPosition, ReconciliationIssue } from '@domain/integration/reconcile';
 import {
   derivePositionFromDeals,
@@ -27,6 +31,7 @@ import type {
   IntegrationSourceRecord,
   IntegrationStatus,
   IntegrationStatusSnapshot,
+  IntegrationOutboxAccess,
 } from '@domain/integration/types';
 import type { AssetClass, InstrumentSpec, PositionSide } from '@domain/trading/types';
 import { uuidv7 } from '@domain/trading/uuid';
@@ -237,7 +242,7 @@ export class IntegrationService {
     const totalEvents = this.deps.integration.totalEvents(source.id);
     const queue = this.queueDepth(outboxPath, source.id);
     return {
-      source,
+      source: { ...source, lastError: sanitizeIntegrationHealthError(source.lastError) },
       accountSources: this.accountSources(),
       queueDepth: queue.depth,
       queueDepthStatus: queue.status,
@@ -301,22 +306,17 @@ export class IntegrationService {
   }
 
   /**
-   * Lists one row per mapped journal account. The account alias is descriptive; the P04
-   * fingerprint is the stable binding, so renaming the alias keeps the same source.
+   * Lists one row per configured account source. The account alias is descriptive; the P04
+   * fingerprint is the stable binding, so renaming the alias keeps the same source. Health is
+   * derived from source-scoped signals and never from the account database or outbox path.
    */
   accountSources(): IntegrationAccountSourceView[] {
-    const mappingsByAccount = new Map<string, IntegrationAccountMappingRecord[]>();
-    for (const source of this.deps.integration.listSources()) {
-      for (const mapping of this.deps.integration.listAccountMappings(source.id)) {
-        const list = mappingsByAccount.get(mapping.accountId) ?? [];
-        list.push(mapping);
-        mappingsByAccount.set(mapping.accountId, list);
-      }
-    }
     const views: IntegrationAccountSourceView[] = [];
-    for (const [accountId, mappings] of mappingsByAccount) {
+    for (const source of this.deps.integration.listSources()) {
+      const accountId = source.accountId;
+      if (!accountId) continue;
+      const mappings = this.deps.integration.listAccountMappings(source.id);
       const account = this.deps.accounts.get(accountId);
-      if (!account) continue;
       const fingerprints = [
         ...new Set(
           mappings
@@ -324,23 +324,36 @@ export class IntegrationService {
             .filter((value): value is string => value !== null),
         ),
       ];
-      const fingerprint = fingerprints.length === 1 ? fingerprints[0]! : null;
-      const first = mappings[0]!;
-      const source = this.deps.integration.findSourceByAccountId(accountId);
-      const latestRun = source ? this.deps.integration.latestRun(source.id) : null;
+      const fingerprint = fingerprints.length === 1 ? fingerprints[0]! : source.accountFingerprint;
+      const first = mappings[0];
+      const latestRun = this.deps.integration.latestRun(source.id);
+      const resolvedOutboxPath = source.outboxPath ?? this.defaultAccountOutboxPath(accountId);
+      const outboxAccess = this.outboxAccess(resolvedOutboxPath);
+      const health = deriveIntegrationSourceHealth({
+        isEnabled: source.isEnabled,
+        outboxAccess,
+        accountDatabaseAvailable: account !== null,
+        lastSuccessfulScanAtUtc: source.lastImportAtUtc,
+        lastEventAtUtc: source.lastEventAtUtc,
+        unreadBytes: this.unreadBytesForSource(source.id, resolvedOutboxPath),
+        sequenceGapCount: this.deps.integration.countSequenceDiagnostics(source.id, 'gap'),
+        quarantineCount: this.quarantineCount(source.id),
+        lastError: source.lastError,
+      });
       views.push({
-        sourceId: source?.id ?? '',
+        sourceId: source.id,
         accountId,
-        accountAlias: account.accountAlias || account.displayName,
-        broker: first.broker || account.broker,
-        server: first.server || account.server,
+        accountAlias: account?.accountAlias || account?.displayName || source.displayName,
+        broker: first?.broker || account?.broker || null,
+        server: first?.server || account?.server || null,
         fingerprintSuffix: fingerprint ? fingerprint.slice(-8) : null,
-        outboxPath: source?.outboxPath ?? null,
-        isEnabled: source?.isEnabled ?? false,
-        status: source?.status ?? 'disabled',
-        lastScanAtUtc: source?.lastImportAtUtc ?? null,
+        outboxPath: source.outboxPath,
+        isEnabled: source.isEnabled,
+        status: source.status,
+        lastScanAtUtc: source.lastImportAtUtc,
         lastScanStatus: latestRun?.status ?? null,
-        lastError: source?.lastError ?? null,
+        lastError: health.lastError,
+        health,
       });
     }
     return views.sort((left, right) =>
@@ -1004,7 +1017,7 @@ export class IntegrationService {
           if (Buffer.byteLength(line, 'utf8') > MAX_EVENT_LINE_BYTES) {
             counters.eventsRejected += 1;
             fileError ??= 'An event line exceeds the maximum accepted size.';
-            this.quarantineLine(fileName, lineStart, line, 'EVENT_TOO_LARGE');
+            this.quarantineLine(source.id, fileName, lineStart, line, 'EVENT_TOO_LARGE');
             return;
           }
           const parsed = parseIntegrationEventLine(line);
@@ -1012,7 +1025,7 @@ export class IntegrationService {
             counters.eventsRejected += 1;
             fileError ??= parsed.message;
             firstError ??= parsed.message;
-            this.quarantineLine(fileName, lineStart, line, parsed.message);
+            this.quarantineLine(source.id, fileName, lineStart, line, parsed.message);
             appendIntegrationLog(this.deps.dataRoot, {
               level: 'warn',
               event: 'event.invalid',
@@ -1035,7 +1048,7 @@ export class IntegrationService {
             counters.eventsRejected += 1;
             fileError ??= 'The event producer does not match the producer of the outbox file.';
             firstError ??= fileError;
-            this.quarantineLine(fileName, lineStart, line, 'PRODUCER_IDENTITY_MISMATCH');
+            this.quarantineLine(source.id, fileName, lineStart, line, 'PRODUCER_IDENTITY_MISMATCH');
             appendIntegrationLog(this.deps.dataRoot, {
               level: 'warn',
               event: 'event.producer-mismatch',
@@ -2307,9 +2320,72 @@ export class IntegrationService {
     }
   }
 
-  private quarantineLine(fileName: string, offset: number, line: string, reason: string): void {
+  private outboxAccess(path: string): IntegrationOutboxAccess {
+    let stats: ReturnType<typeof statSync>;
     try {
-      const directory = join(this.deps.dataRoot, 'integration', 'quarantine');
+      stats = statSync(path);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM') return 'permission_denied';
+      if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
+      return 'error';
+    }
+    if (!stats.isDirectory()) return 'error';
+    try {
+      accessSync(path, constants.R_OK | constants.X_OK);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM') return 'permission_denied';
+      return 'error';
+    }
+    return 'ok';
+  }
+
+  /** Counts bytes after the committed offset without reading any file content. */
+  private unreadBytesForSource(sourceId: string, outboxPath: string): number {
+    if (!existsSync(outboxPath)) return 0;
+    let files: string[];
+    try {
+      files = this.listJsonlFiles(outboxPath);
+    } catch {
+      return 0;
+    }
+    let total = 0;
+    for (const fileName of files) {
+      try {
+        const size = statSync(join(outboxPath, fileName)).size;
+        const offset = this.deps.integration.getQueueFile(sourceId, fileName)?.lastOffset ?? 0;
+        total += offset > size ? size : Math.max(0, size - offset);
+      } catch {
+        // A file that disappears or is unreadable contributes no unread bytes.
+      }
+    }
+    return total;
+  }
+
+  private quarantineDirectory(sourceId: string): string {
+    return join(this.deps.dataRoot, 'integration', 'quarantine', sourceId);
+  }
+
+  private quarantineCount(sourceId: string): number {
+    try {
+      return readdirSync(this.quarantineDirectory(sourceId), { withFileTypes: true }).filter(
+        (entry) => entry.isFile() && entry.name.endsWith('.json'),
+      ).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  private quarantineLine(
+    sourceId: string,
+    fileName: string,
+    offset: number,
+    line: string,
+    reason: string,
+  ): void {
+    try {
+      const directory = this.quarantineDirectory(sourceId);
       ensureDirectory(directory);
       const safeName = `${basename(fileName)}.${offset}.json`;
       let payload: string | null = null;

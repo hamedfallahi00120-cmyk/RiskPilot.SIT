@@ -810,8 +810,12 @@ describe('MT5 read-only integration service', () => {
     expect(
       runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
     ).toEqual({ count: 0 });
+    const sourceId = result.status.source!.id;
     const quarantined = JSON.parse(
-      readFileSync(join(root, 'data', 'integration', 'quarantine', 'events.jsonl.0.json'), 'utf8'),
+      readFileSync(
+        join(root, 'data', 'integration', 'quarantine', sourceId, 'events.jsonl.0.json'),
+        'utf8',
+      ),
     ) as { payload: string | null };
     expect(quarantined.payload).toBeNull();
     expect(JSON.stringify(quarantined)).not.toContain('super-secret');
@@ -825,8 +829,12 @@ describe('MT5 read-only integration service', () => {
     expect(
       runtime.db.prepare('SELECT COUNT(*) AS count FROM ea_events').get() as { count: number },
     ).toEqual({ count: 0 });
+    const sourceId = result.status.source!.id;
     const quarantined = JSON.parse(
-      readFileSync(join(root, 'data', 'integration', 'quarantine', 'events.jsonl.0.json'), 'utf8'),
+      readFileSync(
+        join(root, 'data', 'integration', 'quarantine', sourceId, 'events.jsonl.0.json'),
+        'utf8',
+      ),
     ) as { payload: string | null };
     expect(quarantined.payload).toBeNull();
     expect(JSON.stringify(quarantined)).not.toContain('hunter2');

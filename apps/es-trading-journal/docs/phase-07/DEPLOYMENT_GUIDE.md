@@ -26,9 +26,11 @@ npm run dist
 
 The SQLite database, evidence files, logs, and default outbox live under the journal data
 root. Integration logs are written as JSONL to `<data root>/logs/integration.log` with
-mode `0600`; rejected payload quarantine files are under
-`<data root>/integration/quarantine/`. On Windows this is typically under `%LOCALAPPDATA%`; the exact path is shown in the
-app's local workspace card.
+mode `0600`. The active log rotates at 2 MiB and keeps up to five archives
+(`integration.log.1` … `integration.log.5`), so log storage stays bounded. Rejected payload
+quarantine files are under `<data root>/integration/quarantine/<source id>/`. On Windows
+this is typically under `%LOCALAPPDATA%`; the exact path is shown in the app's local
+workspace card.
 
 ## 3. Choose the outbox folder
 
