@@ -275,6 +275,13 @@ export interface IntegrationQueueFileRecord {
   error: string | null;
 }
 
+/**
+ * Fresh means the depth was counted from current file bytes. Cached means the last count is
+ * still valid for the same size, offset, and identity. Stale means the file changed in a way
+ * that invalidates the offset, so the count must not be treated as authoritative.
+ */
+export type IntegrationQueueDepthStatus = 'fresh' | 'cached' | 'stale';
+
 export const SEQUENCE_DIAGNOSTIC_KINDS = ['gap', 'regression', 'duplicate'] as const;
 export type SequenceDiagnosticKind = (typeof SEQUENCE_DIAGNOSTIC_KINDS)[number];
 
@@ -298,6 +305,7 @@ export interface IntegrationStatusSnapshot {
   source: IntegrationSourceRecord | null;
   accountSources: IntegrationAccountSourceView[];
   queueDepth: number;
+  queueDepthStatus: IntegrationQueueDepthStatus;
   queueFiles: IntegrationQueueFileRecord[];
   accountMappings: IntegrationAccountMappingRecord[];
   instrumentMappings: IntegrationInstrumentMappingRecord[];

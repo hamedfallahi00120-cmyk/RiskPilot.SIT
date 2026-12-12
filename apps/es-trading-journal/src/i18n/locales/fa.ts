@@ -1196,6 +1196,8 @@ export const fa: TranslationShape = {
     lastRun: 'آخرین اجرا',
     reconcileSummary: '{{checked}} موقعیت بررسی شد، {{issues}} مورد دارای مشکل.',
     queueDepth: 'عمق صف',
+    queueDepthCached: 'از حافظه موقت تا تغییر فایل outbox',
+    queueDepthStale: 'قدیمی: فایل outbox تغییر کرده یا در دسترس نیست',
     totalEvents: 'رویدادهای دریافتی',
     appliedEvents: 'رویدادهای اعمال‌شده',
     rejectedEvents: 'ردشده یا ناموفق',

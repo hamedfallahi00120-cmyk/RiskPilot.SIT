@@ -1199,6 +1199,8 @@ export const en = {
     lastRun: 'Last run',
     reconcileSummary: '{{checked}} positions checked, {{issues}} with issues.',
     queueDepth: 'Queue depth',
+    queueDepthCached: 'Cached until the outbox file changes',
+    queueDepthStale: 'Stale: the outbox file changed or is unavailable',
     totalEvents: 'Events received',
     appliedEvents: 'Applied events',
     rejectedEvents: 'Rejected or failed',

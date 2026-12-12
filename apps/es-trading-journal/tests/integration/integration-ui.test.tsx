@@ -130,6 +130,7 @@ describe('Integration screen', () => {
       source,
       accountSources: [],
       queueDepth: 0,
+      queueDepthStatus: 'fresh',
       queueFiles: [],
       accountMappings: [],
       instrumentMappings: [...mappings],
@@ -336,5 +337,27 @@ describe('Integration screen', () => {
     expect(screen.getByTestId(`integration-account-source-path-${accountIdB}`)).toHaveValue(
       '/tmp/outbox-b',
     );
+  });
+
+  it('marks a stale queue depth instead of presenting it as current', async () => {
+    installMatchMedia(false);
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const base = await bridge.integration.status();
+    const customBridge: EsJournalBridge = {
+      ...bridge,
+      integration: {
+        ...bridge.integration,
+        status: async () => ({ ...base, queueDepth: 7, queueDepthStatus: 'stale' }),
+      },
+    };
+    window.esJournal = customBridge;
+
+    const user = userEvent.setup();
+    renderApp({ language: 'en', theme: 'light' }, customBridge);
+    await openIntegration(user);
+
+    const card = await screen.findByTestId('integration-queue-depth');
+    expect(card).toHaveTextContent('7');
+    expect(card).toHaveTextContent('Stale: the outbox file changed or is unavailable');
   });
 });
