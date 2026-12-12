@@ -36,7 +36,13 @@ export type BackupIssueCode =
   | 'IMPORT_FORMAT_UNSUPPORTED'
   | 'IMPORT_SECRET_DETECTED'
   | 'EXPORT_SECRET_DETECTED'
-  | 'RECOVERY_INCOMPLETE';
+  | 'RECOVERY_INCOMPLETE'
+  | 'ACCOUNT_IDENTITY_MISSING'
+  | 'ACCOUNT_IDENTITY_MISMATCH'
+  | 'ACCOUNT_DB_UUID_MISMATCH'
+  | 'ACCOUNT_FINGERPRINT_MISMATCH'
+  | 'ACCOUNT_CATALOGUE_REVISION_MISMATCH'
+  | 'ACCOUNT_EVIDENCE_ROOT_SHARED';
 
 export interface BackupValidationIssue {
   code: BackupIssueCode;
@@ -60,6 +66,15 @@ export interface BackupMissingEvidenceEntry {
   reason: 'file_missing';
 }
 
+export interface BackupAccountIdentity {
+  /** Stable UUID of the account database file. */
+  accountDbUuid: string;
+  accountId: string;
+  /** Opaque MT5 fingerprint exactly as stored; never interpreted or normalised. */
+  accountFingerprint: string;
+  catalogueRevision: number;
+}
+
 export interface BackupManifest {
   format: typeof BACKUP_FORMAT;
   formatVersion: string;
@@ -69,6 +84,8 @@ export interface BackupManifest {
   metricDefinitionVersion: string;
   createdAtUtc: string;
   generator: string;
+  /** Present only for account-scoped backups. Workspace backups omit it. */
+  account?: BackupAccountIdentity;
   database: {
     path: string;
     bytes: number;
@@ -97,6 +114,8 @@ export interface BackupValidationReport {
   databaseBytes: number | null;
   evidenceCount: number;
   missingEvidenceCount: number;
+  /** Account identity recorded in the archive, when this is an account backup. */
+  account: BackupAccountIdentity | null;
   issues: BackupValidationIssue[];
   inspectedAtUtc: string;
   simulated?: boolean;

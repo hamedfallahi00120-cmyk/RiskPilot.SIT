@@ -17,6 +17,13 @@ export const backupEvidenceEntrySchema = z.object({
   mimeType: z.string().min(1),
 });
 
+export const backupAccountIdentitySchema = z.object({
+  accountDbUuid: z.string().uuid(),
+  accountId: z.string().uuid(),
+  accountFingerprint: z.string().min(1).max(200),
+  catalogueRevision: z.number().int().nonnegative(),
+});
+
 export const backupManifestSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
   formatVersion: z.string().min(1),
@@ -26,6 +33,7 @@ export const backupManifestSchema = z.object({
   metricDefinitionVersion: z.string().min(1),
   createdAtUtc: isoUtc,
   generator: z.string().min(1),
+  account: backupAccountIdentitySchema.optional(),
   database: z.object({
     path: z.string().min(1),
     bytes: z.number().int().nonnegative(),

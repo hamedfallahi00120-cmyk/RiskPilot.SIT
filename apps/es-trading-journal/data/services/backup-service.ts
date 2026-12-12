@@ -15,6 +15,7 @@ import {
   BACKUP_FORMAT,
   BACKUP_MANIFEST_ENTRY,
   DATA_FORMAT_VERSION,
+  type BackupAccountIdentity,
   type BackupCreateResult,
   type BackupEvidenceEntry,
   type BackupHistoryEntry,
@@ -27,6 +28,7 @@ import {
 import { backupManifestSchema } from '@shared/data-management-schemas';
 import { APP_VERSION, EXPORT_VERSION, METRIC_DEFINITION_VERSION } from '@shared/constants';
 import type { JournalDatabase } from '../db/connection';
+import { ACCOUNT_DATABASE_META_KEYS } from '../repositories/account-database-meta-repository';
 import { MetaRepository } from '../repositories/meta-repository';
 import { ArchiveError, createTarGz, readTarGz } from './tar-archive';
 import {
@@ -39,11 +41,28 @@ import {
 import { dumpExportTables } from './journal-data';
 import { ServiceError } from './service-errors';
 
+/**
+ * Describes the storage roots a backup/restore operates on. Workspace backups use the
+ * defaults derived from `dataRoot`; account backups point every root at the selected
+ * account so one account can be moved without touching another.
+ */
+export interface BackupScope {
+  /** Base directory that relative evidence paths resolve against (contains `evidence/`). */
+  evidenceRoot: string;
+  backupsRoot: string;
+  restoreRoot: string;
+  tmpRoot: string;
+  /** Present only for account-scoped backups. */
+  account?: BackupAccountIdentity;
+}
+
 interface BackupServiceDeps {
   db: JournalDatabase;
   dataRoot: string;
   appVersion?: string;
   schemaVersion: number;
+  /** Overrides the workspace defaults derived from `dataRoot`. */
+  scope?: BackupScope;
 }
 
 interface EvidenceRow {
@@ -59,6 +78,7 @@ const MIN_FREE_BYTES = 64 * 1024 * 1024;
 export class BackupService {
   private readonly db: JournalDatabase;
   private readonly dataRoot: string;
+  private readonly scope: BackupScope;
   private readonly appVersion: string;
   private readonly schemaVersion: number;
   private readonly meta: MetaRepository;
@@ -66,17 +86,23 @@ export class BackupService {
   constructor(deps: BackupServiceDeps) {
     this.db = deps.db;
     this.dataRoot = deps.dataRoot;
+    this.scope = deps.scope ?? {
+      evidenceRoot: deps.dataRoot,
+      backupsRoot: join(deps.dataRoot, 'backups'),
+      restoreRoot: join(deps.dataRoot, 'restore'),
+      tmpRoot: join(deps.dataRoot, 'tmp'),
+    };
     this.appVersion = deps.appVersion ?? APP_VERSION;
     this.schemaVersion = deps.schemaVersion;
     this.meta = new MetaRepository(deps.db);
   }
 
   backupsDirectory(): string {
-    return join(this.dataRoot, 'backups');
+    return this.scope.backupsRoot;
   }
 
   stagingRoot(): string {
-    return join(this.dataRoot, 'restore');
+    return this.scope.restoreRoot;
   }
 
   createManagedBackup(): BackupCreateResult {
@@ -102,12 +128,16 @@ export class BackupService {
       const archive = createTarGz(entries, createdAt);
       writeFileAtomic(destination, archive);
       const digest = sha256Buffer(archive);
-      this.meta.syncVersionMetadata({
-        last_backup_at_utc: manifest.createdAtUtc,
-        last_backup_file: basename(destination),
-        last_backup_sha256: digest,
-        last_backup_schema_version: String(manifest.dbSchemaVersion),
-      });
+      // Account databases are opened read-only for backup, so backup history is not written
+      // into the account itself. The archive and the managed backup folder are the record.
+      if (!this.scope.account) {
+        this.meta.syncVersionMetadata({
+          last_backup_at_utc: manifest.createdAtUtc,
+          last_backup_file: basename(destination),
+          last_backup_sha256: digest,
+          last_backup_schema_version: String(manifest.dbSchemaVersion),
+        });
+      }
       return {
         fileName: basename(destination),
         bytes: archive.byteLength,
@@ -188,6 +218,7 @@ export class BackupService {
       databaseBytes: null,
       evidenceCount: 0,
       missingEvidenceCount: 0,
+      account: null,
       issues: [],
       inspectedAtUtc,
     };
@@ -376,6 +407,9 @@ export class BackupService {
           ),
         );
       }
+      issues.push(
+        ...verifyAccountIdentity(manifest.account, integrity.identity, this.scope.account),
+      );
       if (integrity.evidencePaths) {
         const knownPaths = new Set(manifest.evidence.map((entry) => entry.relativePath));
         const missingAtBackup = new Set(
@@ -464,6 +498,7 @@ export class BackupService {
       databaseBytes: databaseEntry?.byteLength ?? manifest.database.bytes,
       evidenceCount: manifest.evidence.length,
       missingEvidenceCount: manifest.missingEvidence.length,
+      account: manifest.account ?? null,
       issues,
     });
   }
@@ -575,7 +610,7 @@ export class BackupService {
       ) {
         throw new ServiceError('INVALID_PATH', 'An evidence path in the database is not safe.');
       }
-      const target = resolveInside(this.dataRoot, row.relative_path);
+      const target = resolveInside(this.scope.evidenceRoot, row.relative_path);
       if (!fileExists(target)) {
         missingEvidence.push({
           evidenceId: row.id,
@@ -604,6 +639,7 @@ export class BackupService {
       metricDefinitionVersion: METRIC_DEFINITION_VERSION,
       createdAtUtc: createdAt.toISOString(),
       generator: 'ES Trading Journal',
+      ...(this.scope.account ? { account: { ...this.scope.account } } : {}),
       database: {
         path: BACKUP_DATABASE_ENTRY,
         bytes: databaseBytes.byteLength,
@@ -619,7 +655,7 @@ export class BackupService {
   }
 
   private snapshotDatabase(): Buffer {
-    const temporaryDir = join(this.dataRoot, 'tmp');
+    const temporaryDir = this.scope.tmpRoot;
     ensureDirectory(temporaryDir);
     const snapshotPath = join(temporaryDir, `snapshot-${randomUUID()}.db`);
     try {
@@ -634,7 +670,7 @@ export class BackupService {
   private evidenceArchiveEntries(manifest: BackupManifest): Array<{ name: string; data: Buffer }> {
     const entries: Array<{ name: string; data: Buffer }> = [];
     for (const entry of manifest.evidence) {
-      const target = resolveInside(this.dataRoot, entry.relativePath);
+      const target = resolveInside(this.scope.evidenceRoot, entry.relativePath);
       const data = readFileSync(target);
       if (data.byteLength !== entry.bytes || sha256Buffer(data) !== entry.sha256) {
         throw new ServiceError(
@@ -671,13 +707,20 @@ function inspectDatabase(data: Buffer): {
   message?: string;
   schemaVersion: number | null;
   evidencePaths: string[] | null;
+  identity: BackupAccountIdentity | null;
 } {
   let db: Database.Database | null = null;
   try {
     db = new Database(data);
     const integrity = db.pragma('integrity_check', { simple: true });
     if (integrity !== 'ok') {
-      return { ok: false, message: String(integrity), schemaVersion: null, evidencePaths: null };
+      return {
+        ok: false,
+        message: String(integrity),
+        schemaVersion: null,
+        evidencePaths: null,
+        identity: null,
+      };
     }
     const foreignKeyIssues = db.pragma('foreign_key_check') as unknown[];
     if (foreignKeyIssues.length > 0) {
@@ -686,6 +729,7 @@ function inspectDatabase(data: Buffer): {
         message: 'The database contains broken foreign-key relationships.',
         schemaVersion: null,
         evidencePaths: null,
+        identity: null,
       };
     }
     let schemaVersion: number | null = null;
@@ -706,17 +750,145 @@ function inspectDatabase(data: Buffer): {
     } catch {
       evidencePaths = null;
     }
-    return { ok: true, schemaVersion, evidencePaths };
+    return { ok: true, schemaVersion, evidencePaths, identity: readAccountIdentity(db) };
   } catch (error) {
     return {
       ok: false,
       message: error instanceof Error ? error.message : 'Database integrity check failed.',
       schemaVersion: null,
       evidencePaths: null,
+      identity: null,
     };
   } finally {
     db?.close();
   }
+}
+
+function readAccountIdentity(db: Database.Database): BackupAccountIdentity | null {
+  try {
+    const rows = db
+      .prepare(`SELECT key, value FROM app_meta WHERE key IN (?, ?, ?, ?)`)
+      .all(
+        ACCOUNT_DATABASE_META_KEYS.accountDbUuid,
+        ACCOUNT_DATABASE_META_KEYS.accountId,
+        ACCOUNT_DATABASE_META_KEYS.accountFingerprint,
+        ACCOUNT_DATABASE_META_KEYS.catalogueRevision,
+      ) as Array<{ key: string; value: string }>;
+    const values = new Map(rows.map((row) => [row.key, row.value]));
+    const accountDbUuid = values.get(ACCOUNT_DATABASE_META_KEYS.accountDbUuid);
+    const accountId = values.get(ACCOUNT_DATABASE_META_KEYS.accountId);
+    const accountFingerprint = values.get(ACCOUNT_DATABASE_META_KEYS.accountFingerprint);
+    const catalogueRevision = values.get(ACCOUNT_DATABASE_META_KEYS.catalogueRevision);
+    if (!accountDbUuid || !accountId || !accountFingerprint || catalogueRevision === undefined) {
+      return null;
+    }
+    const revision = Number(catalogueRevision);
+    if (!Number.isInteger(revision) || revision < 0) return null;
+    return { accountDbUuid, accountId, accountFingerprint, catalogueRevision: revision };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compares the identity recorded in the manifest, the identity stored inside the archived
+ * database, and the identity expected by the target. Any disagreement is an error so a
+ * wrong-account restore is refused before staging.
+ */
+function verifyAccountIdentity(
+  manifestAccount: BackupAccountIdentity | undefined,
+  databaseIdentity: BackupAccountIdentity | null,
+  expected: BackupAccountIdentity | undefined,
+): BackupValidationIssue[] {
+  const issues: BackupValidationIssue[] = [];
+  const reference = expected ?? manifestAccount;
+  if (!reference) {
+    // Workspace backup: an account block would be unexpected but harmless if consistent.
+    if (manifestAccount && !databaseIdentity) {
+      issues.push(
+        issue(
+          'ACCOUNT_IDENTITY_MISSING',
+          'error',
+          'The backup declares an account identity but the database has none.',
+        ),
+      );
+    }
+    return issues;
+  }
+  if (!manifestAccount) {
+    issues.push(
+      issue(
+        'ACCOUNT_IDENTITY_MISSING',
+        'error',
+        'This backup has no account identity and cannot restore an account database.',
+      ),
+    );
+    return issues;
+  }
+  if (!databaseIdentity) {
+    issues.push(
+      issue('ACCOUNT_IDENTITY_MISSING', 'error', 'The archived database has no account identity.'),
+    );
+  }
+  const compare = (
+    actual: string | number | null,
+    wanted: string | number,
+    code: BackupValidationIssue['code'],
+    message: string,
+  ): void => {
+    if (actual !== wanted) issues.push(issue(code, 'error', message));
+  };
+  compare(
+    manifestAccount.accountId,
+    reference.accountId,
+    'ACCOUNT_IDENTITY_MISMATCH',
+    'The backup belongs to a different account than the restore target.',
+  );
+  compare(
+    manifestAccount.accountDbUuid,
+    reference.accountDbUuid,
+    'ACCOUNT_DB_UUID_MISMATCH',
+    'The backup account database UUID does not match the restore target.',
+  );
+  compare(
+    manifestAccount.accountFingerprint,
+    reference.accountFingerprint,
+    'ACCOUNT_FINGERPRINT_MISMATCH',
+    'The backup account fingerprint does not match the restore target.',
+  );
+  compare(
+    manifestAccount.catalogueRevision,
+    reference.catalogueRevision,
+    'ACCOUNT_CATALOGUE_REVISION_MISMATCH',
+    'The backup catalogue revision does not match the restore target.',
+  );
+  if (databaseIdentity) {
+    compare(
+      databaseIdentity.accountId,
+      manifestAccount.accountId,
+      'ACCOUNT_IDENTITY_MISMATCH',
+      'The archived database belongs to a different account than its manifest.',
+    );
+    compare(
+      databaseIdentity.accountDbUuid,
+      manifestAccount.accountDbUuid,
+      'ACCOUNT_DB_UUID_MISMATCH',
+      'The archived database UUID does not match its manifest.',
+    );
+    compare(
+      databaseIdentity.accountFingerprint,
+      manifestAccount.accountFingerprint,
+      'ACCOUNT_FINGERPRINT_MISMATCH',
+      'The archived database fingerprint does not match its manifest.',
+    );
+    compare(
+      databaseIdentity.catalogueRevision,
+      manifestAccount.catalogueRevision,
+      'ACCOUNT_CATALOGUE_REVISION_MISMATCH',
+      'The archived database catalogue revision does not match its manifest.',
+    );
+  }
+  return issues;
 }
 
 function freeDiskBytes(path: string): number | null {

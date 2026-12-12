@@ -64,6 +64,7 @@ function fakeReport(): BackupValidationReport {
     databaseBytes: null,
     evidenceCount: 0,
     missingEvidenceCount: 0,
+    account: null,
     issues: [
       {
         code: 'MANIFEST_INVALID',
