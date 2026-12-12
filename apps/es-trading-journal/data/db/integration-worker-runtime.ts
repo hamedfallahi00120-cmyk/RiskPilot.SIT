@@ -23,6 +23,7 @@ export interface OpenIntegrationWorkerRuntimeOptions {
   /** The main process owns migrations; a worker refuses to run against another schema. */
   expectedSchemaVersion?: number;
   busyTimeoutMs?: number;
+  protectedPaths?: readonly string[];
 }
 
 /**
@@ -65,6 +66,7 @@ export function openIntegrationWorkerRuntime(
       instruments: new InstrumentRepository(db),
       tradingDays: new TradingDayRepository(db),
       trades: new TradeRepository(db),
+      protectedPaths: () => [...(options.protectedPaths ?? [])],
     });
     return {
       db,

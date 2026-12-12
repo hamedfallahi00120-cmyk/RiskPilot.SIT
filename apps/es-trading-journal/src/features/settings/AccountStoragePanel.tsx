@@ -204,6 +204,14 @@ export function AccountStoragePanel() {
                           <Ltr>{account.lastErrorMessage}</Ltr>
                         </div>
                       ) : null}
+                      {account.permissionWarning ? (
+                        <div
+                          className="table-message"
+                          data-testid={`account-storage-permission-${account.accountId}`}
+                        >
+                          {translate(`permissionWarnings.${account.permissionWarning}`)}
+                        </div>
+                      ) : null}
                     </td>
                     <td>
                       <div className="table-actions">

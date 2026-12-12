@@ -49,6 +49,23 @@ describe('integration log rotation', () => {
     expect(files.some((file) => file.endsWith('.tmp'))).toBe(false);
   });
 
+  it('redacts the fingerprint salt and investor password from logs', () => {
+    appendIntegrationLog(root, {
+      level: 'warn',
+      event: 'login.test',
+      message: 'investor_password=hunter2 salt=abc123',
+      details: {
+        investorPassword: 'hunter2',
+        fingerprintSalt: 'abc123',
+        note: 'server_password=hunter2',
+      },
+    });
+
+    const content = readFileSync(join(logsDirectory(), INTEGRATION_LOG_FILENAME), 'utf8');
+    expect(content).not.toContain('hunter2');
+    expect(content).not.toContain('abc123');
+  });
+
   it('replaces an oversized entry with a bounded marker instead of exceeding the limit', () => {
     appendIntegrationLog(
       root,

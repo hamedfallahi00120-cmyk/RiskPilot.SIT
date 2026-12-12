@@ -74,6 +74,59 @@ describe('Integration screen', () => {
     expect(screen.getByTestId('integration-runs')).toHaveTextContent('backfill');
   });
 
+  it('shows filesystem permission warnings for the outbox and an account source', async () => {
+    installMatchMedia(false);
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const base = await bridge.integration.status();
+    const status = async (): Promise<IntegrationStatusSnapshot> => ({
+      ...base,
+      outboxPermissionWarning: 'windows_acl_only',
+      accountSources: [
+        {
+          sourceId: base.source?.id ?? 'source-1',
+          accountId: 'account-1',
+          accountAlias: 'Preview account',
+          broker: 'BrokerName',
+          server: 'BrokerServer',
+          fingerprintSuffix: null,
+          outboxPath: 'C:\\Users\\Trader\\outbox',
+          permissionWarning: 'filesystem_ignores_modes',
+          isEnabled: true,
+          status: 'connected',
+          lastScanAtUtc: null,
+          lastScanStatus: null,
+          lastError: null,
+          health: {
+            state: 'healthy',
+            lastSuccessfulScanAtUtc: null,
+            lastEventAtUtc: null,
+            unreadBytes: 0,
+            sequenceGapCount: 0,
+            quarantineCount: 0,
+            lastError: null,
+            outboxAvailable: true,
+            accountDatabaseAvailable: true,
+          },
+        },
+      ],
+    });
+    const customBridge: EsJournalBridge = {
+      ...bridge,
+      integration: { ...bridge.integration, status },
+    };
+    window.esJournal = customBridge;
+    const user = userEvent.setup();
+    renderApp({ language: 'en', theme: 'light' }, customBridge);
+    await openIntegration(user);
+
+    expect(await screen.findByTestId('integration-permission-warning')).toHaveTextContent(
+      'Windows ACLs do not enforce POSIX owner-only modes',
+    );
+    expect(
+      await screen.findByTestId('integration-account-source-permission-account-1'),
+    ).toHaveTextContent('does not enforce owner-only file permissions');
+  });
+
   it('renders the read-only boundary in Persian RTL', async () => {
     installMatchMedia(false);
     const user = userEvent.setup();
@@ -131,6 +184,7 @@ describe('Integration screen', () => {
       accountSources: [],
       queueDepth: 0,
       queueDepthStatus: 'fresh',
+      outboxPermissionWarning: null,
       queueFiles: [],
       accountMappings: [],
       instrumentMappings: [...mappings],
@@ -266,6 +320,7 @@ describe('Integration screen', () => {
         server: 'ServerA',
         fingerprintSuffix: 'AAAAAAAA',
         outboxPath: '/tmp/outbox-a',
+        permissionWarning: null,
         isEnabled: true,
         status: 'connected',
         lastScanAtUtc: '2026-12-10T10:00:00.000Z',
@@ -291,6 +346,7 @@ describe('Integration screen', () => {
         server: 'ServerB',
         fingerprintSuffix: 'BBBBBBBB',
         outboxPath: '/tmp/outbox-b',
+        permissionWarning: null,
         isEnabled: false,
         status: 'disabled',
         lastScanAtUtc: null,

@@ -40,11 +40,7 @@ import {
   integrationEventQuerySchema,
   parseIntegrationEventLine,
 } from '@shared/integration-schemas';
-import {
-  DB_FILENAME,
-  EVIDENCE_DIRECTORY,
-  WORKSPACE_DB_FILENAME,
-} from '@shared/constants';
+import { DB_FILENAME, EVIDENCE_DIRECTORY, WORKSPACE_DB_FILENAME } from '@shared/constants';
 import type { InstrumentRecord, InstrumentSpecRecord } from '@shared/trade-types';
 import type { JournalDatabase } from '../db/connection';
 import type { AccountRepository } from '../repositories/account-repository';
@@ -60,7 +56,8 @@ import type { TradeRepository } from '../repositories/trade-repository';
 import type { TradingDayRepository } from '../repositories/trading-day-repository';
 import { ensureDirectory, sha256Buffer, writeFileAtomic } from './fs-utils';
 import { appendIntegrationLog } from './integration-log';
-import { resolveLocalOutboxPath } from './integration-paths';
+import { resolveLocalOutboxPath, type LocalOutboxPathResult } from './integration-paths';
+import { detectFilePermissionWarning } from './local-permissions';
 import {
   readOutboxChunks,
   readOutboxFirstLine,
@@ -230,22 +227,58 @@ export class IntegrationService {
     ];
   }
 
+  /**
+   * Revalidates a path that was already stored. The user may have selected a safe folder
+   * once, but a later filesystem change (for example replacing the folder with a junction)
+   * must not be trusted.
+   */
+  private resolveStoredOutboxPath(
+    source: IntegrationSourceRecord | null,
+    path: string,
+  ): LocalOutboxPathResult {
+    const otherOutboxPaths = this.deps.integration
+      .listSources()
+      .filter((candidate) => candidate.id !== source?.id && candidate.outboxPath !== null)
+      .map((candidate) => candidate.outboxPath!);
+    return resolveLocalOutboxPath(path, {
+      fallback: this.defaultOutboxPath(),
+      protectedPaths: this.protectedPaths(),
+      otherOutboxPaths,
+    });
+  }
+
+  private requireSafeOutboxPath(source: IntegrationSourceRecord | null, path: string): string {
+    const resolved = this.resolveStoredOutboxPath(source, path);
+    if (!resolved.ok) throw new ServiceError(resolved.code, resolved.message);
+    return resolved.path;
+  }
+
   outboxDirectory(): string {
     const source = this.deps.integration.ensureSource();
     return source.outboxPath ?? this.defaultOutboxPath();
   }
 
+  /** Revalidates the stored folder before the shell opens it. */
+  outboxDirectoryForOpen(): string {
+    const source = this.deps.integration.ensureSource();
+    return this.requireSafeOutboxPath(source, source.outboxPath ?? this.defaultOutboxPath());
+  }
+
   status(): IntegrationStatusSnapshot {
     const source = this.deps.integration.ensureSource();
-    const outboxPath = source.outboxPath ?? this.defaultOutboxPath();
+    const configuredOutboxPath = source.outboxPath ?? this.defaultOutboxPath();
+    const outbox = this.resolveStoredOutboxPath(source, configuredOutboxPath);
     const eventCounts = this.deps.integration.eventCounts(source.id);
     const totalEvents = this.deps.integration.totalEvents(source.id);
-    const queue = this.queueDepth(outboxPath, source.id);
+    const queue = outbox.ok
+      ? this.queueDepth(outbox.path, source.id)
+      : { depth: 0, status: 'stale' as const };
     return {
       source: { ...source, lastError: sanitizeIntegrationHealthError(source.lastError) },
       accountSources: this.accountSources(),
       queueDepth: queue.depth,
       queueDepthStatus: queue.status,
+      outboxPermissionWarning: outbox.ok ? detectFilePermissionWarning(outbox.path) : null,
       queueFiles: this.deps.integration.getQueueFiles(source.id),
       accountMappings: this.deps.integration.listAccountMappings(source.id),
       instrumentMappings: this.deps.integration.listInstrumentMappings(source.id),
@@ -328,14 +361,15 @@ export class IntegrationService {
       const first = mappings[0];
       const latestRun = this.deps.integration.latestRun(source.id);
       const resolvedOutboxPath = source.outboxPath ?? this.defaultAccountOutboxPath(accountId);
-      const outboxAccess = this.outboxAccess(resolvedOutboxPath);
+      const safeOutbox = this.resolveStoredOutboxPath(source, resolvedOutboxPath);
+      const outboxAccess = safeOutbox.ok ? this.outboxAccess(safeOutbox.path) : 'error';
       const health = deriveIntegrationSourceHealth({
         isEnabled: source.isEnabled,
         outboxAccess,
         accountDatabaseAvailable: account !== null,
         lastSuccessfulScanAtUtc: source.lastImportAtUtc,
         lastEventAtUtc: source.lastEventAtUtc,
-        unreadBytes: this.unreadBytesForSource(source.id, resolvedOutboxPath),
+        unreadBytes: safeOutbox.ok ? this.unreadBytesForSource(source.id, safeOutbox.path) : 0,
         sequenceGapCount: this.deps.integration.countSequenceDiagnostics(source.id, 'gap'),
         quarantineCount: this.quarantineCount(source.id),
         lastError: source.lastError,
@@ -348,6 +382,7 @@ export class IntegrationService {
         server: first?.server || account?.server || null,
         fingerprintSuffix: fingerprint ? fingerprint.slice(-8) : null,
         outboxPath: source.outboxPath,
+        permissionWarning: safeOutbox.ok ? detectFilePermissionWarning(safeOutbox.path) : null,
         isEnabled: source.isEnabled,
         status: source.status,
         lastScanAtUtc: source.lastImportAtUtc,
@@ -467,7 +502,8 @@ export class IntegrationService {
 
   accountSourceOutboxPath(accountId: string): string {
     const source = this.deps.integration.findSourceByAccountId(accountId);
-    return source?.outboxPath ?? this.defaultAccountOutboxPath(accountId);
+    const candidate = source?.outboxPath ?? this.defaultAccountOutboxPath(accountId);
+    return this.requireSafeOutboxPath(source ?? null, candidate);
   }
 
   saveAccountMapping(input: {
@@ -866,7 +902,27 @@ export class IntegrationService {
         'The read-only MT5/RiskPilot integration is disabled.',
       );
     }
-    const outboxPath = source.outboxPath ?? this.defaultOutboxPath();
+    const configuredOutboxPath = source.outboxPath ?? this.defaultOutboxPath();
+    const safeOutbox = this.resolveStoredOutboxPath(source, configuredOutboxPath);
+    if (!safeOutbox.ok) {
+      const message =
+        sanitizeIntegrationHealthError(safeOutbox.message) ??
+        'The configured outbox folder is not safe to use.';
+      this.deps.integration.updateSourceHealth(source.id, {
+        status: 'error',
+        lastError: message,
+      });
+      appendIntegrationLog(this.deps.dataRoot, {
+        level: 'error',
+        event: 'outbox.path-rejected',
+        sourceId: source.id,
+        status: 'error',
+        errorCode: safeOutbox.code,
+        message,
+      });
+      throw new ServiceError(safeOutbox.code, safeOutbox.message);
+    }
+    const outboxPath = safeOutbox.path;
     if (!existsSync(outboxPath)) {
       if (source.outboxPath) {
         this.deps.integration.updateSourceHealth(source.id, {
@@ -1703,11 +1759,7 @@ export class IntegrationService {
         finalStopPriceMicros: event.position.stopLossPriceMicros,
       });
     }
-    const deals = this.deps.integration.dealsForPosition(
-      source.id,
-      accountId,
-      deal.positionTicket,
-    );
+    const deals = this.deps.integration.dealsForPosition(source.id, accountId, deal.positionTicket);
     const specRecord =
       this.deps.instruments.getSpecAt(instrument.id, deal.occurredAtUtc) ?? instrument.spec;
     const stop = position.initial_stop_price_micros ?? event.position?.stopLossPriceMicros ?? null;

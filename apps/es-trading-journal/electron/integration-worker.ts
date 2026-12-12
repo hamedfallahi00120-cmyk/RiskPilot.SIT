@@ -62,6 +62,7 @@ function run(): void {
     filename: data.filename,
     expectedSchemaVersion: data.expectedSchemaVersion,
     busyTimeoutMs: data.busyTimeoutMs,
+    protectedPaths: data.protectedPaths,
   });
   let lastProgressAt = 0;
   let lastForwarded: IntegrationWorkerProgress | null = null;

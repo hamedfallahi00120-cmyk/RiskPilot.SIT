@@ -285,6 +285,7 @@ async function bootstrap(): Promise<void> {
     filename: join(dataRoot, DB_FILENAME),
     expectedSchemaVersion: runtime.schemaVersion,
     workerScript: join(__dirname, 'integration-worker.cjs'),
+    protectedPaths: () => accountPaths.list().map((record) => record.databasePath),
     onProgress: (progress) => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       mainWindow.webContents.send(IPC_CHANNELS.integrationWorkerProgress, progress);

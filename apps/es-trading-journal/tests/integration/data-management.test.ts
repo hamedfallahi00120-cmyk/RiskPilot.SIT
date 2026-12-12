@@ -207,6 +207,34 @@ describe('data management exports', () => {
     expect(() => runtime.data.createBackup()).toThrow(ServiceError);
   });
 
+  it('blocks login, account number, investor password and salt fields in export and backup', () => {
+    runtime.db
+      .prepare(
+        `INSERT INTO integration_sources (id, source_type, display_name, platform, configuration_json)
+         VALUES ('018f1f7e-7b3a-7c4d-8e2f-1234567890ae', 'manual', 'unsafe identity', 'manual',
+                 '{"login":"12345678","account_number":"98765432","investor_password":"hunter2","salt":"abc123"}')`,
+      )
+      .run();
+    const path = join(root, 'blocked-identity.json');
+    expect(() => runtime.data.exportJson(path)).toThrow(ServiceError);
+    expect(existsSync(path)).toBe(false);
+    expect(() => runtime.data.createBackup()).toThrow(ServiceError);
+  });
+
+  it('blocks investor password and salt free text in export and backup', () => {
+    runtime.db
+      .prepare(
+        `INSERT INTO integration_sources (id, source_type, display_name, platform, configuration_json)
+         VALUES ('018f1f7e-7b3a-7c4d-8e2f-1234567890af', 'manual', 'unsafe text', 'manual',
+                 '{"note":"investor_password=hunter2 salt=abc123"}')`,
+      )
+      .run();
+    const path = join(root, 'blocked-identity-text.json');
+    expect(() => runtime.data.exportJson(path)).toThrow(ServiceError);
+    expect(existsSync(path)).toBe(false);
+    expect(() => runtime.data.createBackup()).toThrow(ServiceError);
+  });
+
   it('formats micros exactly for analytical CSV values', () => {
     expect(microsToDecimalString(5000000000)).toBe('5000');
     expect(microsToDecimalString(1234567)).toBe('1.234567');

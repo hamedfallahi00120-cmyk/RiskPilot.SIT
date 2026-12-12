@@ -4,6 +4,7 @@ import type {
   PositionSide,
   PositionStatus,
 } from '@domain/trading/types';
+import type { FilePermissionWarningCode } from '@domain/security/permissions';
 
 export const INTEGRATION_EVENT_TYPES = [
   'deal.executed',
@@ -222,6 +223,8 @@ export interface IntegrationAccountSourceView {
   server: string | null;
   fingerprintSuffix: string | null;
   outboxPath: string | null;
+  /** Set when the outbox filesystem cannot enforce the app's owner-only modes. */
+  permissionWarning: FilePermissionWarningCode | null;
   isEnabled: boolean;
   status: IntegrationStatus;
   lastScanAtUtc: string | null;
@@ -340,6 +343,8 @@ export interface IntegrationStatusSnapshot {
   accountSources: IntegrationAccountSourceView[];
   queueDepth: number;
   queueDepthStatus: IntegrationQueueDepthStatus;
+  /** Set when the default outbox filesystem cannot enforce the app's owner-only modes. */
+  outboxPermissionWarning: FilePermissionWarningCode | null;
   queueFiles: IntegrationQueueFileRecord[];
   accountMappings: IntegrationAccountMappingRecord[];
   instrumentMappings: IntegrationInstrumentMappingRecord[];

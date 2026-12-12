@@ -97,6 +97,12 @@ export const fa: TranslationShape = {
     localOnly: 'فقط محلی',
     demo: 'نمایشی',
   },
+  permissionWarnings: {
+    windows_acl_only:
+      'ACL ویندوز حالت‌های مالکانه POSIX را اعمال نمی‌کند. فایل با پروفایل کاربری شما محافظت می‌شود.',
+    filesystem_ignores_modes:
+      'این فایل‌سیستم مجوزهای مالکانه فایل را اعمال نمی‌کند و ممکن است کاربران دیگر بتوانند فایل را بخوانند.',
+  },
   toast: {
     saved: 'ترجیحات ذخیره شد.',
     reset: 'ترجیحات به مقادیر پیش‌فرض بازگشت.',

@@ -1,3 +1,5 @@
+import type { FilePermissionWarningCode } from '@domain/security/permissions';
+
 export type AccountStorageStatus =
   'verified' | 'unverified' | 'unavailable' | 'schema_mismatch' | 'wrong_account' | 'locked';
 
@@ -9,6 +11,8 @@ export interface AccountStorageAccountView {
   server: string | null;
   baseCurrency: string;
   databasePath: string | null;
+  /** Set when the database filesystem cannot enforce the app's owner-only modes. */
+  permissionWarning: FilePermissionWarningCode | null;
   status: AccountStorageStatus;
   accountDbUuid: string | null;
   accountFingerprint: string | null;
