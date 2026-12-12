@@ -85,6 +85,8 @@ export const IPC_CHANNELS = {
   integrationRetryRejected: 'integration:retry-rejected',
   integrationEvents: 'integration:events',
   integrationOpenOutboxFolder: 'integration:open-outbox-folder',
+  integrationWorkerStatus: 'integration:worker-status',
+  integrationWorkerProgress: 'integration:worker-progress',
   accountStorageSnapshot: 'account-storage:snapshot',
   accountStorageCreateNew: 'account-storage:create-new',
   accountStorageAttachExisting: 'account-storage:attach-existing',

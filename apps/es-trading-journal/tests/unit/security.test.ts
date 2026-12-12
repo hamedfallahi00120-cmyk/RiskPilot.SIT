@@ -61,9 +61,16 @@ describe('IPC and shell security invariants', () => {
 
   it('registers every bridge handler through secureHandle', () => {
     const electronDir = join(appRoot, 'electron');
+    // These modules never touch ipcMain: the preload bridge and the integration worker thread.
+    const nonIpcModules = new Set([
+      'ipc-security.ts',
+      'preload.ts',
+      'integration-worker.ts',
+      'integration-worker-host.ts',
+    ]);
     const files = readdirSync(electronDir).filter((name) => name.endsWith('.ts'));
     const offenders = files.filter((name) => {
-      if (name === 'ipc-security.ts' || name === 'preload.ts') return false;
+      if (nonIpcModules.has(name)) return false;
       const source = readFileSync(join(electronDir, name), 'utf8');
       return /ipcMain\s*\./.test(source) || !source.includes('secureHandle(');
     });

@@ -334,6 +334,31 @@ export interface IntegrationStatusSnapshot {
 export interface IntegrationScanResult {
   run: IntegrationImportRunRecord;
   status: IntegrationStatusSnapshot;
+  /** True when the scan stopped early on request; committed offsets let the next run resume. */
+  cancelled?: boolean;
+}
+
+/** Counters reported while a scan is still running. */
+export interface IntegrationScanProgress {
+  filesScanned: number;
+  eventsRead: number;
+  eventsApplied: number;
+  eventsDuplicate: number;
+  eventsRejected: number;
+  eventsFailed: number;
+  eventsSkipped: number;
+  bytesRead: number;
+  cancelled: boolean;
+  atUtc: string;
+}
+
+/**
+ * Cooperative control for a scan. Cancellation is only observed between committed event
+ * transactions, so the queue offset never runs ahead of applied work.
+ */
+export interface IntegrationScanControl {
+  shouldCancel?: () => boolean;
+  onProgress?: (progress: IntegrationScanProgress) => void;
 }
 
 export interface IntegrationReconcileResult {

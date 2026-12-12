@@ -9,6 +9,13 @@ import type {
   IntegrationScanResult,
   IntegrationStatusSnapshot,
 } from '@domain/integration/types';
+import type { IntegrationWorkerProgress, IntegrationWorkerStatus } from './integration-worker';
+
+export type {
+  IntegrationWorkerErrorPayload,
+  IntegrationWorkerProgress,
+  IntegrationWorkerStatus,
+} from './integration-worker';
 
 export type {
   IntegrationAccountMappingInput,
@@ -58,4 +65,6 @@ export interface IntegrationBridge {
   retryRejected(): Promise<IntegrationScanResult>;
   events(query?: IntegrationEventQuery): Promise<IntegrationEventRecord[]>;
   openOutboxFolder(): Promise<IntegrationOutboxFolderResult>;
+  workerStatus(): Promise<IntegrationWorkerStatus>;
+  onWorkerProgress(listener: (progress: IntegrationWorkerProgress) => void): () => void;
 }
