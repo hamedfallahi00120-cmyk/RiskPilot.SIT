@@ -74,6 +74,10 @@ the account login.
 | `occurred_at`     | no       | ISO-8601              | Defaults to the envelope `occurred_at`.                         |
 | `comment`         | no       | string/null           | Stored in provenance only.                                      |
 
+Every decimal field accepts at most 6 significant decimal places because the journal stores
+micros. Trailing zeros do not add precision. A value that needs more precision is rejected with
+`UNSUPPORTED_DECIMAL_SCALE`; it is never rounded or truncated.
+
 ### 4.1 Cost sign convention
 
 MT5 reports `commission` and `fee` with the broker's sign convention:
