@@ -56,6 +56,12 @@ function canonicalOrNearestExisting(value: string): string {
   }
 }
 
+function isWithin(base: string, target: string): boolean {
+  if (target === base) return true;
+  const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
+  return target.startsWith(prefix);
+}
+
 /**
  * Resolves a managed relative path. The lexical check rejects `..`; the canonical check
  * then rejects a symlink or junction inside the managed root that redirects the target
@@ -64,12 +70,12 @@ function canonicalOrNearestExisting(value: string): string {
 export function resolveInside(root: string, relativePath: string): string {
   const base = resolve(root);
   const target = resolve(join(root, relativePath));
-  if (target !== base && !target.startsWith(`${base}${sep}`)) {
+  if (!isWithin(base, target)) {
     throw new Error('The path escapes managed storage.');
   }
   const canonicalBase = canonicalOrNearestExisting(base);
   const canonicalTarget = canonicalOrNearestExisting(target);
-  if (canonicalTarget !== canonicalBase && !canonicalTarget.startsWith(`${canonicalBase}${sep}`)) {
+  if (!isWithin(canonicalBase, canonicalTarget)) {
     throw new Error('The path escapes managed storage through a link.');
   }
   return target;
