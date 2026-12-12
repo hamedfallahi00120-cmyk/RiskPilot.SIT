@@ -22,6 +22,8 @@ const NOTE_TEXT: Record<AnalyticsNoteCode, string> = {
     'The default scope keeps Futures first so ES futures and index CFDs stay separate.',
   psychology_filter:
     'The psychology filter keeps only positions where the selected flag was recorded as Yes.',
+  missing_combined_starting_equity:
+    'All-account drawdown percentages are blocked because no combined starting equity is configured. Account balances are not summed or inferred.',
 };
 
 function groupByAssetClass(
@@ -40,6 +42,7 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
   const groups = groupByAssetClass(input.positions);
   const datasets: AnalyticsDataset[] = [];
   const startingBalanceMicros = input.startingBalanceMicros;
+  const equityPercentageBlockedReason = input.equityPercentageBlockedReason ?? null;
 
   if (input.resolvedScope === 'all') {
     for (const assetClass of ASSET_CLASS_ORDER) {
@@ -50,6 +53,7 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
           assetClass,
           startingBalanceMicros,
           minSample: input.filters.minSample,
+          equityPercentageBlockedReason,
         }),
       );
     }
@@ -59,6 +63,7 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
           assetClass: 'all',
           startingBalanceMicros,
           minSample: input.filters.minSample,
+          equityPercentageBlockedReason,
         }),
       );
     }
@@ -68,6 +73,7 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
         assetClass: input.resolvedScope,
         startingBalanceMicros,
         minSample: input.filters.minSample,
+        equityPercentageBlockedReason,
       }),
     );
   }
@@ -79,6 +85,7 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
   if (input.openPositions + input.partiallyClosedPositions > 0) noteCodes.add('open_excluded');
   if (input.scopeDefaulted) noteCodes.add('default_scope');
   if (input.filters.psychologyFlag) noteCodes.add('psychology_filter');
+  if (equityPercentageBlockedReason) noteCodes.add(equityPercentageBlockedReason);
 
   return {
     filters: input.filters,

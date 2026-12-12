@@ -27,6 +27,9 @@ import { AccountRuntimeRegistry } from '@data/db/account-runtime-registry';
 import { AccountStorageService } from '@data/services/account-storage-service';
 import { IntegrationRepository } from '@data/repositories/integration-repository';
 import { AccountDatabasePathRepository } from '@data/repositories/account-database-path-repository';
+import { CrossAccountAnalyticsService } from '@data/services/cross-account-analytics-service';
+import { ScopedAnalyticsService } from '@data/services/scoped-analytics-service';
+import { readCombinedStartingEquity } from '@data/services/analytics-scope-settings';
 import {
   applyPendingRestoreIfAny,
   finalizePendingRestore,
@@ -261,17 +264,26 @@ async function bootstrap(): Promise<void> {
       `[workspace] Preference parity is not proven: ${workspace.preferenceImport.conflicts.length} conflict(s), ${workspace.preferenceImport.invalidKeys.length} invalid key(s).`,
     );
   }
-  const accountPaths = new AccountDatabasePathRepository(workspace.db);
+  const currentWorkspace = workspace;
+  const accountPaths = new AccountDatabasePathRepository(currentWorkspace.db);
   runtime.integration.setProtectedPathsProvider(() =>
     accountPaths.list().map((record) => record.databasePath),
   );
+  const crossAccountAnalytics = new CrossAccountAnalyticsService({
+    paths: accountPaths,
+    combinedStartingEquity: () => readCombinedStartingEquity(currentWorkspace.settings),
+  });
+  const scopedAnalytics = new ScopedAnalyticsService({
+    single: runtime.analytics,
+    crossAccount: crossAccountAnalytics,
+  });
   const initialPreferences = runtime.preferences.get().preferences;
   applyNativeTheme(initialPreferences.theme);
   registerIpcHandlers(runtime);
   registerTradeIpcHandlers(runtime);
   registerPreparationIpcHandlers(runtime);
   registerReviewIpcHandlers(runtime);
-  registerAnalyticsIpcHandlers(runtime);
+  registerAnalyticsIpcHandlers(runtime, scopedAnalytics);
   registerDataManagementIpcHandlers(runtime);
   registerIntegrationIpcHandlers(runtime);
   accountRuntimes = new AccountRuntimeRegistry();

@@ -803,6 +803,41 @@ export const en = {
       'Multiple currencies are present in this dataset. Money metrics and drawdown are n/a.',
     openBanner:
       '{{open}} open and {{partial}} partially closed positions are excluded from realized metrics.',
+    accountScope: {
+      single: 'Single account',
+      singleBanner: 'Single-account report for {{account}}.',
+      allVerified: 'All verified accounts',
+      allVerifiedBanner: '{{included}} of {{total}} account databases are included in this report.',
+    },
+    missingCombinedEquity: {
+      badge: 'Drawdown % blocked',
+      banner:
+        'Percentage drawdown is blocked because more than one account is in scope and no combined starting equity is configured. Account balances are not summed or inferred.',
+    },
+    accountCoverage: {
+      title: 'Account coverage',
+      subtitle:
+        'Read-only union of verified account databases. Excluded accounts are disclosed, never treated as empty.',
+      includedCount: '{{included}} included of {{total}} in scope',
+      account: 'Account',
+      statusLabel: 'Status',
+      included: 'Included',
+      positions: 'Closed positions',
+      exclusion: 'Exclusion',
+      yes: 'Included',
+      no: 'Excluded',
+      unregistered: 'Not registered',
+      diagnostics: {
+        ACCOUNT_DATABASE_NOT_REGISTERED: 'No account database is registered.',
+        ACCOUNT_DATABASE_NOT_VERIFIED: 'The account database is not verified.',
+        ACCOUNT_DATABASE_MISSING: 'The account database file is missing.',
+        ACCOUNT_DATABASE_UNAVAILABLE: 'The account database is unavailable.',
+        ACCOUNT_DATABASE_UNRECOGNIZED: 'The account database is not a recognized journal database.',
+        ACCOUNT_DATABASE_IDENTITY_MISMATCH: 'The account database identity does not match.',
+        ACCOUNT_DATABASE_SCHEMA_MISMATCH: 'The account database schema version differs.',
+        ACCOUNT_DATABASE_UNREADABLE: 'The account database could not be read.',
+      },
+    },
     notesTitle: 'Data notes',
     notes: {
       separate_series:
@@ -817,13 +852,15 @@ export const en = {
         'The default scope keeps Futures first so ES futures and index CFDs stay separate.',
       psychology_filter:
         'The psychology filter keeps only positions where the selected flag was recorded as Yes.',
+      missing_combined_starting_equity:
+        'All-account drawdown percentages are blocked because no combined starting equity is configured. Account balances are not summed or inferred.',
     },
     filters: {
       title: 'Filters',
       fromDate: 'From date',
       toDate: 'To date',
       account: 'Account',
-      allAccounts: 'All accounts',
+      allAccounts: 'All verified accounts',
       instrument: 'Instrument',
       allInstruments: 'All instruments',
       scope: 'Market scope',
@@ -938,10 +975,16 @@ export const en = {
       no_scored_positions: 'No position has an execution score.',
       mixed_currency:
         'Blocked because this dataset mixes currencies or a position currency does not match its account base currency.',
+      missing_combined_starting_equity:
+        'Blocked because more than one account is in scope and no combined starting equity is configured.',
     },
     equity: {
       title: 'Equity curve',
       subtitle: 'Deterministic close-time order. Unknown net P/L is excluded.',
+      blockedTitle: 'Equity curve unavailable',
+      blockedCurrency: 'Mixed currencies block money metrics and the equity curve.',
+      percentageBlocked:
+        'Percentage drawdown is blocked because no combined starting equity is configured. The absolute equity curve remains visible.',
       emptyTitle: 'No equity data',
       emptyBody: 'The curve appears after a closed position with known net P/L is recorded.',
       start: 'Start',

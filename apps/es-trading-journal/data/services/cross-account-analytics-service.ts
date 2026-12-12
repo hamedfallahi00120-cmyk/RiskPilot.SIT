@@ -5,10 +5,17 @@ import type {
   AnalyticsPosition,
   AnalyticsReport,
   AnalyticsReportInput,
+  EquityPercentageBlockedReason,
 } from '@domain/analytics/types';
 import { buildAnalyticsReport } from '@domain/analytics/report';
 import { resolveAnalyticsScope } from '@domain/analytics/scope';
-import type { AccountStorageStatus } from '@shared/account-storage-types';
+import type {
+  AnalyticsReportResult,
+  CombinedStartingEquity,
+  CrossAccountAccountSummary,
+  CrossAccountDiagnostic,
+  CrossAccountDiagnosticCode,
+} from '@shared/analytics-ipc';
 import { METRIC_DEFINITION_VERSION } from '@shared/constants';
 import { analyticsQuerySchema, normalizeAnalyticsFilter } from '@shared/analytics-schemas';
 import { formatZodIssues } from '@shared/trade-schemas';
@@ -31,39 +38,8 @@ import {
 } from './analytics-position-mapper';
 import { ServiceError } from './service-errors';
 
-export type CrossAccountDiagnosticCode =
-  | 'ACCOUNT_DATABASE_NOT_REGISTERED'
-  | 'ACCOUNT_DATABASE_NOT_VERIFIED'
-  | 'ACCOUNT_DATABASE_MISSING'
-  | 'ACCOUNT_DATABASE_UNAVAILABLE'
-  | 'ACCOUNT_DATABASE_UNRECOGNIZED'
-  | 'ACCOUNT_DATABASE_IDENTITY_MISMATCH'
-  | 'ACCOUNT_DATABASE_SCHEMA_MISMATCH'
-  | 'ACCOUNT_DATABASE_UNREADABLE';
-
-export interface CrossAccountDiagnostic {
-  accountId: string;
-  accountAlias: string | null;
-  code: CrossAccountDiagnosticCode;
-  message: string;
-}
-
-export interface CrossAccountAccountSummary {
-  accountId: string;
-  accountAlias: string | null;
-  status: AccountStorageStatus | 'unregistered';
-  included: boolean;
-  positionCount: number;
-  openPositions: number;
-  partiallyClosedPositions: number;
-  diagnostic: CrossAccountDiagnostic | null;
-}
-
-export interface CrossAccountAnalyticsResult {
-  report: AnalyticsReport;
-  accounts: CrossAccountAccountSummary[];
-  diagnostics: CrossAccountDiagnostic[];
-}
+export type { CrossAccountAccountSummary, CrossAccountDiagnostic, CrossAccountDiagnosticCode };
+export type CrossAccountAnalyticsResult = AnalyticsReportResult;
 
 export interface CrossAccountAnalyticsDeps {
   paths: AccountDatabasePathRepository;
@@ -71,6 +47,11 @@ export interface CrossAccountAnalyticsDeps {
   openReadOnly?: (filename: string) => JournalDatabase;
   /** Test seam proving the report pipeline runs once. Defaults to buildAnalyticsReport. */
   buildReport?: (input: AnalyticsReportInput) => AnalyticsReport;
+  /**
+   * Explicitly configured combined starting equity. Missing or invalid values block
+   * percentage drawdown instead of summing account balances.
+   */
+  combinedStartingEquity?: () => CombinedStartingEquity | null;
   now?: () => Date;
 }
 
@@ -87,6 +68,7 @@ interface AccountFacts {
   optionsSource: AnalyticsOptionSource;
   counts: AccountCounts;
   startingBalanceMicros: number;
+  baseCurrency: string | null;
   accountAlias: string | null;
 }
 
@@ -211,6 +193,7 @@ function readAccountFacts(
     optionsSource,
     counts,
     startingBalanceMicros: account?.startingBalanceMicros ?? 0,
+    baseCurrency: account?.baseCurrency ?? null,
     accountAlias: account?.accountAlias ?? null,
   };
 }
@@ -240,7 +223,7 @@ export class CrossAccountAnalyticsService {
       futures: { open: 0, partiallyClosed: 0 },
       index_cfd: { open: 0, partiallyClosed: 0 },
     };
-    let startingBalanceMicros = 0;
+    const includedFacts: AccountFacts[] = [];
 
     for (const record of records) {
       if (record.status !== 'verified') {
@@ -266,11 +249,11 @@ export class CrossAccountAnalyticsService {
 
       positions.push(...result.facts.positions);
       optionSources.push(result.facts.optionsSource);
+      includedFacts.push(result.facts);
       for (const key of ['all', 'futures', 'index_cfd'] as const) {
         counts[key].open += result.facts.counts[key].open;
         counts[key].partiallyClosed += result.facts.counts[key].partiallyClosed;
       }
-      if (filter.accountId) startingBalanceMicros = result.facts.startingBalanceMicros;
       accounts.push(
         this.summary(
           record,
@@ -297,6 +280,10 @@ export class CrossAccountAnalyticsService {
     };
     const countKey: ScopeCountKey = resolvedScope;
     const options = buildAnalyticsOptions(mergeOptionSources(optionSources));
+    const { startingBalanceMicros, equityPercentageBlockedReason } = this.resolveStartingEquity(
+      records.length,
+      includedFacts,
+    );
 
     const buildReport = this.deps.buildReport ?? buildAnalyticsReport;
     const report = buildReport({
@@ -311,9 +298,60 @@ export class CrossAccountAnalyticsService {
       options,
       metricDefinitionVersion: METRIC_DEFINITION_VERSION,
       generatedAtUtc: (this.deps.now?.() ?? new Date()).toISOString(),
+      equityPercentageBlockedReason,
     });
 
     return { report, accounts, diagnostics };
+  }
+
+  /**
+   * A single-account report keeps its configured account starting balance. For more than one
+   * account in scope, percentage drawdown is only allowed when one same-currency combined
+   * starting equity was explicitly configured. Account balances are never summed.
+   */
+  private resolveStartingEquity(
+    accountScopeCount: number,
+    includedFacts: readonly AccountFacts[],
+  ): {
+    startingBalanceMicros: number;
+    equityPercentageBlockedReason: EquityPercentageBlockedReason | null;
+  } {
+    if (accountScopeCount <= 1) {
+      return {
+        startingBalanceMicros: includedFacts[0]?.startingBalanceMicros ?? 0,
+        equityPercentageBlockedReason: null,
+      };
+    }
+
+    const currencies = [
+      ...new Set(
+        includedFacts
+          .map((facts) => facts.baseCurrency)
+          .filter((currency): currency is string => currency !== null),
+      ),
+    ];
+    const singleCurrency = currencies.length === 1 ? currencies[0]! : null;
+    const configured = this.deps.combinedStartingEquity?.() ?? null;
+    const validConfigured =
+      configured !== null &&
+      Number.isSafeInteger(configured.amountMicros) &&
+      configured.amountMicros > 0 &&
+      singleCurrency !== null &&
+      configured.currency === singleCurrency;
+
+    if (validConfigured) {
+      return {
+        startingBalanceMicros: configured.amountMicros,
+        equityPercentageBlockedReason: null,
+      };
+    }
+
+    return {
+      startingBalanceMicros: 0,
+      // More than one account is in scope, so an all-account starting equity cannot be
+      // inferred. Mixed-currency datasets additionally block the whole equity series.
+      equityPercentageBlockedReason: 'missing_combined_starting_equity',
+    };
   }
 
   private selectRecords(

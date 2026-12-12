@@ -5,7 +5,7 @@ import { buildFacts, currenciesOf } from './facts';
 import { computeCoreMetrics } from './metrics';
 import { computePsychologyFrequency } from './psychology';
 import { toTraceRow } from './risk';
-import type { AnalyticsDataset, AnalyticsPosition } from './types';
+import type { AnalyticsDataset, AnalyticsPosition, EquityPercentageBlockedReason } from './types';
 
 const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   futures: 'Futures',
@@ -23,6 +23,7 @@ export interface DatasetOptions {
   assetClass: AssetClass | 'all';
   startingBalanceMicros: number;
   minSample: number;
+  equityPercentageBlockedReason?: EquityPercentageBlockedReason | null;
 }
 
 export function computeAnalyticsDataset(
@@ -32,12 +33,22 @@ export function computeAnalyticsDataset(
   const currencies = currenciesOf(positions);
   const currencyLocked = currencies.length > 1;
   const facts = buildFacts(positions);
+  const percentageBlockedReason = options.equityPercentageBlockedReason ?? null;
   const equity = buildEquitySeries(
     positions,
     options.startingBalanceMicros,
     currencyLocked ? 'mixed_currency' : null,
+    currencyLocked ? null : percentageBlockedReason,
   );
   const core = computeCoreMetrics(facts, equity, options.minSample, currencyLocked);
+  if (percentageBlockedReason && !currencyLocked) {
+    core.metrics.maxDrawdownPercent = {
+      ...core.metrics.maxDrawdownPercent,
+      value: null,
+      reason: percentageBlockedReason,
+      complete: false,
+    };
+  }
   const excluded = new Set(equity.excludedPositionIds);
   const dates = positions
     .map((position) => position.tradingDate)

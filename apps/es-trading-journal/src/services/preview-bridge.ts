@@ -17,7 +17,7 @@ import { preferencesPatchSchema } from '@shared/preferences-schema';
 import { createPreviewTradeStore } from './preview-trades';
 import { createPreviewPreparationStore } from './preview-preparation';
 import { createPreviewReviewStore } from './preview-review';
-import { createPreviewAnalyticsStore } from './preview-analytics';
+import { createPreviewAnalyticsStore, type PreviewAnalyticsOptions } from './preview-analytics';
 import { createPreviewDataManagement } from './preview-data-management';
 import { createPreviewIntegration } from './preview-integration';
 import { createPreviewAccountStorage } from './preview-account-storage';
@@ -32,7 +32,10 @@ const PREVIEW_APP_INFO: AppInfo = {
   runtime: 'preview',
 };
 
-export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJournalBridge {
+export function createPreviewBridge(
+  initial?: Partial<AppPreferences>,
+  options: PreviewAnalyticsOptions = {},
+): EsJournalBridge {
   let preferences = normalizePreferences(
     { ...DEFAULT_PREFERENCES, ...initial },
     DEFAULT_PREFERENCES,
@@ -50,7 +53,7 @@ export function createPreviewBridge(initial?: Partial<AppPreferences>): EsJourna
     accounts: tradeStore.accounts,
     instruments: tradeStore.instruments,
   });
-  const analyticsStore = createPreviewAnalyticsStore(tradeStore, reviewStore);
+  const analyticsStore = createPreviewAnalyticsStore(tradeStore, reviewStore, options);
   const dataManagement = createPreviewDataManagement();
   const integration = createPreviewIntegration();
   const accountStorage = createPreviewAccountStorage(tradeStore.accountRecords);

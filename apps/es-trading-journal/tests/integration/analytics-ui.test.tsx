@@ -2,8 +2,14 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { createPreviewBridge } from '@/services/preview-bridge';
+import type { EsJournalBridge } from '@shared/ipc';
+import type { TradeInputPayload } from '@shared/trade-schemas';
+import type { TradeLegInput } from '@shared/trade-types';
 import { installMatchMedia } from '../helpers/match-media';
 import { renderApp } from '../helpers/render-app';
+
+const price = (dollars: number) => Math.round(dollars * 1_000_000);
+const qty = (units: number) => Math.round(units * 1_000_000);
 
 async function openAnalyticsWithDemo() {
   installMatchMedia(false);
@@ -14,7 +20,106 @@ async function openAnalyticsWithDemo() {
   await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
   await user.click(screen.getByRole('button', { name: /Performance Analytics/ }));
   await screen.findByRole('heading', { level: 1, name: 'Performance Analytics' });
-  return { user };
+  return { user, bridge };
+}
+
+async function openAnalytics(bridge: EsJournalBridge) {
+  installMatchMedia(false);
+  const user = userEvent.setup();
+  renderApp({ language: 'en', theme: 'light' }, bridge);
+  await screen.findByRole('heading', { name: 'Welcome to your trading analysis workspace' });
+  await user.click(screen.getByRole('button', { name: /Performance Analytics/ }));
+  await screen.findByRole('heading', { level: 1, name: 'Performance Analytics' });
+  return user;
+}
+
+function leg(
+  side: 'buy' | 'sell',
+  units: number,
+  dollars: number,
+  minute: number,
+  executionType: TradeLegInput['executionType'] = 'entry',
+): TradeLegInput {
+  return {
+    executionType,
+    side,
+    quantityMicros: qty(units),
+    priceMicros: price(dollars),
+    occurredAtUtc: `2026-12-01T14:${String(minute).padStart(2, '0')}:00.000Z`,
+    commissionMicros: null,
+    feeMicros: null,
+    externalOrderId: null,
+    externalDealId: null,
+    notes: null,
+  };
+}
+
+async function seedEsTrade(bridge: EsJournalBridge, accountId: string) {
+  const { options } = await bridge.trades.options();
+  const instrument = options.instruments.find((item) => item.symbol === 'ES');
+  const setup = options.setupTypes[0];
+  if (!instrument || !setup) throw new Error('Preview ES fixture is missing.');
+  const payload: TradeInputPayload = {
+    tradingDate: '2026-12-01',
+    sessionName: options.sessions[0]?.name ?? 'New York Open',
+    accountId,
+    instrumentId: instrument.id,
+    side: 'long',
+    setupTypeId: setup.id,
+    entryLocation: 'Daily VWAP',
+    contextQuality: 'high',
+    marketCondition: 'Trend',
+    thesisText: null,
+    invalidationText: null,
+    initialStopPriceMicros: price(4998),
+    plannedEntryPriceMicros: null,
+    plannedStopPriceMicros: null,
+    externalPositionId: null,
+    commissionMicros: 2_500_000,
+    feeMicros: 0,
+    swapMicros: null,
+    legs: [leg('buy', 1, 5000, 10), leg('sell', 1, 5001, 20, 'exit')],
+    context: {
+      absorption: true,
+      damPressure: false,
+      bigTrades: false,
+      domConfirmation: false,
+      footprintConfirmation: false,
+      priceReaction: false,
+      volumeProfileContext: null,
+      vwapContext: null,
+      auctionContext: null,
+      notes: null,
+    },
+    review: {
+      executionScore: 8,
+      ruleAdherence: 'followed',
+      setupQualityScore: null,
+      contextAccuracyScore: null,
+      exitReason: null,
+      decisiveEvidence: null,
+      whatHappened: null,
+      lessonLearned: null,
+      reviewNotes: null,
+      whatWentWell: null,
+      whatToImprove: null,
+    },
+  };
+  await bridge.trades.create(payload);
+}
+
+async function createAccount(
+  bridge: EsJournalBridge,
+  accountAlias: string,
+  baseCurrency: string,
+  startingBalanceMicros = 5_000_000_000,
+) {
+  return bridge.accounts.create({
+    displayName: accountAlias,
+    accountAlias,
+    baseCurrency,
+    startingBalanceMicros,
+  });
 }
 
 function metricCard(label: string): HTMLElement {
@@ -100,6 +205,102 @@ describe('performance analytics UI', () => {
     const averageWinCard = metricCard('Average win');
     expect(within(averageWinCard).getByText('N 2 / 3 · coverage 67%')).toBeInTheDocument();
     expect(within(averageWinCard).getByText('Incomplete coverage')).toBeInTheDocument();
+  });
+
+  it('keeps single-account analytics unchanged and labels the selected account', async () => {
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const [manual] = await bridge.accounts.list();
+    await bridge.accounts.update(manual!.id, {
+      displayName: manual!.displayName,
+      accountAlias: manual!.accountAlias,
+      baseCurrency: manual!.baseCurrency,
+      startingBalanceMicros: 10_000_000_000,
+    });
+    await seedEsTrade(bridge, manual!.id);
+    const user = await openAnalytics(bridge);
+
+    await user.selectOptions(
+      screen.getByLabelText('Account'),
+      await screen.findByRole('option', { name: 'preview-manual' }),
+    );
+    expect(
+      await screen.findByText('Single-account report for preview-manual.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('analytics-account-coverage')).toBeNull();
+    const card = metricCard('Maximum drawdown %');
+    expect(within(card).queryByText('n/a')).toBeNull();
+  });
+
+  it('allows all-account percentages when a combined starting equity is configured', async () => {
+    const bridge = createPreviewBridge(
+      { language: 'en', theme: 'light' },
+      { combinedStartingEquity: { amountMicros: 20_000_000_000, currency: 'USD' } },
+    );
+    const [manual] = await bridge.accounts.list();
+    await createAccount(bridge, 'second-usd', 'USD');
+    await seedEsTrade(bridge, manual!.id);
+    await openAnalytics(bridge);
+
+    expect(await screen.findByText('2 included of 2 in scope')).toBeInTheDocument();
+    expect(screen.queryByText('Drawdown % blocked')).toBeNull();
+    const card = metricCard('Maximum drawdown %');
+    expect(within(card).queryByText('n/a')).toBeNull();
+  });
+
+  it('blocks all-account percentages without a combined starting equity', async () => {
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const [manual] = await bridge.accounts.list();
+    await createAccount(bridge, 'second-usd', 'USD');
+    await seedEsTrade(bridge, manual!.id);
+    await openAnalytics(bridge);
+
+    expect(await screen.findByText('2 included of 2 in scope')).toBeInTheDocument();
+    expect(screen.getByText('Drawdown % blocked')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Percentage drawdown is blocked because more than one account is in scope/),
+    ).toBeInTheDocument();
+    const card = metricCard('Maximum drawdown %');
+    expect(within(card).getByText('n/a')).toBeInTheDocument();
+  });
+
+  it('blocks mixed-currency money metrics and does not infer a starting equity', async () => {
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const [manual] = await bridge.accounts.list();
+    const eur = await createAccount(bridge, 'second-eur', 'EUR');
+    await seedEsTrade(bridge, manual!.id);
+    await seedEsTrade(bridge, eur.id);
+    await openAnalytics(bridge);
+
+    expect(await screen.findByText('2 included of 2 in scope')).toBeInTheDocument();
+    expect(screen.getByText(/Multiple currencies are present in this dataset/)).toBeInTheDocument();
+    expect(screen.getByText('Drawdown % blocked')).toBeInTheDocument();
+    expect(within(metricCard('Net P/L')).getByText('n/a')).toBeInTheDocument();
+  });
+
+  it('discloses an unavailable account instead of treating it as empty', async () => {
+    const unavailableAccounts: Record<
+      string,
+      { code: 'ACCOUNT_DATABASE_UNAVAILABLE'; message: string }
+    > = {};
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' }, { unavailableAccounts });
+    const [manual] = await bridge.accounts.list();
+    const second = await createAccount(bridge, 'second-usd', 'USD');
+    unavailableAccounts[second.id] = {
+      code: 'ACCOUNT_DATABASE_UNAVAILABLE',
+      message: 'The account database is unavailable.',
+    };
+    await seedEsTrade(bridge, manual!.id);
+    await openAnalytics(bridge);
+
+    expect(await screen.findByText('1 included of 2 in scope')).toBeInTheDocument();
+    const table = screen.getByTestId('analytics-account-coverage');
+    const row = within(table).getByText('second-usd').closest('tr');
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByText('Excluded')).toBeInTheDocument();
+    expect(
+      within(row as HTMLElement).getByText('The account database is unavailable.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Drawdown % blocked')).toBeInTheDocument();
   });
 
   it('shows formula documentation and traceable full position IDs', async () => {
