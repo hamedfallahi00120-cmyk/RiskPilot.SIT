@@ -2,9 +2,9 @@ import type { TranslationShape } from './translation-shape';
 
 export const fa: TranslationShape = {
   app: {
-    name: 'ژورنال معاملاتی ES',
-    subtitle: 'سیستم عملکرد شخصی',
-    brandMark: 'ES',
+    name: 'RiskPilot',
+    subtitle: 'ژورنال معاملاتی ES',
+    brandMark: 'RP',
   },
   nav: {
     groupWorkspace: 'فضای کاری',
@@ -28,7 +28,7 @@ export const fa: TranslationShape = {
     localCardTitle: 'ذخیره‌سازی محلی',
     localCardBody:
       'ترجیحات در پایگاه داده محلی SQLite ذخیره می‌شوند. برای کار با برنامه به حساب ابری یا اتصال شبکه نیازی نیست.',
-    breadcrumbRoot: 'ژورنال ES',
+    breadcrumbRoot: 'RISKPILOT',
     dateTooltip: 'نمایش در منطقه زمانی {{timeZone}}',
     logTrade: 'ثبت معامله',
     logTradeUnavailable: 'ثبت معامله در فاز ۲ اضافه می‌شود',

@@ -27,24 +27,17 @@
 }
 
 .brand-mark {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
+  display: block;
+  width: 44px;
+  height: 44px;
   flex: 0 0 auto;
-  background: linear-gradient(145deg, #2c8ce8, #4fc6d7);
-  color: #061323;
-  font-weight: 800;
-  font-size: 18px;
-  letter-spacing: 0.4px;
-  box-shadow: 0 7px 18px rgba(36, 125, 196, 0.28);
+  object-fit: contain;
+  filter: drop-shadow(0 5px 10px rgba(36, 125, 196, 0.24));
 }
 
 .brand-mark.large {
-  width: 56px;
-  height: 56px;
-  font-size: 24px;
+  width: min(100%, 190px);
+  height: auto;
   margin-inline: auto;
 }
 

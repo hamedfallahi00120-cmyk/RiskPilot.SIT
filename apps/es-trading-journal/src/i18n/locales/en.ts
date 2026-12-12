@@ -1,8 +1,8 @@
 export const en = {
   app: {
-    name: 'ES Trading Journal',
-    subtitle: 'Personal performance system',
-    brandMark: 'ES',
+    name: 'RiskPilot',
+    subtitle: 'ES Trading Journal',
+    brandMark: 'RP',
   },
   nav: {
     groupWorkspace: 'Workspace',
@@ -26,7 +26,7 @@ export const en = {
     localCardTitle: 'Local storage',
     localCardBody:
       'Preferences are stored in the local SQLite database. No cloud account or network connection is required.',
-    breadcrumbRoot: 'ES JOURNAL',
+    breadcrumbRoot: 'RISKPILOT',
     dateTooltip: 'Displayed in {{timeZone}}',
     logTrade: 'Log trade',
     logTradeUnavailable: 'Trade logging arrives in Phase 2',

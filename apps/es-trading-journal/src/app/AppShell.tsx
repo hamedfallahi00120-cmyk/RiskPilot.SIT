@@ -109,9 +109,7 @@ export function AppShell() {
       </a>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            {t('app.brandMark')}
-          </div>
+          <img className="brand-mark" src="./riskpilot-mark.webp" alt="" aria-hidden="true" />
           <div>
             <div className="brand-title">{t('app.name')}</div>
             <div className="brand-sub">{t('app.subtitle')}</div>
