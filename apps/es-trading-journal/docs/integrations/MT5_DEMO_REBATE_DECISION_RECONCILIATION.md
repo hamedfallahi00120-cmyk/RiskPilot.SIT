@@ -1,12 +1,12 @@
 # MT5 Journal Demo and Rebate Contract Reconciliation
 
-**Status:** Owner decision required. Neither option is selected or approved by this document.  
+**Status:** Owner decisions approved — 2026-12-12. This is a policy decision record; implementation remains unauthorized pending a separate execution approval.  
 **Audit date:** 2026-12-12  
 **Inspected baselines:**  
 - `RiskPilot.SIT` `main`: `e998e4596d205d986cdc14e1e943fa0d51bd65f8`
 - `RiskPilot-mql5-app` `main`: `03c60c32b1b7a8918bd1d6f9dd909831bb7a5bea`
 
-This is a documentation-only reconciliation. It does not approve a contract interpretation, change runtime behaviour, migrate data, or alter trading/risk logic.
+This reconciliation began as a documentation-only options paper. On 2026-12-12, the owner explicitly approved OD-D1 Demo Option B, OD-D1-L Legacy 1.0 Option B, and OD-D2 Rebate Option B. The approval settles the policy choices recorded below; it does **not** authorize code changes, database migrations, importer/exporter behaviour changes, deployment, or release. Those require a separate implementation authorization.
 
 ## 1. Executive finding
 
@@ -69,7 +69,7 @@ There is a second account-model gap: `trading_accounts.environment` and `trading
 
 The P01 ADR and contract both label themselves **Proposed** and explicitly state that owner approval is not recorded. The later migration and tests establish actual implementation behaviour; they do **not**, by themselves, establish owner approval of the changed contract.
 
-## 4. Owner decisions required
+## 4. Owner decisions and approved dispositions
 
 ### OD-D1 — Demo account acceptance and propagation
 
@@ -92,6 +92,23 @@ The P01 ADR and contract both label themselves **Proposed** and explicitly state
 
 **Compatibility impact:** retains intentional demo testing with isolation, but a mapped demo account must be configured before import. Existing v1.1 tests that route a demo event into a non-demo account must be changed to assert rejection; add matching-map pass and mismatch rejection tests. v1.0 remains usable, but its classification is only as reliable as the explicit mapping.
 
+### OD-D1-L — Legacy Journal v1.0 compatibility
+
+**Option A — Reject legacy v1.0 imports**
+
+- Reject v1.0 events because they do not carry `account_kind` and therefore cannot independently prove whether the MT5 source account was real or demo.
+- This would intentionally break the existing v1.0 backward-compatibility promise and require a separate version-compatibility decision plus corresponding consumer/test changes.
+
+**Option B — Retain v1.0 through explicit destination-account mapping (OWNER APPROVED)**
+
+- Continue accepting v1.0 events through the existing explicit account mapping.
+- Because v1.0 has no `account_kind`, use only the explicitly mapped Journal account's authoritative `is_demo` designation to classify the imported records.
+- Do not infer account kind from aliases, labels, or the `environment` string.
+- Apply the same mapping-side isolation rule: a v1.0 event mapped to a demo account is marked demo throughout imported day/setup/position records; a v1.0 event mapped to a non-demo account is treated as non-demo.
+- The weaker provenance compared with v1.1 is intentional and documented: the source event itself cannot attest to real/demo status.
+
+**Compatibility impact:** preserves the stated v1.0-to-v1.1 backward-compatibility requirement while explicitly documenting the reduced assurance level. Implementation must ensure that the account's `is_demo` flag is reliably configurable and that the selected mapping is explicit. It must not silently reinterpret legacy events using account aliases or environment metadata.
+
 ### OD-D2 — Rebate acceptance and accounting sign convention
 
 **Option A — Reject rebates (strict non-negative internal costs)**
@@ -113,16 +130,16 @@ The P01 ADR and contract both label themselves **Proposed** and explicitly state
 
 **Compatibility impact:** matches the existing migration, importer and tests, preserves broker-reported economics and requires no new production schema migration on the inspected main. It requires the P01/P07 and MQL fixture documentation to be reconciled after owner approval. Existing v1.0 and v1.1 event signs remain compatible because the producer emits raw MT5 values and the consumer owns the single normalisation boundary.
 
-## 5. Technical recommendation (not an owner decision)
+## 5. Approved policy interpretation and technical implementation constraints
 
 - **Demo:** prefer **Option B**, but only with strict mapping consistency. The Journal already has a demo data model and analytics exclusion; rejecting all demo data would discard a useful isolated test stream. The current permissive implementation is not the recommended final policy because it allows a demo event to attach to a non-demo account and lets contest/unknown events enter ordinary analytics. The account `is_demo` flag should be made explicitly configurable and used as the mapping-side authority.
 - **Rebate:** prefer **Option B**. It preserves the source's signed economic meaning, is already implemented end-to-end in the importer, and avoids silently converting a credit into an expense. The signed storage migration is already present. The P01 proposed rejection rule is stale relative to this implementation.
 
-These are technical recommendations only. Owner must select OD-D1 and OD-D2 separately before any runtime or schema-policy change.
+The owner has approved the recommended policy direction for all three records: OD-D1 Option B, OD-D1-L Option B, and OD-D2 Option B. These are now binding policy decisions for future implementation planning. They are **not** an execution authorization. No runtime or schema-policy change may begin until a separate implementation scope, test/rollback plan, and explicit owner authorization are recorded.
 
-## 6. Files affected after owner approval
+## 6. Files and tests affected in a separately authorized implementation
 
-The lists below are conditional change inventories, not authorisation to modify them.
+The lists below are implementation impact inventories. Owner policy is now approved, but every source change remains gated by a separate execution authorization. The inventory is not permission to edit the files.
 
 ### RiskPilot.SIT — consumer and contract
 
@@ -162,14 +179,40 @@ No MQL production logic change is inherently required for either recommended opt
 - Keep `mt5-riskpilot/1.0` as legacy input and `1.1` as the current deal-only line unless a separately approved versioning decision says otherwise.
 - Do not add `account_kind` to the fingerprint input or change the fingerprint algorithm as part of this work; P01 treats that as a breaking identity change.
 - Do not modify raw producer sign semantics. The producer must emit broker signs; the consumer must normalise once.
-- Keep the two owner decisions independent: approving Demo Option B does not approve Rebate Option B, and vice versa.
-- No behaviour is to be changed until the owner records both choices. No PR in this work is to be merged by the agent.
+- Treat OD-D1, OD-D1-L, and OD-D2 as separately recorded policy decisions; all three are now approved as Option B. Do not collapse their distinct evidentiary rules: v1.1 uses source `account_kind` plus destination-account consistency, while v1.0 relies on explicit destination-account mapping only.
+- Preserve existing stored data. Do not retroactively reclassify or delete previously imported demo rows, and do not rewrite existing signed rebate records as part of this implementation. Any historical repair would require a separately scoped owner decision.
+- Do not change runtime behaviour, schema, tests, fixtures, producer output, or deploy/release until a separate implementation authorization is explicitly recorded. No PR in this work is to be merged by the agent.
 
-## 8. Owner decision record
+## 8. Owner Decision Register
 
-| Decision | Option A | Option B | Owner selection | Date / note |
+**Owner approval date:** 2026-12-12  
+**Owner note:** "توضیح تکمیلی ندارم." / No additional explanation.  
+**Approval status:** All listed selections are approved by the owner.
+
+| Decision ID | Decision | Approved selection | Status | Recorded note |
 |---|---|---|---|---|
-| OD-D1 Demo acceptance and propagation | Real only | Explicitly mapped real + demo | **PENDING** | |
-| OD-D2 Rebate and signed-cost accounting | Reject rebates | Accept signed costs | **PENDING** | |
+| OD-D1 | Demo acceptance and propagation | **Option B** — explicitly mapped Real + Demo; strict source/destination consistency; reject Contest/Unknown | **APPROVED** | Owner selected Option B |
+| OD-D1-L | Legacy Journal v1.0 compatibility | **Option B** — retain v1.0 through explicit account mapping; use mapped account `is_demo` because v1.0 has no `account_kind` | **APPROVED** | Owner selected Option B |
+| OD-D2 | Rebate and signed-cost accounting | **Option B** — accept signed costs; preserve raw wire signs; invert commission/fee exactly once at the consumer boundary | **APPROVED** | Owner selected Option B |
 
-**Disposition:** Current implementation is documented above. Both owner decisions remain pending. This document does not authorise a production change.
+### 8.1 Implementation effects to carry forward
+
+1. **v1.1 Demo gate:** allow `real` only with a non-demo destination account and `demo` only with a destination account explicitly marked `is_demo=1`; reject both mismatch directions. Reject `contest` and `unknown` with stable, explicit rejection codes.
+2. **v1.0 Legacy gate:** retain v1.0 compatibility. Since the event has no source account-kind field, classify only from the explicitly mapped Journal account's authoritative `is_demo` setting. Do not infer from alias or environment.
+3. **Demo propagation and isolation:** consistently flag imported trading day, setup and position rows; keep demo excluded from default analytics and accessible only through explicit demo filters. Provide a supported account create/update path for the `is_demo` designation before enforcing the mapping gate.
+4. **Rebate accounting:** keep the MQL producer's raw broker sign unchanged; invert commission and fee once in SIT (`internal = -wire`); leave swap and profit unchanged; retain signed persistence and `net = gross - commission_internal - fee_internal + swap`. Never use `Math.abs` or negate twice.
+5. **Schema/data treatment:** the inspected `0010_signed_rebate_costs` migration already supports signed storage for Option B; no new rebate migration is inherently required. Do not rewrite existing signed-cost rows or retroactively reclassify existing demo records as part of this work.
+6. **Producer boundary:** neither approved policy requires a production change to the MQL exporter. It should continue emitting observed `account_kind` and raw broker signs. Consumer-side acceptance and normalization belong to SIT.
+
+### 8.2 Execution sequence — separate authorization required
+
+| Stage | Work package | Main affected surfaces | Gate |
+|---|---|---|---|
+| E0 | Freeze implementation specification and rejection-code contract | SIT integration contract, account mapping rules, error codes | Separate owner execution authorization |
+| E1 | Demo account configuration and mapping enforcement | `account-service.ts`, account repository, trade schemas/types, integration service | E0 approved |
+| E2 | Demo/legacy import coverage | integration schema/service tests, account-source tests, v1.0/v1.1 fixtures | E1 implementation complete |
+| E3 | Rebate contract documentation alignment | P01 ADR/contract, P07 event contract, MQL producer field map, MQL fixture README, SIT golden-fixture README | E0 approved; no producer sign change |
+| E4 | Regression and cross-repository verification | SIT unit/integration/golden tests; MQL producer fixture/golden tests; full relevant CI | E1–E3 complete |
+| E5 | Review, migration assessment, release decision | PR review, data compatibility review, deployment/release notes | Separate owner release authorization |
+
+**Final disposition:** The policy choices are closed and approved. Implementation remains **NOT AUTHORIZED**. The current runtime continues to behave as it did on the audited `main` baselines until a separate execution authorization is given.
