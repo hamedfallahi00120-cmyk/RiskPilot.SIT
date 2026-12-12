@@ -9,6 +9,7 @@ import type {
   IntegrationStatus,
   IntegrationStatusSnapshot,
 } from '@domain/integration/types';
+import { deriveIntegrationSourceHealth } from '@domain/integration/health';
 import { uuidv7 } from '@domain/trading/uuid';
 import type { IntegrationBridge } from '@shared/integration-types';
 
@@ -77,6 +78,20 @@ export function createPreviewIntegration(): IntegrationBridge {
         ),
       ];
       const config = accountSourceConfigs.get(accountId);
+      const lastScanAtUtc = config?.lastScanAtUtc ?? null;
+      const lastScanStatus = config?.lastScanStatus ?? null;
+      const health = deriveIntegrationSourceHealth({
+        isEnabled: config?.isEnabled ?? false,
+        outboxAccess: config?.isEnabled ? 'ok' : 'missing',
+        accountDatabaseAvailable: true,
+        lastSuccessfulScanAtUtc:
+          lastScanStatus === 'completed' || lastScanStatus === 'partial' ? lastScanAtUtc : null,
+        lastEventAtUtc: null,
+        unreadBytes: 0,
+        sequenceGapCount: 0,
+        quarantineCount: 0,
+        lastError: config?.lastError ?? null,
+      });
       views.push({
         sourceId: config?.sourceId ?? '',
         accountId,
@@ -87,9 +102,10 @@ export function createPreviewIntegration(): IntegrationBridge {
         outboxPath: config?.outboxPath ?? null,
         isEnabled: config?.isEnabled ?? false,
         status: config?.status ?? 'disabled',
-        lastScanAtUtc: config?.lastScanAtUtc ?? null,
-        lastScanStatus: config?.lastScanStatus ?? null,
+        lastScanAtUtc,
+        lastScanStatus,
         lastError: config?.lastError ?? null,
+        health,
       });
     }
     return views.sort((left, right) => left.accountAlias.localeCompare(right.accountAlias));

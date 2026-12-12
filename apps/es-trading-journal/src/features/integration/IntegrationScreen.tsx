@@ -48,6 +48,14 @@ function badgeTone(status: string): 'success' | 'warning' | 'danger' | 'muted' |
   return 'neutral';
 }
 
+function healthTone(state: string): 'success' | 'warning' | 'danger' | 'muted' | 'neutral' {
+  if (state === 'healthy') return 'success';
+  if (state === 'sequence_gap') return 'warning';
+  if (state === 'unavailable' || state === 'permission_error') return 'danger';
+  if (state === 'disabled') return 'muted';
+  return 'neutral';
+}
+
 function runLabel(
   run: IntegrationImportRunRecord,
   translate: (key: string, values?: Record<string, unknown>) => string,
@@ -608,6 +616,7 @@ export function IntegrationScreen(_props: ScreenProps) {
                   <th>{t('integration.fingerprintSuffix' as never)}</th>
                   <th>{t('integration.outboxPath' as never)}</th>
                   <th>{t('integration.enabledLabel' as never)}</th>
+                  <th>{t('integration.health' as never)}</th>
                   <th>{t('integration.lastScan' as never)}</th>
                   <th />
                 </tr>
@@ -663,6 +672,41 @@ export function IntegrationScreen(_props: ScreenProps) {
                             {t(`integration.status.${source.status}` as never)}
                           </Badge>
                         </label>
+                      </td>
+                      <td data-testid={`integration-account-source-health-${source.accountId}`}>
+                        <Badge tone={healthTone(source.health.state)}>
+                          {t(`integration.healthStates.${source.health.state}` as never)}
+                        </Badge>
+                        <div className="note">
+                          {t('integration.unreadBytes' as never)}:{' '}
+                          {formatting.integer(source.health.unreadBytes)}
+                        </div>
+                        <div className="note">
+                          {t('integration.sequenceGaps' as never)}:{' '}
+                          {formatting.integer(source.health.sequenceGapCount)} ·{' '}
+                          {t('integration.quarantineCount' as never)}:{' '}
+                          {formatting.integer(source.health.quarantineCount)}
+                        </div>
+                        <div className="note">
+                          {t('integration.lastSuccessfulScan' as never)}:{' '}
+                          {source.health.lastSuccessfulScanAtUtc
+                            ? formatting.dateTime(source.health.lastSuccessfulScanAtUtc)
+                            : t('integration.notScanned' as never)}
+                        </div>
+                        <div className="note">
+                          {t('integration.lastEvent' as never)}:{' '}
+                          {source.health.lastEventAtUtc
+                            ? formatting.dateTime(source.health.lastEventAtUtc)
+                            : t('integration.noEventYet' as never)}
+                        </div>
+                        {!source.health.accountDatabaseAvailable ? (
+                          <div className="note">
+                            {t('integration.accountDatabaseUnavailable' as never)}
+                          </div>
+                        ) : null}
+                        {source.health.lastError ? (
+                          <div className="note">{source.health.lastError}</div>
+                        ) : null}
                       </td>
                       <td>
                         {source.lastScanStatus ? (

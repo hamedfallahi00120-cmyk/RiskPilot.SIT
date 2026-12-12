@@ -271,6 +271,17 @@ describe('Integration screen', () => {
         lastScanAtUtc: '2026-12-10T10:00:00.000Z',
         lastScanStatus: 'completed',
         lastError: null,
+        health: {
+          state: 'healthy',
+          lastSuccessfulScanAtUtc: '2026-12-10T10:00:00.000Z',
+          lastEventAtUtc: null,
+          unreadBytes: 0,
+          sequenceGapCount: 0,
+          quarantineCount: 0,
+          lastError: null,
+          outboxAvailable: true,
+          accountDatabaseAvailable: true,
+        },
       },
       {
         sourceId: 'source-b',
@@ -285,6 +296,17 @@ describe('Integration screen', () => {
         lastScanAtUtc: null,
         lastScanStatus: null,
         lastError: null,
+        health: {
+          state: 'disabled',
+          lastSuccessfulScanAtUtc: null,
+          lastEventAtUtc: null,
+          unreadBytes: 0,
+          sequenceGapCount: 0,
+          quarantineCount: 0,
+          lastError: null,
+          outboxAvailable: false,
+          accountDatabaseAvailable: true,
+        },
       },
     ];
     const configured: IntegrationAccountSourceConfigInput[] = [];
@@ -325,6 +347,12 @@ describe('Integration screen', () => {
     expect(table).toHaveTextContent('Bravo');
     expect(table).toHaveTextContent('BrokerB / ServerB');
     expect(table).not.toHaveTextContent('mt5fp1_');
+    expect(screen.getByTestId(`integration-account-source-health-${accountIdA}`)).toHaveTextContent(
+      'Healthy',
+    );
+    expect(screen.getByTestId(`integration-account-source-health-${accountIdB}`)).toHaveTextContent(
+      'Disabled',
+    );
 
     await user.click(screen.getByTestId(`integration-account-source-pick-${accountIdA}`));
     const pathA = screen.getByTestId(`integration-account-source-path-${accountIdA}`);
