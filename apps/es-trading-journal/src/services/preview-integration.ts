@@ -130,6 +130,7 @@ export function createPreviewIntegration(): IntegrationBridge {
       source: { ...current },
       accountSources: accountSources(),
       queueDepth: 0,
+      queueDepthStatus: 'fresh',
       queueFiles: [],
       accountMappings: [...accountMappings],
       instrumentMappings: [...instrumentMappings],

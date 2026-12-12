@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash, type Hash } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DerivedPosition, ReconciliationIssue } from '@domain/integration/reconcile';
 import {
@@ -54,11 +54,18 @@ import type { TradingDayRepository } from '../repositories/trading-day-repositor
 import { ensureDirectory, sha256Buffer, writeFileAtomic } from './fs-utils';
 import { appendIntegrationLog } from './integration-log';
 import { resolveLocalOutboxPath } from './integration-paths';
+import {
+  readOutboxChunks,
+  readOutboxFirstLine,
+  readOutboxRange,
+  statOutboxFile,
+} from './outbox-file-reader';
 import { ServiceError } from './service-errors';
 
 const MT5_SESSION_NAME = 'MT5 import';
 const INTEGRATION_SCHEMA_PREFIX = 'mt5-riskpilot/1.';
 const MAX_EVENT_LINE_BYTES = 256 * 1024;
+const OUTBOX_ANCHOR_BYTES = 64;
 
 type OutcomeStatus = 'applied' | 'reconciled' | 'rejected' | 'failed' | 'duplicate';
 
@@ -78,6 +85,22 @@ interface ScanCounters {
   eventsRejected: number;
   eventsFailed: number;
   eventsSkipped: number;
+}
+
+interface OutboxScanCacheEntry {
+  identity: string;
+  offset: number;
+  hash: Hash;
+  digest: string;
+  anchor: Buffer;
+}
+
+interface QueueDepthCacheEntry {
+  size: number;
+  offset: number;
+  identity: string | null;
+  depth: number;
+  status: 'fresh' | 'stale';
 }
 
 function emptyCounters(): ScanCounters {
@@ -170,6 +193,8 @@ export interface IntegrationServiceDeps {
 
 export class IntegrationService {
   private protectedPathsProvider: () => string[];
+  private readonly scanCache = new Map<string, OutboxScanCacheEntry>();
+  private readonly queueDepthCache = new Map<string, QueueDepthCacheEntry>();
 
   constructor(private readonly deps: IntegrationServiceDeps) {
     this.protectedPathsProvider = deps.protectedPaths ?? (() => []);
@@ -207,10 +232,12 @@ export class IntegrationService {
     const outboxPath = source.outboxPath ?? this.defaultOutboxPath();
     const eventCounts = this.deps.integration.eventCounts(source.id);
     const totalEvents = this.deps.integration.totalEvents(source.id);
+    const queue = this.queueDepth(outboxPath, source.id);
     return {
       source,
       accountSources: this.accountSources(),
-      queueDepth: this.queueDepth(outboxPath, source.id),
+      queueDepth: queue.depth,
+      queueDepthStatus: queue.status,
       queueFiles: this.deps.integration.getQueueFiles(source.id),
       accountMappings: this.deps.integration.listAccountMappings(source.id),
       instrumentMappings: this.deps.integration.listInstrumentMappings(source.id),
@@ -844,16 +871,20 @@ export class IntegrationService {
       for (const fileName of files) {
         counters.filesScanned += 1;
         const filePath = join(outboxPath, fileName);
-        const buffer = readFileSync(filePath);
-        const identity = this.computeFileIdentity(buffer);
+        const stats = statOutboxFile(filePath);
+        if (!stats) continue;
+        const firstLine = readOutboxFirstLine(filePath);
+        const identity = firstLine ? this.computeFileIdentity(firstLine) : null;
         const queue = this.deps.integration.getQueueFileState(source.id, fileName);
+        const cacheKey = `${source.id}\0${fileName}`;
         let offset = queue?.lastOffset ?? 0;
         let resetReason: 'replaced' | 'truncated' | 'rewritten' | null = null;
         if (!identity) {
           // No complete first line yet. A stale offset can never be trusted without an identity.
+          this.scanCache.delete(cacheKey);
           this.deps.integration.upsertQueueFile(source.id, {
             fileName,
-            sizeBytes: buffer.length,
+            sizeBytes: stats.size,
             lastOffset: 0,
             fileIdentity: null,
             processedSha256: sha256Buffer(Buffer.alloc(0)),
@@ -862,215 +893,277 @@ export class IntegrationService {
           });
           continue;
         }
+        let consumed: Hash;
+        let anchor: Buffer;
         if (!queue) {
           offset = 0;
+          consumed = createHash('sha256');
+          anchor = Buffer.alloc(0);
         } else if (queue.fileIdentity !== identity.identity) {
           if (queue.fileIdentity !== null || queue.lastOffset > 0) resetReason = 'replaced';
           offset = 0;
-        } else if (offset > buffer.length) {
+          consumed = createHash('sha256');
+          anchor = Buffer.alloc(0);
+        } else if (offset > stats.size) {
           resetReason = 'truncated';
           offset = 0;
-        } else if (
-          queue.processedSha256 === null ||
-          queue.processedSha256 !== sha256Buffer(buffer.subarray(0, offset))
-        ) {
-          // The consumed prefix changed, so the file was rewritten in place or replaced by a
-          // different file that happens to start the same way.
+          consumed = createHash('sha256');
+          anchor = Buffer.alloc(0);
+        } else if (queue.processedSha256 === null) {
           resetReason = 'rewritten';
           offset = 0;
+          consumed = createHash('sha256');
+          anchor = Buffer.alloc(0);
+        } else {
+          const cached = this.scanCache.get(cacheKey);
+          if (
+            cached &&
+            cached.identity === identity.identity &&
+            cached.offset === offset &&
+            cached.digest === queue.processedSha256
+          ) {
+            if (this.matchesConsumedAnchor(filePath, offset, cached.anchor)) {
+              // The file only grew past the committed offset, or changed after it. The bounded
+              // anchor proves the committed boundary is intact, so the prefix is not reread.
+              consumed = cached.hash.copy();
+              anchor = Buffer.from(cached.anchor);
+            } else {
+              resetReason = 'rewritten';
+              offset = 0;
+              consumed = createHash('sha256');
+              anchor = Buffer.alloc(0);
+            }
+          } else {
+            // Cold process or an externally changed offset: verify the stored consumed-prefix
+            // digest once, then keep the hash state so later appends extend it incrementally.
+            consumed = createHash('sha256');
+            anchor = Buffer.alloc(0);
+            readOutboxChunks(filePath, 0, offset, (chunk) => {
+              consumed.update(chunk);
+              anchor = this.appendAnchor(anchor, chunk);
+            });
+            const prefixDigest = consumed.copy().digest('hex');
+            if (prefixDigest !== queue.processedSha256) {
+              resetReason = 'rewritten';
+              offset = 0;
+              consumed = createHash('sha256');
+              anchor = Buffer.alloc(0);
+            }
+          }
         }
         if (resetReason) fileResets.push({ fileName, reason: resetReason });
 
-        const consumed = createHash('sha256');
-        consumed.update(buffer.subarray(0, offset));
         let fileError: string | null = null;
         let cursor = offset;
-        while (cursor < buffer.length) {
-          const newline = buffer.indexOf(0x0a, cursor);
-          if (newline < 0) break;
-          const lineStart = cursor;
-          const nextOffset = newline + 1;
-          const rawLine = buffer.subarray(lineStart, newline).toString('utf8');
-          consumed.update(buffer.subarray(lineStart, nextOffset));
-          cursor = nextOffset;
-
+        let carry: Buffer = Buffer.alloc(0);
+        const processLine = (lineBytes: Buffer, lineStart: number): void => {
+          const rawLine = lineBytes.subarray(0, lineBytes.length - 1).toString('utf8');
           const line = rawLine.replace(/\r$/, '').trim();
           if (!line) {
             // Blank line: no record to process, but its bytes are still consumed.
-          } else {
-            counters.eventsRead += 1;
-            if (Buffer.byteLength(line, 'utf8') > MAX_EVENT_LINE_BYTES) {
-              counters.eventsRejected += 1;
-              fileError ??= 'An event line exceeds the maximum accepted size.';
-              this.quarantineLine(fileName, lineStart, line, 'EVENT_TOO_LARGE');
-            } else {
-              const parsed = parseIntegrationEventLine(line);
-              if (!parsed.ok) {
-                counters.eventsRejected += 1;
-                fileError ??= parsed.message;
-                firstError ??= parsed.message;
-                this.quarantineLine(fileName, lineStart, line, parsed.message);
-                appendIntegrationLog(this.deps.dataRoot, {
-                  level: 'warn',
-                  event: 'event.invalid',
-                  sourceId: source.id,
-                  runId: run.id,
-                  status: 'rejected',
-                  errorCode: 'INVALID_EVENT',
-                  message: parsed.message,
-                  details: { fileName, offset: lineStart },
-                });
-              } else if (
-                identity.producerId !== null &&
-                parsed.event.producerId !== null &&
-                parsed.event.producerId !== identity.producerId
-              ) {
-                // One outbox file must come from one producer installation. A mixed file is
-                // quarantined before any DB transaction so it cannot inherit the file identity.
-                counters.eventsRejected += 1;
-                fileError ??= 'The event producer does not match the producer of the outbox file.';
-                firstError ??= fileError;
-                this.quarantineLine(fileName, lineStart, line, 'PRODUCER_IDENTITY_MISMATCH');
-                appendIntegrationLog(this.deps.dataRoot, {
-                  level: 'warn',
-                  event: 'event.producer-mismatch',
-                  sourceId: source.id,
-                  runId: run.id,
-                  eventId: parsed.event.eventId,
-                  status: 'rejected',
-                  errorCode: 'PRODUCER_IDENTITY_MISMATCH',
-                  details: { fileName, offset: lineStart },
-                });
-              } else {
-                const event = parsed.event;
-                // Insert, apply, and record the processing outcome in one transaction. The byte
-                // offset is advanced only after this transaction commits, so a crash either
-                // replays the whole line or skips an already applied one through idempotency.
-                const applied = this.deps.db.transaction(() => {
-                  const inserted = this.deps.integration.insertEvent(source.id, {
-                    eventId: event.eventId,
-                    eventType: event.eventType,
-                    schemaVersion: event.schemaVersion,
-                    sourceVersion: `${event.eaName} ${event.eaVersion}`,
-                    externalId: eventExternalId(event),
-                    occurredAtUtc: event.occurredAtUtc,
-                    idempotencyKey: event.idempotencyKey,
-                    rawPayloadJson: line,
-                    broker: event.account.broker,
-                    server: event.account.server,
-                    accountAlias: event.account.accountAlias,
-                    accountFingerprint: event.account.accountFingerprint,
-                    symbol: event.instrument.symbol,
-                    assetClass: event.instrument.assetClass,
-                    revision: event.revision,
-                    supersedesEventId: event.supersedesEventId,
-                    producerId: event.producerId,
-                    producerSequence: event.producerSequence,
-                  });
-                  if (inserted.status !== 'inserted') {
-                    return { inserted, outcome: null as ProcessOutcome | null };
-                  }
-                  const outcome = this.processEvent(
-                    source,
-                    inserted.id,
-                    event,
-                    line,
-                    source.accountId,
-                  );
-                  this.deps.integration.updateProcessing(inserted.id, {
-                    status: outcome.status,
-                    error: outcome.error ?? null,
-                    result: outcome.result,
-                    appliedEntityType: outcome.entityType ?? null,
-                    appliedEntityId: outcome.entityId ?? null,
-                    incrementAttempts: true,
-                  });
-                  return { inserted, outcome };
-                })();
-                const { inserted, outcome } = applied;
-                if (inserted.status === 'conflict') {
-                  counters.eventsFailed += 1;
-                  fileError ??= 'An event identity was reused with a different payload.';
-                  firstError ??= fileError;
-                  appendIntegrationLog(this.deps.dataRoot, {
-                    level: 'error',
-                    event: 'event.identity-conflict',
-                    sourceId: source.id,
-                    runId: run.id,
-                    eventId: event.eventId,
-                    status: 'failed',
-                    errorCode: 'EVENT_IDENTITY_CONFLICT',
-                  });
-                } else if (inserted.status === 'duplicate') {
-                  counters.eventsDuplicate += 1;
-                  appendIntegrationLog(this.deps.dataRoot, {
-                    level: 'info',
-                    event: 'event.duplicate',
-                    sourceId: source.id,
-                    runId: run.id,
-                    eventId: event.eventId,
-                    eventType: event.eventType,
-                    status: 'duplicate',
-                  });
-                } else if (outcome) {
-                  this.logSequenceDiagnostics(source, run.id, inserted.sequenceDiagnostics);
-                  scanSequenceDiagnostics.push(...inserted.sequenceDiagnostics);
-                  if (outcome.status === 'applied' || outcome.status === 'reconciled') {
-                    counters.eventsApplied += 1;
-                    this.deps.integration.updateSourceHealth(source.id, {
-                      status: 'connected',
-                      lastEventAtUtc: event.occurredAtUtc,
-                    });
-                  } else if (outcome.status === 'duplicate') {
-                    counters.eventsDuplicate += 1;
-                  } else if (outcome.status === 'rejected') {
-                    counters.eventsRejected += 1;
-                    fileError ??= outcome.error ?? 'An event was rejected.';
-                    firstError ??= outcome.error ?? firstError;
-                  } else {
-                    counters.eventsFailed += 1;
-                    fileError ??= outcome.error ?? 'An event failed.';
-                    firstError ??= outcome.error ?? firstError;
-                  }
-                  appendIntegrationLog(this.deps.dataRoot, {
-                    level:
-                      outcome.status === 'failed'
-                        ? 'error'
-                        : outcome.status === 'rejected'
-                          ? 'warn'
-                          : 'info',
-                    event: 'event.processed',
-                    sourceId: source.id,
-                    runId: run.id,
-                    eventId: event.eventId,
-                    eventType: event.eventType,
-                    status: outcome.status,
-                    errorCode: outcome.error ? outcome.error.split(':')[0] : null,
-                  });
-                }
-              }
-            }
+            return;
           }
+          counters.eventsRead += 1;
+          if (Buffer.byteLength(line, 'utf8') > MAX_EVENT_LINE_BYTES) {
+            counters.eventsRejected += 1;
+            fileError ??= 'An event line exceeds the maximum accepted size.';
+            this.quarantineLine(fileName, lineStart, line, 'EVENT_TOO_LARGE');
+            return;
+          }
+          const parsed = parseIntegrationEventLine(line);
+          if (!parsed.ok) {
+            counters.eventsRejected += 1;
+            fileError ??= parsed.message;
+            firstError ??= parsed.message;
+            this.quarantineLine(fileName, lineStart, line, parsed.message);
+            appendIntegrationLog(this.deps.dataRoot, {
+              level: 'warn',
+              event: 'event.invalid',
+              sourceId: source.id,
+              runId: run.id,
+              status: 'rejected',
+              errorCode: 'INVALID_EVENT',
+              message: parsed.message,
+              details: { fileName, offset: lineStart },
+            });
+            return;
+          }
+          if (
+            identity.producerId !== null &&
+            parsed.event.producerId !== null &&
+            parsed.event.producerId !== identity.producerId
+          ) {
+            // One outbox file must come from one producer installation. A mixed file is
+            // quarantined before any DB transaction so it cannot inherit the file identity.
+            counters.eventsRejected += 1;
+            fileError ??= 'The event producer does not match the producer of the outbox file.';
+            firstError ??= fileError;
+            this.quarantineLine(fileName, lineStart, line, 'PRODUCER_IDENTITY_MISMATCH');
+            appendIntegrationLog(this.deps.dataRoot, {
+              level: 'warn',
+              event: 'event.producer-mismatch',
+              sourceId: source.id,
+              runId: run.id,
+              eventId: parsed.event.eventId,
+              status: 'rejected',
+              errorCode: 'PRODUCER_IDENTITY_MISMATCH',
+              details: { fileName, offset: lineStart },
+            });
+            return;
+          }
+          const event = parsed.event;
+          // Insert, apply, and record the processing outcome in one transaction. The byte
+          // offset is advanced only after this transaction commits, so a crash either
+          // replays the whole line or skips an already applied one through idempotency.
+          const applied = this.deps.db.transaction(() => {
+            const inserted = this.deps.integration.insertEvent(source.id, {
+              eventId: event.eventId,
+              eventType: event.eventType,
+              schemaVersion: event.schemaVersion,
+              sourceVersion: `${event.eaName} ${event.eaVersion}`,
+              externalId: eventExternalId(event),
+              occurredAtUtc: event.occurredAtUtc,
+              idempotencyKey: event.idempotencyKey,
+              rawPayloadJson: line,
+              broker: event.account.broker,
+              server: event.account.server,
+              accountAlias: event.account.accountAlias,
+              accountFingerprint: event.account.accountFingerprint,
+              symbol: event.instrument.symbol,
+              assetClass: event.instrument.assetClass,
+              revision: event.revision,
+              supersedesEventId: event.supersedesEventId,
+              producerId: event.producerId,
+              producerSequence: event.producerSequence,
+            });
+            if (inserted.status !== 'inserted') {
+              return { inserted, outcome: null as ProcessOutcome | null };
+            }
+            const outcome = this.processEvent(source, inserted.id, event, line, source.accountId);
+            this.deps.integration.updateProcessing(inserted.id, {
+              status: outcome.status,
+              error: outcome.error ?? null,
+              result: outcome.result,
+              appliedEntityType: outcome.entityType ?? null,
+              appliedEntityId: outcome.entityId ?? null,
+              incrementAttempts: true,
+            });
+            return { inserted, outcome };
+          })();
+          const { inserted, outcome } = applied;
+          if (inserted.status === 'conflict') {
+            counters.eventsFailed += 1;
+            fileError ??= 'An event identity was reused with a different payload.';
+            firstError ??= fileError;
+            appendIntegrationLog(this.deps.dataRoot, {
+              level: 'error',
+              event: 'event.identity-conflict',
+              sourceId: source.id,
+              runId: run.id,
+              eventId: event.eventId,
+              status: 'failed',
+              errorCode: 'EVENT_IDENTITY_CONFLICT',
+            });
+          } else if (inserted.status === 'duplicate') {
+            counters.eventsDuplicate += 1;
+            appendIntegrationLog(this.deps.dataRoot, {
+              level: 'info',
+              event: 'event.duplicate',
+              sourceId: source.id,
+              runId: run.id,
+              eventId: event.eventId,
+              eventType: event.eventType,
+              status: 'duplicate',
+            });
+          } else if (outcome) {
+            this.logSequenceDiagnostics(source, run.id, inserted.sequenceDiagnostics);
+            scanSequenceDiagnostics.push(...inserted.sequenceDiagnostics);
+            if (outcome.status === 'applied' || outcome.status === 'reconciled') {
+              counters.eventsApplied += 1;
+              this.deps.integration.updateSourceHealth(source.id, {
+                status: 'connected',
+                lastEventAtUtc: event.occurredAtUtc,
+              });
+            } else if (outcome.status === 'duplicate') {
+              counters.eventsDuplicate += 1;
+            } else if (outcome.status === 'rejected') {
+              counters.eventsRejected += 1;
+              fileError ??= outcome.error ?? 'An event was rejected.';
+              firstError ??= outcome.error ?? firstError;
+            } else {
+              counters.eventsFailed += 1;
+              fileError ??= outcome.error ?? 'An event failed.';
+              firstError ??= outcome.error ?? firstError;
+            }
+            appendIntegrationLog(this.deps.dataRoot, {
+              level:
+                outcome.status === 'failed'
+                  ? 'error'
+                  : outcome.status === 'rejected'
+                    ? 'warn'
+                    : 'info',
+              event: 'event.processed',
+              sourceId: source.id,
+              runId: run.id,
+              eventId: event.eventId,
+              eventType: event.eventType,
+              status: outcome.status,
+              errorCode: outcome.error ? outcome.error.split(':')[0] : null,
+            });
+          }
+        };
 
-          this.deps.integration.upsertQueueFile(source.id, {
-            fileName,
-            sizeBytes: buffer.length,
-            lastOffset: nextOffset,
-            fileIdentity: identity.identity,
-            processedSha256: consumed.copy().digest('hex'),
-            producerId: identity.producerId,
-            status: 'pending',
-          });
-        }
+        readOutboxChunks(filePath, offset, stats.size, (chunk) => {
+          const combined = carry.length > 0 ? Buffer.concat([carry, chunk]) : chunk;
+          let searchFrom = 0;
+          let newline = combined.indexOf(0x0a, searchFrom);
+          while (newline >= 0) {
+            const lineStart = cursor;
+            const lineBytes = combined.subarray(searchFrom, newline + 1);
+            cursor = lineStart + lineBytes.length;
+            consumed.update(lineBytes);
+            anchor = this.appendAnchor(anchor, lineBytes);
+            processLine(lineBytes, lineStart);
+            this.deps.integration.upsertQueueFile(source.id, {
+              fileName,
+              sizeBytes: stats.size,
+              lastOffset: cursor,
+              fileIdentity: identity.identity,
+              processedSha256: consumed.copy().digest('hex'),
+              producerId: identity.producerId,
+              status: 'pending',
+            });
+            searchFrom = newline + 1;
+            newline = combined.indexOf(0x0a, searchFrom);
+          }
+          carry = combined.subarray(searchFrom);
+        });
+        const digest = consumed.copy().digest('hex');
         this.deps.integration.upsertQueueFile(source.id, {
           fileName,
-          sizeBytes: buffer.length,
+          sizeBytes: stats.size,
           lastOffset: cursor,
           fileIdentity: identity.identity,
-          processedSha256: consumed.copy().digest('hex'),
+          processedSha256: digest,
           producerId: identity.producerId,
           status: fileError ? 'error' : 'processed',
           error: fileError,
+        });
+        this.scanCache.set(cacheKey, {
+          identity: identity.identity,
+          offset: cursor,
+          hash: consumed,
+          digest,
+          anchor,
+        });
+        // A completed scan consumes every newline up to the cursor, so any remaining tail is
+        // partial and contributes zero queue depth until it is completed.
+        this.queueDepthCache.set(cacheKey, {
+          size: stats.size,
+          offset: cursor,
+          identity: identity.identity,
+          depth: 0,
+          status: 'fresh',
         });
       }
       const runStatus =
@@ -1134,6 +1227,7 @@ export class IntegrationService {
         status: 'failed',
         message,
       });
+      this.invalidateQueueDepth(source.id);
       return { run: completed, status: this.status() };
     }
   }
@@ -1980,6 +2074,27 @@ export class IntegrationService {
     return { identity, producerId };
   }
 
+  /** Keeps only the last few consumed bytes so a warm append can verify its boundary. */
+  private appendAnchor(anchor: Buffer, bytes: Buffer): Buffer {
+    if (bytes.length >= OUTBOX_ANCHOR_BYTES) {
+      return Buffer.from(bytes.subarray(bytes.length - OUTBOX_ANCHOR_BYTES));
+    }
+    const combined = Buffer.concat([anchor, bytes]);
+    return combined.length > OUTBOX_ANCHOR_BYTES
+      ? Buffer.from(combined.subarray(combined.length - OUTBOX_ANCHOR_BYTES))
+      : combined;
+  }
+
+  private matchesConsumedAnchor(filePath: string, offset: number, anchor: Buffer): boolean {
+    if (anchor.length === 0) return offset === 0;
+    if (offset < anchor.length) return false;
+    try {
+      return readOutboxRange(filePath, offset - anchor.length, anchor.length).equals(anchor);
+    } catch {
+      return false;
+    }
+  }
+
   private logSequenceDiagnostics(
     source: IntegrationSourceRecord,
     runId: string,
@@ -2032,29 +2147,111 @@ export class IntegrationService {
       .sort();
   }
 
-  private queueDepth(outboxPath: string, sourceId: string): number {
-    if (!existsSync(outboxPath)) return 0;
+  private queueDepth(
+    outboxPath: string,
+    sourceId: string,
+  ): { depth: number; status: 'fresh' | 'cached' | 'stale' } {
+    if (!existsSync(outboxPath)) return { depth: 0, status: 'fresh' };
     let depth = 0;
+    let fresh = false;
+    let stale = false;
+    let files: string[];
     try {
-      for (const fileName of this.listJsonlFiles(outboxPath)) {
-        try {
-          const stats = statSync(join(outboxPath, fileName));
-          const queue = this.deps.integration.getQueueFile(sourceId, fileName);
-          let offset = queue?.lastOffset ?? 0;
-          if (offset > stats.size) offset = 0;
-          const buffer = readFileSync(join(outboxPath, fileName));
-          const remainder = buffer.subarray(Math.min(offset, buffer.length));
-          for (const byte of remainder) {
-            if (byte === 0x0a) depth += 1;
-          }
-        } catch {
-          // A file may rotate between listing and reading. The next status call retries.
+      files = this.listJsonlFiles(outboxPath);
+    } catch {
+      return { depth: 0, status: 'stale' };
+    }
+    if (files.length === 0) return { depth: 0, status: 'fresh' };
+    for (const fileName of files) {
+      const cacheKey = `${sourceId}\0${fileName}`;
+      const filePath = join(outboxPath, fileName);
+      const stats = statOutboxFile(filePath);
+      if (!stats) {
+        stale = true;
+        continue;
+      }
+      const queue = this.deps.integration.getQueueFile(sourceId, fileName);
+      const offset = queue?.lastOffset ?? 0;
+      const identity = queue?.fileIdentity ?? null;
+      const cached = this.queueDepthCache.get(cacheKey);
+      if (
+        cached &&
+        cached.size === stats.size &&
+        cached.offset === offset &&
+        cached.identity === identity
+      ) {
+        depth += cached.depth;
+        if (cached.status === 'stale') stale = true;
+        continue;
+      }
+      if (offset > stats.size) {
+        const fallback = cached?.depth ?? 0;
+        depth += fallback;
+        stale = true;
+        this.queueDepthCache.set(cacheKey, {
+          size: stats.size,
+          offset,
+          identity,
+          depth: fallback,
+          status: 'stale',
+        });
+        continue;
+      }
+      if (queue && identity !== null) {
+        const firstLine = readOutboxFirstLine(filePath);
+        const computed = firstLine ? this.computeFileIdentity(firstLine) : null;
+        if (!computed || computed.identity !== identity) {
+          const fallback = cached?.depth ?? 0;
+          depth += fallback;
+          stale = true;
+          this.queueDepthCache.set(cacheKey, {
+            size: stats.size,
+            offset,
+            identity,
+            depth: fallback,
+            status: 'stale',
+          });
+          continue;
         }
       }
-    } catch {
-      return 0;
+      let count = 0;
+      try {
+        readOutboxChunks(filePath, offset, stats.size, (chunk) => {
+          for (const byte of chunk) {
+            if (byte === 0x0a) count += 1;
+          }
+        });
+      } catch {
+        const fallback = cached?.depth ?? 0;
+        depth += fallback;
+        stale = true;
+        this.queueDepthCache.set(cacheKey, {
+          size: stats.size,
+          offset,
+          identity,
+          depth: fallback,
+          status: 'stale',
+        });
+        continue;
+      }
+      depth += count;
+      fresh = true;
+      this.queueDepthCache.set(cacheKey, {
+        size: stats.size,
+        offset,
+        identity,
+        depth: count,
+        status: 'fresh',
+      });
     }
-    return depth;
+    return { depth, status: stale ? 'stale' : fresh ? 'fresh' : 'cached' };
+  }
+
+  private invalidateQueueDepth(sourceId: string): void {
+    const prefix = `${sourceId}\0`;
+    for (const key of this.queueDepthCache.keys()) {
+      if (key.startsWith(prefix)) this.queueDepthCache.delete(key);
+    }
   }
 
   private quarantineLine(fileName: string, offset: number, line: string, reason: string): void {

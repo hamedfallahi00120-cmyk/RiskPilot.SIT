@@ -513,6 +513,13 @@ export function IntegrationScreen(_props: ScreenProps) {
         <MetricCard
           label={t('integration.queueDepth' as never)}
           value={formatting.integer(snapshot?.queueDepth ?? 0)}
+          foot={
+            snapshot?.queueDepthStatus === 'stale'
+              ? t('integration.queueDepthStale' as never)
+              : snapshot?.queueDepthStatus === 'cached'
+                ? t('integration.queueDepthCached' as never)
+                : undefined
+          }
           testId="integration-queue-depth"
         />
         <MetricCard
