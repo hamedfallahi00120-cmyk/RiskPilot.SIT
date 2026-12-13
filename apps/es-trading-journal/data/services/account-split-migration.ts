@@ -978,7 +978,7 @@ export class AccountSplitMigrationService {
     for (const record of this.migrations.listInProgress()) {
       const account = this.deps.journal.accounts
         .list()
-        .find((candidate) => candidate.id === record.accountId && !candidate.isDemo);
+        .find((candidate) => candidate.id === record.accountId);
       if (!account) {
         this.save(record, {
           status: 'failed',
@@ -1297,7 +1297,7 @@ export class AccountSplitMigrationService {
     }
     const account = this.deps.journal.accounts
       .list()
-      .find((candidate) => candidate.id === accountId && !candidate.isDemo);
+      .find((candidate) => candidate.id === accountId);
     if (!account) throw new ServiceError('NOT_FOUND', 'The account was not found.');
     return account;
   }

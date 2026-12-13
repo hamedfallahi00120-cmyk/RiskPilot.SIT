@@ -163,6 +163,7 @@ export const accountInputSchema = z
     baseCurrency: currencySchema,
     startingBalanceMicros: nonNegativeMicros.optional(),
     isActive: z.boolean().optional(),
+    isDemo: z.boolean().optional(),
   })
   .strict();
 

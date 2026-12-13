@@ -1440,6 +1440,9 @@ export const fa: TranslationShape = {
       server: 'سرور',
       platform: 'پلتفرم',
       environment: 'محیط',
+      demoAccount: 'حساب نمایشی',
+      demoAccountHint:
+        'این حساب را نمایشی می‌کند. پایگاه‌داده‌های نمایشی از پایگاه‌داده‌های حساب واقعی جدا می‌مانند.',
       currency: 'ارز',
       startingBalance: 'موجودی شروع',
       startingBalanceHint: 'مبنای نمایشی اختیاری برای منحنی سرمایه و افت سرمایه.',

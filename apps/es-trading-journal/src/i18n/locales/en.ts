@@ -1444,6 +1444,9 @@ export const en = {
       server: 'Server',
       platform: 'Platform',
       environment: 'Environment',
+      demoAccount: 'Demo account',
+      demoAccountHint:
+        'Designates this account as demo. Demo databases stay separate from real account databases.',
       currency: 'Currency',
       startingBalance: 'Starting balance',
       startingBalanceHint: 'Optional display baseline for the equity curve and drawdown.',

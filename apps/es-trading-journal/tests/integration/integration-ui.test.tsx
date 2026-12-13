@@ -10,6 +10,7 @@ import type {
 } from '@domain/integration/types';
 import type { IntegrationBridge } from '@shared/integration-types';
 import type { EsJournalBridge } from '@shared/ipc';
+import type { AccountRecord } from '@shared/trade-types';
 import { renderApp } from '../helpers/render-app';
 import { installMatchMedia } from '../helpers/match-media';
 
@@ -72,6 +73,49 @@ describe('Integration screen', () => {
       expect(screen.getByTestId('integration-total-events')).toHaveTextContent('2'),
     );
     expect(screen.getByTestId('integration-runs')).toHaveTextContent('backfill');
+  });
+
+  it('offers demo accounts as valid account-mapping destinations', async () => {
+    installMatchMedia(false);
+    const bridge = createPreviewBridge({ language: 'en', theme: 'light' });
+    const manualAccounts = await bridge.accounts.list();
+    const demoAccount: AccountRecord = {
+      id: '018f0000-0000-7000-8000-000000000299',
+      displayName: 'Preview demo account',
+      accountAlias: 'preview-demo',
+      broker: 'BrokerName',
+      server: 'BrokerServer',
+      platform: 'MetaTrader5',
+      environment: 'demo',
+      baseCurrency: 'USD',
+      startingBalanceMicros: 0,
+      isActive: true,
+      isDemo: true,
+      createdAtUtc: '2026-12-11T00:00:00.000Z',
+      updatedAtUtc: '2026-12-11T00:00:00.000Z',
+    };
+    const customBridge: EsJournalBridge = {
+      ...bridge,
+      accounts: {
+        ...bridge.accounts,
+        list: async () => [...manualAccounts, demoAccount],
+      },
+    };
+    const user = userEvent.setup();
+    window.esJournal = customBridge;
+    renderApp({ language: 'en', theme: 'light' }, customBridge);
+    await openIntegration(user);
+
+    const accountTable = await screen.findByTestId('integration-unmapped-accounts');
+    const accountSelect = within(accountTable).getByRole('combobox');
+    const demoOption = within(accountTable).getByRole('option', { name: /Preview demo account/ });
+    expect(demoOption).toBeInTheDocument();
+
+    await user.selectOptions(accountSelect, demoOption);
+    await user.click(within(accountTable).getByRole('button', { name: 'Map' }));
+
+    const mappings = await screen.findByTestId('integration-account-mappings');
+    expect(mappings).toHaveTextContent('Preview demo account');
   });
 
   it('shows filesystem permission warnings for the outbox and an account source', async () => {
