@@ -10,6 +10,7 @@ specification package.
 | `references/README.md` | Role of each HTML reference |
 | `phase-00/` | PRD, technical design, data dictionary, analytics, screens, decisions, traceability |
 | `phase-00/schema/` | Proposed SQLite DDL review files |
+| `phase-03/OWNER_APPROVED_MULTI_DATABASE_ARCHITECTURE.md` | Binding owner-approved multi-database architecture decisions (A-OD-01…A-OD-22), data ownership, backup/restore, MT5 outbox, migration and activation gates |
 
 The legacy `ES_Trading_Journal_Blueprint.html` in this directory is not a specification
 for the current phases. It is retained as owner-provided historical material; do not delete
