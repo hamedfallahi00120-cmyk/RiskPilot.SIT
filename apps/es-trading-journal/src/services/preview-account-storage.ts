@@ -18,7 +18,7 @@ export function createPreviewAccountStorage(accounts: AccountRecord[]): AccountS
   const registry = new Map<string, AccountStorageAccountView>();
 
   const findAccount = (accountId: string): AccountRecord => {
-    const account = accounts.find((candidate) => candidate.id === accountId && !candidate.isDemo);
+    const account = accounts.find((candidate) => candidate.id === accountId);
     if (!account) {
       throw new TradeBridgeError({ code: 'NOT_FOUND', message: 'The account was not found.' });
     }
@@ -72,7 +72,7 @@ export function createPreviewAccountStorage(accounts: AccountRecord[]): AccountS
 
   return {
     snapshot: async (): Promise<AccountStorageSnapshot> => ({
-      accounts: accounts.filter((account) => !account.isDemo).map((account) => viewFor(account)),
+      accounts: accounts.map((account) => viewFor(account)),
       locations: { ...PREVIEW_LOCATIONS },
     }),
     createNew: async (accountId) => register(accountId, 'created'),

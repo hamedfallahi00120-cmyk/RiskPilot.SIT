@@ -19,7 +19,7 @@ import type {
   IntegrationStatusSnapshot,
 } from '@domain/integration/types';
 import type { AssetClass } from '@domain/trading/types';
-import type { TradeOptions } from '@shared/trade-types';
+import type { AccountRecord, TradeOptions } from '@shared/trade-types';
 
 const EVENT_CONTRACT = `{
   "schema_version": "mt5-riskpilot/1.1",
@@ -80,6 +80,7 @@ export function IntegrationScreen(_props: ScreenProps) {
   const { notify } = useToast();
   const [snapshot, setSnapshot] = useState<IntegrationStatusSnapshot | null>(null);
   const [options, setOptions] = useState<TradeOptions | null>(null);
+  const [allAccounts, setAllAccounts] = useState<AccountRecord[]>([]);
   const [outboxPath, setOutboxPath] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [sourceDrafts, setSourceDrafts] = useState<
@@ -97,12 +98,14 @@ export function IntegrationScreen(_props: ScreenProps) {
   const bridge = getBridge();
 
   const load = async () => {
-    const [nextStatus, tradeOptions] = await Promise.all([
+    const [nextStatus, tradeOptions, accountList] = await Promise.all([
       bridge.integration.status(),
       bridge.trades.options(),
+      bridge.accounts.list(),
     ]);
     setSnapshot(nextStatus);
     setOptions(tradeOptions.options);
+    setAllAccounts(accountList);
     setOutboxPath(nextStatus.source?.outboxPath ?? '');
     setEnabled(Boolean(nextStatus.source?.isEnabled));
     const drafts: Record<string, { outboxPath: string; isEnabled: boolean }> = {};
@@ -123,10 +126,7 @@ export function IntegrationScreen(_props: ScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const eligibleAccounts = useMemo(
-    () => (options?.accounts ?? []).filter((account) => !account.isDemo),
-    [options],
-  );
+  const eligibleAccounts = allAccounts;
   const eligibleInstruments = useMemo(
     () => (options?.instruments ?? []).filter((instrument) => instrument.assetClass !== 'futures'),
     [options],
@@ -346,7 +346,7 @@ export function IntegrationScreen(_props: ScreenProps) {
   const status = snapshot?.source?.status ?? 'disabled';
   const statusKey = `integration.status.${status}`;
   const accountName = (id: string) =>
-    options?.accounts.find((account) => account.id === id)?.displayName ?? id;
+    allAccounts.find((account) => account.id === id)?.displayName ?? id;
   const instrumentLabel = (id: string) => {
     const instrument = options?.instruments.find((item) => item.id === id);
     return instrument ? `${instrument.symbol} · ${instrument.displayName}` : id;

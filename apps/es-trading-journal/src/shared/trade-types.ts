@@ -40,6 +40,8 @@ export interface AccountInput {
   baseCurrency: string;
   startingBalanceMicros?: number;
   isActive?: boolean;
+  /** Explicit demo designation. Never inferred from environment, alias, or broker fields. */
+  isDemo?: boolean;
 }
 
 export interface InstrumentSpecRecord {

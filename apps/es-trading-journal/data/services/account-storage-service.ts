@@ -116,7 +116,6 @@ export class AccountStorageService {
     const records = new Map(this.paths.list().map((record) => [record.accountId, record]));
     const accounts = this.deps.journal.accounts
       .list()
-      .filter((account) => !account.isDemo)
       .map((account) => this.view(account, records.get(account.id) ?? null));
     return { accounts, locations: this.locations() };
   }
@@ -770,7 +769,7 @@ export class AccountStorageService {
     }
     const account = this.deps.journal.accounts
       .list()
-      .find((candidate) => candidate.id === accountId && !candidate.isDemo);
+      .find((candidate) => candidate.id === accountId);
     if (!account) throw new ServiceError('NOT_FOUND', 'The account was not found.');
     return account;
   }

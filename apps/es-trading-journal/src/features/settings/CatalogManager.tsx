@@ -33,6 +33,7 @@ interface AccountFormState {
   environment: TradingEnvironment;
   baseCurrency: string;
   startingBalance: string;
+  isDemo: boolean;
 }
 
 interface InstrumentFormState {
@@ -72,6 +73,7 @@ const EMPTY_ACCOUNT: AccountFormState = {
   environment: 'unknown',
   baseCurrency: 'USD',
   startingBalance: '0',
+  isDemo: false,
 };
 
 const EMPTY_INSTRUMENT: InstrumentFormState = {
@@ -247,6 +249,7 @@ export function CatalogManager() {
       environment: accountForm.environment,
       baseCurrency: accountForm.baseCurrency.trim().toUpperCase(),
       startingBalanceMicros,
+      isDemo: accountForm.isDemo,
     };
     void run(async () => {
       await bridge.accounts.create(payload);
@@ -481,6 +484,20 @@ export function CatalogManager() {
                     </option>
                   ))}
                 </select>
+              </Field>
+              <Field
+                label={t('settings.catalog.demoAccount')}
+                htmlFor="account-demo"
+                hint={t('settings.catalog.demoAccountHint')}
+              >
+                <input
+                  id="account-demo"
+                  type="checkbox"
+                  checked={accountForm.isDemo}
+                  onChange={(event) =>
+                    setAccountForm((current) => ({ ...current, isDemo: event.target.checked }))
+                  }
+                />
               </Field>
               <Field label={t('settings.catalog.currency')} htmlFor="account-currency">
                 <input

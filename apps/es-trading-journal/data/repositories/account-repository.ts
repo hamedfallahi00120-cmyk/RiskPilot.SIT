@@ -53,14 +53,18 @@ export class AccountRepository {
     if (!options.includeDemo) where.push('is_demo = 0');
     if (!options.includeInactive) where.push('is_active = 1');
     const rows = this.db
-      .prepare(`SELECT ${SELECT_COLUMNS} FROM trading_accounts WHERE ${where.join(' AND ')} ORDER BY display_name COLLATE NOCASE`)
+      .prepare(
+        `SELECT ${SELECT_COLUMNS} FROM trading_accounts WHERE ${where.join(' AND ')} ORDER BY display_name COLLATE NOCASE`,
+      )
       .all() as AccountRow[];
     return rows.map(mapAccount);
   }
 
   get(id: string): AccountRecord | null {
     const row = this.db
-      .prepare(`SELECT ${SELECT_COLUMNS} FROM trading_accounts WHERE id = ? AND deleted_at_utc IS NULL`)
+      .prepare(
+        `SELECT ${SELECT_COLUMNS} FROM trading_accounts WHERE id = ? AND deleted_at_utc IS NULL`,
+      )
       .get(id) as AccountRow | undefined;
     return row ? mapAccount(row) : null;
   }
@@ -94,7 +98,7 @@ export class AccountRepository {
         input.baseCurrency,
         input.startingBalanceMicros ?? 0,
         input.isActive === false ? 0 : 1,
-        options.isDemo ? 1 : 0,
+        (options.isDemo ?? input.isDemo) ? 1 : 0,
       );
     const created = this.get(id);
     if (!created) throw new Error('Account insert failed.');
@@ -107,7 +111,8 @@ export class AccountRepository {
         `UPDATE trading_accounts SET
            display_name = ?, broker = ?, server = ?, platform = ?, environment = ?,
            account_alias = ?, base_currency = ?, starting_balance_micros = ?,
-           is_active = ?, updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           is_active = ?, is_demo = COALESCE(?, is_demo),
+           updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ? AND deleted_at_utc IS NULL`,
       )
       .run(
@@ -120,6 +125,7 @@ export class AccountRepository {
         input.baseCurrency,
         input.startingBalanceMicros ?? 0,
         input.isActive === false ? 0 : 1,
+        input.isDemo === undefined ? null : input.isDemo ? 1 : 0,
         id,
       );
     const updated = this.get(id);
@@ -139,7 +145,9 @@ export class AccountRepository {
 
   countPositions(id: string): number {
     const row = this.db
-      .prepare('SELECT COUNT(*) AS count FROM positions WHERE account_id = ? AND deleted_at_utc IS NULL')
+      .prepare(
+        'SELECT COUNT(*) AS count FROM positions WHERE account_id = ? AND deleted_at_utc IS NULL',
+      )
       .get(id) as { count: number };
     return row.count;
   }

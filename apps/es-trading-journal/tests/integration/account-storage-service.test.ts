@@ -25,6 +25,8 @@ const migrationsDir = join(process.cwd(), 'data', 'migrations');
 const workspaceMigrationsDir = join(migrationsDir, 'workspace');
 const FINGERPRINT_A = 'mt5fp1_e84Fnw2MPUu0vLxz4XhMZVVqlVMpKiXouE0-21-4QPU';
 const FINGERPRINT_B = `mt5fp1_${'b'.repeat(43)}`;
+const FINGERPRINT_C = `mt5fp1_${'c'.repeat(43)}`;
+const FINGERPRINT_D = `mt5fp1_${'d'.repeat(43)}`;
 
 interface Harness {
   root: string;
@@ -88,15 +90,21 @@ function setup(): Harness {
   return harness;
 }
 
-function addAccount(harness: Harness, alias: string, fingerprint: string) {
+function addAccount(
+  harness: Harness,
+  alias: string,
+  fingerprint: string,
+  options: { isDemo?: boolean; environment?: 'demo' | 'live' } = {},
+) {
   const account = harness.journal.accounts.create({
     displayName: `Account ${alias}`,
     accountAlias: alias,
     broker: 'BrokerA',
     server: 'ServerA',
     platform: 'MetaTrader5',
-    environment: 'live',
+    environment: options.environment ?? 'live',
     baseCurrency: 'USD',
+    isDemo: options.isDemo,
   });
   harness.journal.integration.saveAccountMapping({
     broker: 'BrokerA',
@@ -140,6 +148,31 @@ function registeredRow(harness: Harness, accountId: string) {
         account_fingerprint: string;
       }
     | undefined;
+}
+
+function restart(harness: Harness): void {
+  harness.registry.closeAll();
+  harness.workspace.close();
+  if (harness.journal.db.open) harness.journal.db.close();
+  harness.journal = initializeDatabase({
+    dataRoot: harness.root,
+    migrationsDir,
+    appVersion: 'test',
+  });
+  harness.workspace = initializeWorkspace({
+    dataRoot: harness.root,
+    migrationsDir: workspaceMigrationsDir,
+    appVersion: 'test',
+  });
+  harness.registry = new AccountRuntimeRegistry();
+  harness.integration = new IntegrationRepository(harness.journal.db);
+  harness.service = new AccountStorageService({
+    journal: harness.journal,
+    workspace: harness.workspace,
+    migrationsDir,
+    runtimeRegistry: harness.registry,
+    integration: harness.integration,
+  });
 }
 
 afterEach(() => {
@@ -402,5 +435,104 @@ describe('account storage service', () => {
       databasePath: null,
       accountAlias: 'acct-a',
     });
+  });
+
+  it('creates and lists a dedicated database for a demo account', () => {
+    const harness = setup();
+    const demo = addAccount(harness, 'acct-demo', FINGERPRINT_B, {
+      isDemo: true,
+      environment: 'demo',
+    });
+    const filename = join(harness.accountsDir, 'demo.db');
+
+    const view = harness.service.createNew(demo.id, filename);
+
+    expect(view.status).toBe('verified');
+    expect(view.accountId).toBe(demo.id);
+    expect(view.databasePath).toBe(filename);
+    expect(view.accountFingerprint).toBe(FINGERPRINT_B);
+    expect(registeredRow(harness, demo.id)).toMatchObject({
+      status: 'verified',
+      database_path: filename,
+      account_fingerprint: FINGERPRINT_B,
+    });
+
+    const snapshot = harness.service.snapshot();
+    const demoView = snapshot.accounts.find((account) => account.accountId === demo.id);
+    expect(demoView).toMatchObject({ status: 'verified', databasePath: filename });
+    expect(snapshot.accounts.some((account) => account.accountId === harness.accountA.id)).toBe(
+      true,
+    );
+    expect(harness.service.verify(demo.id).status).toBe('verified');
+  });
+
+  it('attaches an existing demo account database', () => {
+    const harness = setup();
+    const demo = addAccount(harness, 'acct-demo', FINGERPRINT_B, {
+      isDemo: true,
+      environment: 'demo',
+    });
+    const filename = join(harness.accountsDir, 'existing-demo.db');
+    createDatabaseDirectly(harness, filename, demo.id, FINGERPRINT_B);
+
+    const view = harness.service.attachExisting(demo.id, filename);
+
+    expect(view.status).toBe('verified');
+    expect(view.accountId).toBe(demo.id);
+    expect(view.databasePath).toBe(filename);
+    expect(registeredRow(harness, demo.id)?.status).toBe('verified');
+    expect(harness.service.verify(demo.id).status).toBe('verified');
+  });
+
+  it('keeps demo and real account databases isolated', () => {
+    const harness = setup();
+    const demo = addAccount(harness, 'acct-demo', FINGERPRINT_B, {
+      isDemo: true,
+      environment: 'demo',
+    });
+    const real = addAccount(harness, 'acct-b', FINGERPRINT_C);
+    const demoFile = join(harness.accountsDir, 'demo.db');
+    const realFile = join(harness.accountsDir, 'real.db');
+
+    const demoView = harness.service.createNew(demo.id, demoFile);
+    const realView = harness.service.createNew(real.id, realFile);
+
+    expect(demoView.databasePath).not.toBe(realView.databasePath);
+    expect(demoView.accountDbUuid).not.toBe(realView.accountDbUuid);
+    expect(registeredRow(harness, demo.id)?.database_path).toBe(demoFile);
+    expect(registeredRow(harness, real.id)?.database_path).toBe(realFile);
+
+    const unregisteredReal = addAccount(harness, 'acct-c', FINGERPRINT_D);
+    const demoCopy = join(harness.accountsDir, 'demo-copy.db');
+    createDatabaseDirectly(harness, demoCopy, demo.id, FINGERPRINT_B);
+    expect(() => harness.service.attachExisting(unregisteredReal.id, demoCopy)).toThrowError(
+      expect.objectContaining({
+        code: 'ACCOUNT_STORAGE_REFUSED',
+        fieldErrors: expect.objectContaining({ status: 'wrong_account' }),
+      }),
+    );
+    expect(registeredRow(harness, unregisteredReal.id)).toBeUndefined();
+    expect(registeredRow(harness, demo.id)?.database_path).toBe(demoFile);
+  });
+
+  it('reconnects a demo account database after an application restart', () => {
+    const harness = setup();
+    const demo = addAccount(harness, 'acct-demo', FINGERPRINT_B, {
+      isDemo: true,
+      environment: 'demo',
+    });
+    const filename = join(harness.accountsDir, 'demo.db');
+    const created = harness.service.createNew(demo.id, filename);
+
+    restart(harness);
+
+    const verified = harness.service.verify(demo.id);
+    expect(verified.status).toBe('verified');
+    expect(verified.databasePath).toBe(filename);
+    expect(verified.accountDbUuid).toBe(created.accountDbUuid);
+    expect(verified.accountFingerprint).toBe(FINGERPRINT_B);
+    expect(
+      harness.service.snapshot().accounts.find((account) => account.accountId === demo.id),
+    ).toMatchObject({ status: 'verified', databasePath: filename });
   });
 });

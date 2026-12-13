@@ -679,7 +679,7 @@ export function createPreviewTradeStore(): PreviewTradeStore {
         baseCurrency: payload.baseCurrency,
         startingBalanceMicros: payload.startingBalanceMicros ?? 0,
         isActive: payload.isActive !== false,
-        isDemo: false,
+        isDemo: payload.isDemo ?? false,
         createdAtUtc: NOW(),
         updatedAtUtc: NOW(),
       };
@@ -718,6 +718,7 @@ export function createPreviewTradeStore(): PreviewTradeStore {
         baseCurrency: payload.baseCurrency,
         startingBalanceMicros: payload.startingBalanceMicros ?? 0,
         isActive: payload.isActive !== false,
+        isDemo: payload.isDemo ?? existing.isDemo,
         updatedAtUtc: NOW(),
       };
       accounts[index] = updated;
