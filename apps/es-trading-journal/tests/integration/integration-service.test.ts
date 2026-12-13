@@ -1052,7 +1052,7 @@ describe('MT5 read-only integration service', () => {
       ).toEqual({ commission_micros: -500_000 });
     });
 
-    it('marks v1 demo account-kind events as demo records', () => {
+    it('rejects a v1 demo account-kind event mapped to a real account', () => {
       const account = liveAccount();
       runtime.integration.saveAccountMapping({
         broker: 'BrokerName',
@@ -1066,13 +1066,47 @@ describe('MT5 read-only integration service', () => {
       writeEvents('events.jsonl', [JSON.stringify(demoEvent)]);
 
       const result = runtime.integration.scan();
+      expect(result.run.eventsRejected).toBe(1);
+      expect(result.run.eventsApplied).toBe(0);
+      expect(lastProcessingError()).toContain('DEMO_SOURCE_TO_REAL_DESTINATION');
+      expect(
+        runtime.db.prepare('SELECT COUNT(*) AS count FROM positions').get() as { count: number },
+      ).toEqual({ count: 0 });
+    });
+
+    it('imports a v1 demo account-kind event into a demo account and marks demo records', () => {
+      const demoAccount = runtime.accounts.create({
+        displayName: 'MT5 Demo Fingerprint',
+        accountAlias: 'MT5-Demo-Fingerprint',
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        platform: 'MetaTrader5',
+        environment: 'demo',
+        baseCurrency: 'USD',
+        isDemo: true,
+      });
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias: 'RiskPilot-Account',
+        accountFingerprint: fingerprint,
+        accountId: demoAccount.id,
+      });
+      const demoEvent = v1EntryIn();
+      (demoEvent.account as Record<string, unknown>).account_kind = 'demo';
+      writeEvents('events.jsonl', [JSON.stringify(demoEvent)]);
+
+      const result = runtime.integration.scan();
       expect(result.run.eventsRejected).toBe(0);
+      expect(result.run.eventsApplied).toBe(1);
       expect(position('7001').is_demo).toBe(1);
       expect(
-        runtime.db.prepare('SELECT is_demo FROM trading_days WHERE account_id = ?').get(account.id),
+        runtime.db
+          .prepare('SELECT is_demo FROM trading_days WHERE account_id = ?')
+          .get(demoAccount.id),
       ).toEqual({ is_demo: 1 });
       expect(
-        runtime.db.prepare('SELECT is_demo FROM setups WHERE account_id = ?').get(account.id),
+        runtime.db.prepare('SELECT is_demo FROM setups WHERE account_id = ?').get(demoAccount.id),
       ).toEqual({ is_demo: 1 });
     });
 
@@ -1210,6 +1244,203 @@ describe('MT5 read-only integration service', () => {
           accountId: account.id,
         }),
       ).toThrow(ServiceError);
+    });
+  });
+
+  describe('strict account environment matching', () => {
+    const REAL_DESTINATION_FINGERPRINT = `mt5fp1_${'r'.repeat(43)}`;
+    const DEMO_DESTINATION_FINGERPRINT = `mt5fp1_${'d'.repeat(43)}`;
+    const CONTRADICTORY_DESTINATION_FINGERPRINT = `mt5fp1_${'c'.repeat(43)}`;
+
+    function realDestination() {
+      const account = runtime.accounts.list().find((row) => row.accountAlias === 'MT5-USD');
+      if (!account) throw new Error('Expected the fixture account.');
+      return account;
+    }
+
+    function createDestination(input: {
+      accountAlias: string;
+      environment: 'live' | 'demo';
+      isDemo: boolean;
+    }) {
+      return runtime.accounts.create({
+        displayName: input.accountAlias,
+        accountAlias: input.accountAlias,
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        platform: 'MetaTrader5',
+        environment: input.environment,
+        baseCurrency: 'USD',
+        isDemo: input.isDemo,
+      });
+    }
+
+    function mapDestination(accountId: string, accountAlias: string, fingerprint: string) {
+      runtime.integration.saveAccountMapping({
+        broker: 'BrokerName',
+        server: 'BrokerServer',
+        accountAlias,
+        accountFingerprint: fingerprint,
+        accountId,
+      });
+    }
+
+    function v1EventFor(input: {
+      accountKind: 'real' | 'demo' | 'contest' | 'unknown';
+      fingerprint: string;
+      ticket: string;
+      sequence: number;
+    }): string {
+      const wire = v1EntryIn();
+      const account = wire.account as Record<string, unknown>;
+      account.account_kind = input.accountKind;
+      account.account_fingerprint = input.fingerprint;
+      const deal = wire.deal as Record<string, unknown>;
+      deal.ticket = input.ticket;
+      deal.order_ticket = `9${input.ticket}`;
+      deal.position_ticket = `7${input.ticket}`;
+      wire.event_id = `0193a6b2-7c4e-7d3a-9f10-${input.sequence.toString().padStart(12, '0')}`;
+      wire.producer_sequence = input.sequence;
+      wire.idempotency_key = `mt5:1:${input.fingerprint}:${input.ticket}:0`;
+      return JSON.stringify(wire);
+    }
+
+    it('accepts exact real-to-real and demo-to-demo imports and rejects every other combination', () => {
+      const realAccount = realDestination();
+      const demoAccount = createDestination({
+        accountAlias: 'Matrix-Demo',
+        environment: 'demo',
+        isDemo: true,
+      });
+      const contradictoryAccount = createDestination({
+        accountAlias: 'Matrix-Contradictory',
+        environment: 'live',
+        isDemo: true,
+      });
+
+      mapDestination(realAccount.id, 'Matrix-Real', REAL_DESTINATION_FINGERPRINT);
+      mapDestination(demoAccount.id, 'Matrix-Demo', DEMO_DESTINATION_FINGERPRINT);
+      mapDestination(
+        contradictoryAccount.id,
+        'Matrix-Contradictory',
+        CONTRADICTORY_DESTINATION_FINGERPRINT,
+      );
+
+      const cases: Array<{
+        ticket: string;
+        kind: 'real' | 'demo' | 'contest' | 'unknown';
+        fingerprint: string;
+        expected: { status: 'reconciled' } | { status: 'rejected'; code: string };
+      }> = [
+        {
+          ticket: '7201',
+          kind: 'real',
+          fingerprint: REAL_DESTINATION_FINGERPRINT,
+          expected: { status: 'reconciled' },
+        },
+        {
+          ticket: '7202',
+          kind: 'demo',
+          fingerprint: DEMO_DESTINATION_FINGERPRINT,
+          expected: { status: 'reconciled' },
+        },
+        {
+          ticket: '7203',
+          kind: 'real',
+          fingerprint: DEMO_DESTINATION_FINGERPRINT,
+          expected: { status: 'rejected', code: 'REAL_SOURCE_TO_DEMO_DESTINATION' },
+        },
+        {
+          ticket: '7204',
+          kind: 'demo',
+          fingerprint: REAL_DESTINATION_FINGERPRINT,
+          expected: { status: 'rejected', code: 'DEMO_SOURCE_TO_REAL_DESTINATION' },
+        },
+        {
+          ticket: '7205',
+          kind: 'contest',
+          fingerprint: REAL_DESTINATION_FINGERPRINT,
+          expected: { status: 'rejected', code: 'CONTEST_ACCOUNT_REJECTED' },
+        },
+        {
+          ticket: '7206',
+          kind: 'contest',
+          fingerprint: DEMO_DESTINATION_FINGERPRINT,
+          expected: { status: 'rejected', code: 'CONTEST_ACCOUNT_REJECTED' },
+        },
+        {
+          ticket: '7207',
+          kind: 'unknown',
+          fingerprint: REAL_DESTINATION_FINGERPRINT,
+          expected: { status: 'rejected', code: 'UNKNOWN_ACCOUNT_REJECTED' },
+        },
+        {
+          ticket: '7208',
+          kind: 'unknown',
+          fingerprint: DEMO_DESTINATION_FINGERPRINT,
+          expected: { status: 'rejected', code: 'UNKNOWN_ACCOUNT_REJECTED' },
+        },
+        {
+          ticket: '7209',
+          kind: 'real',
+          fingerprint: CONTRADICTORY_DESTINATION_FINGERPRINT,
+          expected: { status: 'rejected', code: 'ACCOUNT_ENVIRONMENT_CONTRADICTION' },
+        },
+      ];
+
+      writeEvents(
+        'matrix.jsonl',
+        cases.map((entry, index) =>
+          v1EventFor({
+            accountKind: entry.kind,
+            fingerprint: entry.fingerprint,
+            ticket: entry.ticket,
+            sequence: 2100 + index,
+          }),
+        ),
+      );
+
+      const result = runtime.integration.scan();
+      expect(result.run.eventsApplied).toBe(2);
+      expect(result.run.eventsRejected).toBe(7);
+
+      const processing = runtime.db
+        .prepare(
+          `SELECT e.external_id AS externalId, p.status, p.last_error AS lastError
+           FROM ea_events e JOIN ea_event_processing p ON p.event_id = e.id
+           ORDER BY e.external_id`,
+        )
+        .all() as Array<{ externalId: string; status: string; lastError: string | null }>;
+      expect(processing).toHaveLength(cases.length);
+
+      for (const entry of cases) {
+        const row = processing.find((candidate) => candidate.externalId === entry.ticket);
+        expect(row, `missing processing row for ${entry.ticket}`).toBeDefined();
+        expect(row?.status).toBe(entry.expected.status);
+        if (entry.expected.status === 'rejected') {
+          expect(row?.lastError).toContain(entry.expected.code);
+          expect(row?.lastError).not.toContain(entry.fingerprint);
+        }
+      }
+
+      const importedPositions = runtime.db
+        .prepare(
+          `SELECT external_position_id AS externalId, is_demo AS isDemo
+           FROM positions ORDER BY external_position_id`,
+        )
+        .all() as Array<{ externalId: string; isDemo: number }>;
+      expect(importedPositions).toEqual([
+        { externalId: '77201', isDemo: 0 },
+        { externalId: '77202', isDemo: 1 },
+      ]);
+
+      const rejectedDeals = runtime.db
+        .prepare(
+          `SELECT external_deal_id AS externalId FROM deals
+           WHERE external_deal_id IN ('7203','7204','7205','7206','7207','7208','7209')`,
+        )
+        .all();
+      expect(rejectedDeals).toEqual([]);
     });
   });
 
