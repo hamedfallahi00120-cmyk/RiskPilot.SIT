@@ -75,7 +75,7 @@ describe('SQLite bootstrap and migrations', () => {
       expect.arrayContaining([
         { key: 'app_version', value: 'test' },
         { key: 'db_schema_version', value: '11' },
-        { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.0' },
+        { key: 'ea_adapter_version', value: 'mt5-riskpilot/1.1' },
       ]),
     );
 
