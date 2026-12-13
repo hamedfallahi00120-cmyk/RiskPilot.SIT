@@ -1,6 +1,7 @@
 import { createHash, type Hash } from 'node:crypto';
 import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { validateAccountEnvironmentMatch } from '@domain/integration/account-environment';
 import {
   deriveIntegrationSourceHealth,
   sanitizeIntegrationHealthError,
@@ -173,14 +174,6 @@ function issueSummary(issues: ReconciliationIssue[]): Array<Record<string, unkno
 
 function issueError(issues: ReconciliationIssue[]): string | null {
   return issues.length > 0 ? issues.map((issue) => issue.message).join(' ') : null;
-}
-
-/**
- * A demo event must stay demo even when it is mapped to a demo journal account. The flag is
- * propagated to the trading day, setup, and position so default analytics exclude it.
- */
-function eventIsDemo(accountIsDemo: boolean, event: IntegrationEventEnvelope): boolean {
-  return accountIsDemo || event.account.accountKind === 'demo';
 }
 
 export interface IntegrationServiceDeps {
@@ -1522,6 +1515,15 @@ export class IntegrationService {
           'The mapped account currency differs from the event account currency.',
         );
       }
+      // Fail closed before any journal row is created. This is the only account
+      // environment gate in the MT5 import path.
+      const environment = validateAccountEnvironmentMatch(event.account.accountKind, {
+        isDemo: account.isDemo,
+        environment: account.environment,
+      });
+      if (!environment.ok) {
+        return rejected(environment.code, environment.message);
+      }
       this.deps.integration.assignEventAccount(
         eventRowId,
         account.id,
@@ -1589,7 +1591,7 @@ export class IntegrationService {
           rawPayloadJson,
           account.id,
           instrument,
-          eventIsDemo(account.isDemo, event),
+          environment.isDemo,
         );
       }
       if (event.eventType.startsWith('position.')) {
@@ -1599,7 +1601,7 @@ export class IntegrationService {
           event,
           account.id,
           instrument,
-          eventIsDemo(account.isDemo, event),
+          environment.isDemo,
         );
       }
       if (event.eventType.startsWith('order.')) {
