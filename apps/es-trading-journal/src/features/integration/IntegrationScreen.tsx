@@ -22,7 +22,7 @@ import type { AssetClass } from '@domain/trading/types';
 import type { TradeOptions } from '@shared/trade-types';
 
 const EVENT_CONTRACT = `{
-  "schema_version": "mt5-riskpilot/1.0",
+  "schema_version": "mt5-riskpilot/1.1",
   "event_id": "9f4c2c6e-7a10-4a2e-9b2a-2f7f0b7c1d22",
   "event_type": "deal.executed",
   "source": "MetaTrader5",

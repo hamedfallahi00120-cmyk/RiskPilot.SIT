@@ -198,7 +198,7 @@ export function createPreviewIntegration(): IntegrationBridge {
       id: uuidv7(),
       eventId: `preview-${Date.now()}`,
       eventType: 'deal.executed',
-      schemaVersion: 'mt5-riskpilot/1.0',
+      schemaVersion: 'mt5-riskpilot/1.1',
       revision: 0,
       sourceVersion: 'RiskPilot 2.x preview',
       broker: 'BrokerName',
